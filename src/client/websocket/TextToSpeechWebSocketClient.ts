@@ -37,10 +37,13 @@ export class TextToSpeechWebSocket extends TextToSpeech {
     /**
      * Establishes a WebSocket connection for real-time text-to-speech.
      *
-     * @param options - Configuration options for the connection
+     * @param request - The text-to-speech request sent when the connection opens
+     * @param textStream - The text to synthesize, in chunks
+     * @param backend - The model
      * @param requestOptions - `headers`: additional headers to include in the handshake.
      * `Authorization` and `model` are always the SDK's own.
-     * @returns A promise that resolves to a RealtimeConnection instance
+     * @returns A promise that resolves to a RealtimeConnection instance. It rejects
+     * when a header supplier of the client or of this call throws.
      *
      * @remarks
      * **Node.js only**: This method uses Node.js-specific APIs.

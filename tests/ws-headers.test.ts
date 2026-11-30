@@ -63,6 +63,32 @@ describe("TTS WebSocket handshake", () => {
         expect(first.headerValues("authorization")).toEqual(["Bearer test-key"]);
         expect(first.headerValues("model")).toEqual(["s2.1-pro"]);
     });
+
+    it("rejects when a client header supplier throws", async () => {
+        const server = await serve();
+        const fish = client(server, {
+            traceparent: () => {
+                throw new Error("supplier failed");
+            },
+        });
+
+        await expect(fish.textToSpeech.convertRealtime({ text: "" }, [])).rejects.toThrow("supplier failed");
+        expect(server.connections).toHaveLength(0);
+    });
+});
+
+describe("STT WebSocket handshake", () => {
+    it("ends the stream with the error of a client header supplier that throws", async () => {
+        const server = await serve();
+        const fish = client(server, {
+            traceparent: () => {
+                throw new Error("supplier failed");
+            },
+        });
+
+        await expect(stt(server, fish)).rejects.toThrow("supplier failed");
+        expect(server.connections).toHaveLength(0);
+    });
 });
 
 describe.each([

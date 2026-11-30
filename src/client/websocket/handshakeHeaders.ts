@@ -5,8 +5,8 @@ type Headers = Record<string, string | core.Supplier<string | null | undefined> 
 
 /**
  * Headers for a WebSocket handshake: the client's headers, then the call's,
- * resolved for this connection as an HTTP request resolves them, then the
- * SDK's own `Authorization` and `model`. A client or call header with either
+ * each supplier called once for this connection, then the SDK's own
+ * `Authorization` and `model`. A client or call header with either
  * name, in any casing, is dropped before its supplier runs, so the handshake
  * carries the SDK's value once.
  */
