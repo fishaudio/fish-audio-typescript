@@ -1,4 +1,3 @@
-import { removeHeader } from "../headers.js";
 import { toJson } from "../json.js";
 import { withUserAgent } from "../userAgent.js";
 import { APIResponse } from "./APIResponse.js";
@@ -69,15 +68,26 @@ async function getHeaders(args: Fetcher.Args): Promise<Record<string, string>> {
 
     for (const [key, value] of Object.entries(args.headers)) {
         const result = await EndpointSupplier.get(value, { endpointMetadata: args.endpointMetadata ?? {} });
+        if (typeof result === "string") {
+            replaceBodyContentType(newHeaders, key);
+            newHeaders[key] = result;
+            continue;
+        }
         if (result == null) {
             continue;
         }
-        // In place of the body's Content-Type set above, whatever the case of the name.
-        removeHeader(newHeaders, key);
-        newHeaders[key] = typeof result === "string" ? result : `${result}`;
+        replaceBodyContentType(newHeaders, key);
+        newHeaders[key] = `${result}`;
     }
     // Every HTTP request goes through here, also from a resource client built without FishAudioClient.
     return withUserAgent(newHeaders);
+}
+
+/** A Content-Type header in another spelling replaces the body's "Content-Type" set above. */
+function replaceBodyContentType(headers: Record<string, string>, key: string): void {
+    if (key !== "Content-Type" && key.toLowerCase() === "content-type") {
+        delete headers["Content-Type"];
+    }
 }
 
 export async function fetcherImpl<R = unknown>(args: Fetcher.Args): Promise<APIResponse<R, Fetcher.Error>> {

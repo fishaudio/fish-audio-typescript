@@ -1,8 +1,11 @@
 /// <reference types="node" />
 /**
- * Header names are case-insensitive, so a header set in two places under two
- * spellings is one header: the later place wins. Sent under both spellings,
- * fetch joins the values ("Bearer a, Bearer b"), which no server accepts.
+ * Header names are case-insensitive. A header set in two places (client
+ * options, the SDK, the call) under two spellings went out as one header with
+ * both values joined, such as "Authorization: Bearer a, Bearer b", which the
+ * Fish Audio API answers with 401. The later place now wins. Everything else
+ * works as before: one spelling keeps its position, two spellings in the same
+ * place are both sent, and null removes only its own spelling.
  */
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -65,16 +68,28 @@ describe("a header named in two places, in different case", () => {
         expect(last()["x-tenant"]).toBe("b");
     });
 
-    it("a per-call null removes the client's", async () => {
-        const client = new FishAudioClient({ apiKey: "key", baseUrl, headers: { "X-Tenant": "a" } });
-        await client.user.get_api_credit({ headers: { "x-tenant": null } });
-        expect(last()["x-tenant"]).toBeUndefined();
-    });
-
     it("a per-call content-type replaces the body's", async () => {
         const client = new FishAudioClient({ apiKey: "key", baseUrl });
         await client.textToSpeech.convert({ text: "hi" }, "s1", { headers: { "content-type": "application/x-test" } });
         expect(last()["content-type"]).toBe("application/x-test");
+    });
+
+    it("a per-call header of another case replaces the client's, also for a list header", async () => {
+        const client = new FishAudioClient({ apiKey: "key", baseUrl, headers: { Accept: "text/plain" } });
+        await client.user.get_api_credit({ headers: { accept: "application/json" } });
+        expect(last().accept).toBe("application/json");
+    });
+
+    it("the replaced supplier does not run", async () => {
+        let ran = 0;
+        const client = new FishAudioClient({
+            apiKey: "key",
+            baseUrl,
+            headers: { "X-Tenant": () => `${++ran}` },
+        });
+        await client.user.get_api_credit({ headers: { "x-tenant": "b" } });
+        expect(ran).toBe(0);
+        expect(last()["x-tenant"]).toBe("b");
     });
 
     it("mergeHeaders keeps the spelling of the place that wins", () => {
@@ -82,5 +97,51 @@ describe("a header named in two places, in different case", () => {
             "X-One": "1",
             authorization: "b",
         });
+    });
+});
+
+describe("unchanged from before", () => {
+    it("a header replaced under the same spelling keeps its position, so suppliers run in the same order", async () => {
+        let token = "old";
+        const client = new FishAudioClient({
+            apiKey: "key",
+            baseUrl,
+            headers: { "X-Token": "old", "X-Copy": () => token },
+        });
+        await client.user.get_api_credit({
+            headers: {
+                "X-Token": () => {
+                    token = "fresh";
+                    return "fresh";
+                },
+            },
+        });
+        expect(last()["x-token"]).toBe("fresh");
+        expect(last()["x-copy"]).toBe("fresh");
+        expect(Object.keys(mergeHeaders({ A: "1", B: "2" }, { A: "3" }))).toEqual(["A", "B"]);
+    });
+
+    it("two spellings in the same place are both sent, joined", async () => {
+        const client = new FishAudioClient({
+            apiKey: "key",
+            baseUrl,
+            headers: { Accept: "text/plain", accept: "application/json" },
+        });
+        await client.user.get_api_credit();
+        expect(last().accept).toBe("text/plain, application/json");
+    });
+
+    it("null removes a header of the same spelling only", async () => {
+        const client = new FishAudioClient({ apiKey: "key", baseUrl, headers: { "X-Tenant": "a" } });
+        await client.user.get_api_credit({ headers: { "X-Tenant": null } });
+        expect(last()["x-tenant"]).toBeUndefined();
+        await client.user.get_api_credit({ headers: { "x-tenant": null } });
+        expect(last()["x-tenant"]).toBe("a");
+    });
+
+    it("a per-call content-type that resolves to null keeps the body's", async () => {
+        const client = new FishAudioClient({ apiKey: "key", baseUrl });
+        await client.textToSpeech.convert({ text: "hi" }, "s1", { headers: { "content-type": null } });
+        expect(last()["content-type"]).toBe("application/msgpack");
     });
 });

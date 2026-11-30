@@ -3,29 +3,30 @@ export function mergeHeaders<THeaderValue>(
 ): Record<string, string | THeaderValue> {
     const result: Record<string, THeaderValue> = {};
 
-    for (const [key, value] of headersArray
-        .filter((headers) => headers != null)
-        .flatMap((headers) => Object.entries(headers))) {
-        // Header names are case-insensitive: a later "authorization" replaces
-        // (or, with null, removes) an earlier "Authorization". Left under both
-        // spellings, fetch would join the two values into one header.
-        removeHeader(result, key);
-        if (value != null) {
-            result[key] = value;
+    for (const headers of headersArray) {
+        if (headers == null) {
+            continue;
+        }
+        // Header names are case-insensitive. A value from a later source replaces
+        // an earlier source's header of the same name in another spelling, which
+        // would otherwise be sent next to it ("Bearer a, Bearer b").
+        const earlier = Object.keys(result);
+        for (const [key, value] of Object.entries(headers)) {
+            if (value != null) {
+                const lowered = key.toLowerCase();
+                for (const name of earlier) {
+                    if (name !== key && name.toLowerCase() === lowered) {
+                        delete result[name];
+                    }
+                }
+                result[key] = value;
+            } else if (key in result) {
+                delete result[key];
+            }
         }
     }
 
     return result;
-}
-
-/** Deletes the header `name` from `headers` under every spelling of the name. */
-export function removeHeader(headers: Record<string, unknown>, name: string): void {
-    const lowered = name.toLowerCase();
-    for (const existing of Object.keys(headers)) {
-        if (existing.toLowerCase() === lowered) {
-            delete headers[existing];
-        }
-    }
 }
 
 export function mergeOnlyDefinedHeaders<THeaderValue>(
