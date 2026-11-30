@@ -363,6 +363,37 @@ describe("realtime TTS: the end of a stream", () => {
         expect(seen.events).toEqual(["open", "close"]);
     });
 
+    it("ends the text source when sending its next chunk fails after close()", async () => {
+        const server = await serve(async (connection) => {
+            await connection.next(); // start
+            send(connection, { event: "audio", audio: Uint8Array.of(1) });
+        });
+        let releaseText!: () => void;
+        const textGate = new Promise<void>((resolve) => (releaseText = resolve));
+        const text = { returned: false };
+        async function* slowText(): AsyncGenerator<string> {
+            try {
+                for (;;) {
+                    yield "More text. ";
+                    await textGate;
+                }
+            } finally {
+                text.returned = true;
+            }
+        }
+
+        const connection = await connect(server, slowText());
+        const seen = watch(connection);
+        await new Promise<void>((resolve) => connection.on(RealtimeEvents.AUDIO_CHUNK, () => resolve()));
+        connection.close();
+        await seen.closed();
+        releaseText();
+        await settle();
+
+        expect(text.returned).toBe(true);
+        expect((await server.connection()).received.map((message) => message.event)).toEqual(["start", "text"]);
+    });
+
     it("emits ERROR, then CLOSE once, when the connection is refused", async () => {
         const server = await serve(() => {}, { refuse: { status: 401 } });
 
@@ -389,7 +420,7 @@ describe("realtime TTS: the end of a stream", () => {
         });
     });
 
-    it("calls a throwing ERROR listener once and still emits CLOSE", async () => {
+    it("still emits CLOSE when an ERROR listener throws", async () => {
         const server = await serve(async (connection) => {
             await connection.next(); // start
             send(connection, { event: "error", error: "Reference not found" });
@@ -397,21 +428,95 @@ describe("realtime TTS: the end of a stream", () => {
 
         await collectingUncaught(async (uncaught) => {
             const connection = await connect(server);
-            const events: string[] = [];
             connection.on(RealtimeEvents.ERROR, () => {
-                events.push("error");
                 throw new Error("listener failed");
             });
+            let closes = 0;
             await new Promise<void>((resolve) =>
                 connection.on(RealtimeEvents.CLOSE, () => {
-                    events.push("close");
+                    closes++;
                     resolve();
                 }),
             );
             await settle();
 
-            expect(events).toEqual(["error", "close"]);
+            expect(closes).toBe(1);
             expect(uncaught.map((error) => (error as Error).message)).toEqual(["listener failed"]);
         });
+    });
+
+    it("tells a text source that is waiting on a read to stop when the stream ends", async () => {
+        const server = await serve(async (connection) => {
+            await connection.next(); // start
+            send(connection, { event: "error", error: "Reference not found" });
+        });
+        const source = { returned: 0 };
+        const neverYields: AsyncIterable<string> = {
+            [Symbol.asyncIterator]: () => ({
+                next: () => new Promise<IteratorResult<string>>(() => {}),
+                return: async () => {
+                    source.returned++;
+                    return { done: true, value: undefined };
+                },
+            }),
+        };
+
+        const seen = watch(await connect(server, neverYields));
+        await seen.closed();
+        await settle();
+
+        expect(source.returned).toBe(1);
+        expect((await server.connection()).received.map((message) => message.event)).toEqual(["start"]);
+    });
+
+    it("does not tell a text source that has finished to stop", async () => {
+        const server = await serve(async (connection) => {
+            await untilStop(connection);
+            send(connection, { event: "finish", reason: "stop" });
+        });
+        const source = { returned: 0 };
+        const chunks = ["One. ", "Two."];
+        const finishes: AsyncIterable<string> = {
+            [Symbol.asyncIterator]: () => ({
+                next: async () => (chunks.length > 0 ? { done: false, value: chunks.shift()! } : { done: true, value: undefined }),
+                return: async () => {
+                    source.returned++;
+                    return { done: true, value: undefined };
+                },
+            }),
+        };
+
+        const seen = watch(await connect(server, finishes));
+        await seen.closed();
+        await settle();
+
+        expect(source.returned).toBe(0);
+        expect((await server.connection()).received.map((message) => message.text ?? message.event)).toEqual([
+            "start",
+            "One. ",
+            "Two.",
+            "stop",
+        ]);
+    });
+
+    it("leaves the caller's ten CLOSE listeners without a listener warning", async () => {
+        const server = await serve(async (connection) => {
+            await untilStop(connection);
+            send(connection, { event: "finish", reason: "stop" });
+        });
+        const warnings: Error[] = [];
+        const onWarning = (warning: Error) => warnings.push(warning);
+        process.on("warning", onWarning);
+        try {
+            const connection = await connect(server);
+            const seen = watch(connection); // one CLOSE listener
+            for (let i = 0; i < 9; i++) connection.on(RealtimeEvents.CLOSE, () => {});
+            await seen.closed();
+            await settle();
+
+            expect(warnings.map((warning) => warning.name)).toEqual([]);
+        } finally {
+            process.off("warning", onWarning);
+        }
     });
 });

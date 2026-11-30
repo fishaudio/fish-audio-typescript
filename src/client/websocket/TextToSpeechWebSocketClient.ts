@@ -1,6 +1,7 @@
 import { TextToSpeech } from "../../api/resources/textToSpeech/Client.js";
 import WebSocket from "ws";
-import { RealtimeConnection, RealtimeEvents, StartEvent, TextEvent, CloseEvent } from "./connection.js";
+import { RealtimeConnection, StartEvent, TextEvent, CloseEvent } from "./connection.js";
+import { onStreamEnd } from "./streamEnd.js";
 import * as core from "../../core/index.js";
 import * as environments from "../../environments.js";
 import { withUserAgent } from "../../core/userAgent.js";
@@ -105,22 +106,43 @@ export class TextToSpeechWebSocket extends TextToSpeech {
             resolve(connection);
 
             websocket.on("open", () => {
+                // Iterated by hand, not with `for await`, so that the source can
+                // be told to stop while a read is pending. The async method when
+                // there is one, else the sync one, as `for await` chooses.
+                const asyncMethod = (textStream as Partial<AsyncIterable<string>>)[Symbol.asyncIterator];
+                const iterator: Iterator<string> | AsyncIterator<string> =
+                    asyncMethod != null
+                        ? asyncMethod.call(textStream)
+                        : (textStream as Iterable<string>)[Symbol.iterator]();
+                let stopped = false;
+                const stopSource = () => {
+                    if (stopped) return;
+                    stopped = true;
+                    // Not awaited: a source that is suspended on a read answers
+                    // only after that read settles.
+                    void (async () => iterator.return?.())().catch(() => {});
+                };
+
                 // The text belongs to this stream only. Once the stream is over,
                 // nothing more of it is sent: the caller may have started
                 // another stream on the connection.
                 let over = false;
-                const onClose = () => {
+                onStreamEnd(connection, () => {
                     over = true;
-                    connection.off(RealtimeEvents.CLOSE, onClose);
-                };
-                connection.on(RealtimeEvents.CLOSE, onClose);
+                    stopSource();
+                });
 
                 connection.send(new StartEvent(request));
                 (async () => {
                     try {
-                        for await (const chunk of textStream) {
+                        for (;;) {
+                            const result = await iterator.next();
+                            if (result.done) {
+                                stopped = true;
+                                break;
+                            }
                             if (over) break;
-                            connection.send(new TextEvent(chunk));
+                            connection.send(new TextEvent(await result.value));
                         }
                     } catch {
                         // swallow sender errors; receiver side will emit ERROR on finish=error

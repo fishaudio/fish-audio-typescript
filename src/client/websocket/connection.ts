@@ -2,6 +2,7 @@ import WebSocket from "ws";
 import { encode, decode } from "@msgpack/msgpack";
 import { EventEmitter } from "node:events";
 import type { TTSRequest } from "../../api/resources/textToSpeech/requests/TTSRequest.js";
+import { notifyStreamEnd } from "./streamEnd.js";
 
 export class StartEvent {
     readonly event = "start";
@@ -129,8 +130,6 @@ export class RealtimeConnection {
         }
 
         this.websocket.on("message", (data: WebSocket.RawData, isBinary: boolean) => {
-            let ended = false;
-            let failure: Error | undefined;
             try {
                 if (!isBinary) return;
 
@@ -154,17 +153,10 @@ export class RealtimeConnection {
                 }
 
                 if ((eventType === "finish" || eventType === "error") && this.streaming) {
-                    ended = true;
-                    failure = this.failureOf(decoded as { event: unknown });
+                    this.endStream(this.failureOf(decoded as { event: unknown }));
                 }
             } catch (err) {
                 this.eventEmitter.emit(RealtimeEvents.ERROR, err);
-                return;
-            }
-            // Outside the try: an exception from a listener here must not be
-            // emitted as a second ERROR.
-            if (ended) {
-                this.endStream(failure);
             }
         });
 
@@ -197,6 +189,7 @@ export class RealtimeConnection {
     private endStream(failure: Error | undefined): void {
         this.streaming = false;
         this.socket()?.unref();
+        notifyStreamEnd(this);
         try {
             if (failure) {
                 this.eventEmitter.emit(RealtimeEvents.ERROR, failure);
