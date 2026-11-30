@@ -19,7 +19,7 @@ vi.mock("ws", () => ({
 import type { Backends } from "../src/index.js";
 import { FishAudioClient } from "../src/index.js";
 
-const DEFAULT_MODEL = "s2.1-pro";
+const DEFAULT_MODEL = "s3-pro";
 // `satisfies` keeps this list in sync with the Backends union at type-check time.
 const MODELS = ["s2.1-pro", "s2.1-pro-free", "drama-3", "s3-pro", "s2-pro", "s1"] as const satisfies readonly Backends[];
 

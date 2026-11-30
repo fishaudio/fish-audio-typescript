@@ -36,14 +36,14 @@ const fishAudio = new FishAudioClient({apiKey: "your_api_key", baseUrl: "https:/
 
 ### Text to Speech
 
-`convert` takes an optional second argument for the model name. It defaults to `"s2.1-pro"`; pass any other supported name when you need it.
+`convert` takes an optional second argument for the model name. It defaults to `"s3-pro"`; pass any other supported name when you need it, for example `"s2.1-pro"` to keep the default of 0.3.x and earlier.
 
 | Model | Notes |
 | --- | --- |
-| `s2.1-pro` | Current flagship (default) |
+| `s3-pro` | S3 Pro (default) |
+| `s2.1-pro` | S2.1 Pro, the default up to 0.3.x |
 | `s2.1-pro-free` | Free tier of `s2.1-pro` |
 | `drama-3` | Expressive model you direct in plain language |
-| `s3-pro` | S3 Pro |
 | `s2-pro` | Previous generation |
 | `s1` | Deprecated, retires on 2026-12-31 |
 
@@ -53,7 +53,7 @@ import { FishAudioClient, play } from "fish-audio";
 const fishAudio = new FishAudioClient({ apiKey: "your_api_key" });
 
 const request = { text: "Hello, world!" };
-const audio = await fishAudio.textToSpeech.convert(request); // defaults to "s2.1-pro"
+const audio = await fishAudio.textToSpeech.convert(request); // defaults to "s3-pro"
 
 await play(audio);
 
@@ -135,7 +135,7 @@ const request = {
     reference_id: "your_model_id"
 };
 
-// Defaults to backend: "s2.1-pro"
+// Defaults to backend: "s3-pro"
 const connection = await client.textToSpeech.convertRealtime(request, makeTextStream());
 
 // Collect audio and write to a file when the stream ends

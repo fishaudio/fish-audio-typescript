@@ -7,7 +7,11 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ### Features
 
-- **New TTS model `s3-pro`.** `s3-pro` is named in the `Backends` type, so editors suggest it for `convert()` and `convertRealtime()`. The default model is still `s2.1-pro`. ([#13](https://github.com/fishaudio/fish-audio-typescript/pull/13))
+- **New TTS model `s3-pro`.** `s3-pro` is named in the `Backends` type, so editors suggest it for `convert()` and `convertRealtime()`. ([#13](https://github.com/fishaudio/fish-audio-typescript/pull/13))
+
+### Upgrade notes
+
+- **The default TTS model is now `s3-pro`**, for both `textToSpeech.convert()` and `textToSpeech.convertRealtime()`. Up to 0.3.x it was `s2.1-pro`. Code that passes a model is not affected. To keep `s2.1-pro`, pass it as the second argument, for example `convert(request, "s2.1-pro")` or `convertRealtime(request, textStream, "s2.1-pro")`.
 
 ## [0.3.0] - 2026-11-30
 
