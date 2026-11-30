@@ -9,6 +9,7 @@ import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FishAudioClient } from "../src/index.js";
 import { mergeHeaders } from "../src/core/headers.js";
+import { SDK_USER_AGENT } from "../src/core/userAgent.js";
 
 let server: Server;
 let baseUrl: string;
@@ -44,10 +45,18 @@ describe("a header named in two places, in different case", () => {
         },
     );
 
-    it("the client's headers replace the SDK's", async () => {
-        const client = new FishAudioClient({ apiKey: "key", baseUrl, headers: { "user-agent": "mine" } });
+    it("the SDK's authorization replaces a client header of another case", async () => {
+        const client = new FishAudioClient({ apiKey: "key", baseUrl, headers: { authorization: "Bearer other" } });
         await client.user.get_api_credit();
-        expect(last()["user-agent"]).toBe("mine");
+        expect(last().authorization).toBe("Bearer key");
+    });
+
+    it.each(["user-agent", "USER-AGENT"])("a client %s is appended to the SDK's, once", async (name) => {
+        const client = new FishAudioClient({ apiKey: "key", baseUrl, headers: { [name]: "mine" } });
+        await client.user.get_api_credit({ headers: { "User-Agent": "call/1" } });
+        expect(last()["user-agent"]).toBe(`${SDK_USER_AGENT} call/1`);
+        await client.user.get_api_credit();
+        expect(last()["user-agent"]).toBe(`${SDK_USER_AGENT} mine`);
     });
 
     it("a per-call header replaces the client's", async () => {
