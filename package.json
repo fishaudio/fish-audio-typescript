@@ -1,6 +1,6 @@
 {
     "name": "fish-audio",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "description": "To provide convenient Node.js program integration for https://docs.fish.audio",
     "repository": {
         "type": "git",
@@ -30,11 +30,12 @@
     },
     "scripts": {
         "test": "vitest run",
-        "build": "npm run clean && npm run build:cjs && npm run build:esm",
+        "build": "npm run clean && node ./scripts/write-version.mjs && npm run build:cjs && npm run build:esm",
         "build:cjs": "tsc --project tsconfig.cjs.json && node ./scripts/write-cjs-package-json.mjs",
         "build:esm": "tsc --project tsconfig.json --outDir dist/esm --moduleResolution bundler",
         "clean": "rm -rf dist",
-        "prepack": "npm run build"
+        "prepack": "npm run build",
+        "version": "node ./scripts/write-version.mjs && git add src/version.ts"
     },
     "files": [
         "dist"
@@ -46,7 +47,7 @@
     "devDependencies": {
         "@types/command-exists": "^1.2.3",
         "@types/node": "^24.9.1",
-        "tsup": "^8.5.0",
+        "esbuild": "^0.28.2",
         "typescript": "^5.9.3",
         "vitest": "^4.1.10"
     },
