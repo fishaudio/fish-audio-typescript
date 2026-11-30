@@ -7,7 +7,7 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ### Fixes
 
-- **A script that used `textToSpeech.convertRealtime()` exits when the stream is over.** Before, the open WebSocket kept Node.js running until `connection.close()` was called. The connection still stays open after a stream, and another `StartEvent` can be sent on it. ([#19](https://github.com/fishaudio/fish-audio-typescript/pull/19))
+- **The open connection of `textToSpeech.convertRealtime()` no longer keeps a script running after its stream is over.** Before, it kept Node.js running until `connection.close()` was called. The connection still stays open after a stream, and another `StartEvent` can be sent on it. ([#19](https://github.com/fishaudio/fish-audio-typescript/pull/19))
 - **`convertRealtime()` reports a request the server rejects.** The server's `error` message, for example `Reference not found` for a `reference_id` that does not exist, is emitted as `RealtimeEvents.ERROR`, followed by `CLOSE`. Before, nothing was emitted.
 - **`RealtimeEvents.CLOSE` now also follows a stream the server ends with `finish` and reason `error`.** Before, only `ERROR` was emitted.
 

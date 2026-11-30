@@ -44,7 +44,7 @@ async function main() {
     connection.on(RealtimeEvents.ERROR, (err) => {
         failure = err;
     });
-    // CLOSE is the last event of the stream
+    // CLOSE marks the end of the stream
     await new Promise<void>((resolve) => connection.on(RealtimeEvents.CLOSE, () => resolve()));
     connection.close();
     if (failure) {

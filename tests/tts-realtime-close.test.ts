@@ -166,6 +166,33 @@ describe("realtime TTS: the end of a stream", () => {
         expect(socketsHoldingTheProcess()).toBe(before + 1);
     });
 
+    it("runs a second stream started with a start event that is not a StartEvent instance", async () => {
+        // The CommonJS and ESM builds each have their own StartEvent class,
+        // and the type accepts any object of the same shape.
+        const server = await serve(async (connection) => {
+            for (let stream = 1; stream <= 2; stream++) {
+                await untilStop(connection);
+                send(connection, { event: "audio", audio: new Uint8Array(stream) });
+                send(connection, { event: "finish", reason: "stop" });
+            }
+        });
+        await settle();
+        const before = socketsHoldingTheProcess();
+
+        const connection = await connect(server);
+        const seen = watch(connection);
+        await seen.closed();
+
+        const start = { event: "start", request: { text: "" }, toJSON: () => ({ event: "start", request: { text: "" } }) } as const;
+        connection.send(start);
+        expect(socketsHoldingTheProcess()).toBe(before + 2);
+        connection.send(new CloseEvent());
+        await seen.closed(2);
+
+        expect(seen.audio).toBe(3);
+        expect(seen.events).toEqual(["open", "close", "close"]);
+    });
+
     it("emits CLOSE once for a caller that calls close() after the stream", async () => {
         const server = await serve(async (connection) => {
             await untilStop(connection);

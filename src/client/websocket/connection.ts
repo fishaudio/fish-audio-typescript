@@ -271,7 +271,7 @@ export class RealtimeConnection {
 
         const payload = encode(message.toJSON());
         this.websocket.send(payload);
-        if (message instanceof StartEvent) {
+        if (message.event === "start") {
             this.streaming = true;
             this.socket()?.ref();
         }
