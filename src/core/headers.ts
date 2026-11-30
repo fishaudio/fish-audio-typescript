@@ -1,3 +1,13 @@
+/**
+ * Single-value headers the SDK sets on HTTP requests itself, by lowercase name,
+ * in the SDK's spelling. (The fetcher sets Content-Type from the body and
+ * User-Agent through withUserAgent, which handles every spelling.)
+ */
+const SDK_HEADERS = new Map([
+    ["authorization", "Authorization"],
+    ["model", "model"],
+]);
+
 export function mergeHeaders<THeaderValue>(
     ...headersArray: (Record<string, THeaderValue> | null | undefined)[]
 ): Record<string, string | THeaderValue> {
@@ -6,26 +16,20 @@ export function mergeHeaders<THeaderValue>(
     for (const [key, value] of headersArray
         .filter((headers) => headers != null)
         .flatMap((headers) => Object.entries(headers))) {
-        // Header names are case-insensitive: a later "authorization" replaces
-        // (or, with null, removes) an earlier "Authorization". Left under both
-        // spellings, fetch would join the two values into one header.
-        removeHeader(result, key);
+        // A header the SDK sets, named in another spelling, is that header: a
+        // later source replaces it as one in the SDK's spelling does, instead
+        // of both being sent and joined ("Bearer a, Bearer b"). For these names
+        // an earlier value or supplier under another spelling is replaced and
+        // not run, and null removes it, exactly as for the same spelling.
+        const name = SDK_HEADERS.get(key.toLowerCase()) ?? key;
         if (value != null) {
-            result[key] = value;
+            result[name] = value;
+        } else if (name in result) {
+            delete result[name];
         }
     }
 
     return result;
-}
-
-/** Deletes the header `name` from `headers` under every spelling of the name. */
-export function removeHeader(headers: Record<string, unknown>, name: string): void {
-    const lowered = name.toLowerCase();
-    for (const existing of Object.keys(headers)) {
-        if (existing.toLowerCase() === lowered) {
-            delete headers[existing];
-        }
-    }
 }
 
 export function mergeOnlyDefinedHeaders<THeaderValue>(

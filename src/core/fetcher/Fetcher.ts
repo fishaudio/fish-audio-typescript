@@ -1,4 +1,3 @@
-import { removeHeader } from "../headers.js";
 import { toJson } from "../json.js";
 import { withUserAgent } from "../userAgent.js";
 import { APIResponse } from "./APIResponse.js";
@@ -59,22 +58,28 @@ export declare namespace Fetcher {
 
 async function getHeaders(args: Fetcher.Args): Promise<Record<string, string>> {
     const newHeaders: Record<string, string> = {};
-    if (args.body !== undefined && args.contentType != null) {
-        newHeaders["Content-Type"] = args.contentType;
+    const bodyContentType = args.body !== undefined ? args.contentType : undefined;
+    if (bodyContentType != null) {
+        newHeaders["Content-Type"] = bodyContentType;
     }
 
     if (args.headers == null) {
         return withUserAgent(newHeaders);
     }
 
-    for (const [key, value] of Object.entries(args.headers)) {
+    for (const [header, value] of Object.entries(args.headers)) {
+        // When the SDK set Content-Type from the body, a caller's Content-Type in
+        // another spelling replaces it, as one in the same spelling does.
+        const key = bodyContentType != null && header.toLowerCase() === "content-type" ? "Content-Type" : header;
         const result = await EndpointSupplier.get(value, { endpointMetadata: args.endpointMetadata ?? {} });
+        if (typeof result === "string") {
+            newHeaders[key] = result;
+            continue;
+        }
         if (result == null) {
             continue;
         }
-        // In place of the body's Content-Type set above, whatever the case of the name.
-        removeHeader(newHeaders, key);
-        newHeaders[key] = typeof result === "string" ? result : `${result}`;
+        newHeaders[key] = `${result}`;
     }
     // Every HTTP request goes through here, also from a resource client built without FishAudioClient.
     return withUserAgent(newHeaders);

@@ -50,11 +50,11 @@ export class TextToSpeechWebSocket extends TextToSpeech {
      *
      * @example
      * ```typescript
-     * const connection = await client.textToSpeech.convertRealtime({
-     *     request: TTSRequest,
-     *     text_stream: "...",
-     *     backend: "s2.1-pro",
-     * });
+     * const connection = await client.textToSpeech.convertRealtime(
+     *     { text: "", reference_id: "your_model_id" },
+     *     ["Hello, ", "world!"],
+     *     "s2.1-pro",
+     * );
      * ```
      */
     public async convertRealtime(

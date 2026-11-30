@@ -1,8 +1,17 @@
 /// <reference types="node" />
 /**
- * Header names are case-insensitive, so a header set in two places under two
- * spellings is one header: the later place wins. Sent under both spellings,
- * fetch joins the values ("Bearer a, Bearer b"), which no server accepts.
+ * The SDK sets some single-value headers itself: Authorization, model (text to
+ * speech) and, when there is a body, Content-Type. A caller who names one of
+ * them in another spelling ("authorization") used to send both, and fetch
+ * joined the values into one header ("Bearer key, Bearer other"), which the
+ * Fish Audio API answers with 401. Such a header now counts as the SDK's, so
+ * the caller's value is used once, as it already was for the same spelling.
+ * For these names an earlier value or supplier under another spelling is
+ * replaced and not run, and null or undefined removes it, exactly as for the
+ * same spelling; a supplier with side effects therefore no longer runs.
+ *
+ * Every other header is merged exactly as before, including a header a caller
+ * sets in two spellings, which is still sent with both values joined.
  */
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -33,7 +42,7 @@ afterAll(async () => {
 
 const last = () => requests[requests.length - 1]!.headers;
 
-describe("a header named in two places, in different case", () => {
+describe("a header the SDK sets, named by the caller in another spelling", () => {
     it.each(["authorization", "AUTHORIZATION", "Authorization"])(
         "a per-call %s replaces the API key's",
         async (name) => {
@@ -45,34 +54,213 @@ describe("a header named in two places, in different case", () => {
         },
     );
 
-    it("the client's User-Agent is sent once, after the SDK's", async () => {
-        const client = new FishAudioClient({ apiKey: "key", baseUrl, headers: { "user-agent": "mine" } });
+    it("a per-call authorization supplier replaces it, whatever the supplier returns", async () => {
+        const client = new FishAudioClient({ apiKey: "key", baseUrl });
+        await client.user.get_api_credit({ headers: { authorization: () => "Bearer other" } });
+        expect(last().authorization).toBe("Bearer other");
+        // As for the same spelling: the supplier replaced the header, then sent nothing.
+        await client.user.get_api_credit({ headers: { authorization: () => null } });
+        expect(last().authorization).toBeUndefined();
+        await client.user.get_api_credit({ headers: { authorization: () => undefined } });
+        expect(last().authorization).toBeUndefined();
+    });
+
+    it("the SDK's Authorization replaces a client-level authorization", async () => {
+        const client = new FishAudioClient({ apiKey: "key", baseUrl, headers: { authorization: "Bearer other" } });
         await client.user.get_api_credit();
-        expect(last()["user-agent"]).toBe(`${SDK_USER_AGENT} mine`);
+        expect(last().authorization).toBe("Bearer key");
     });
 
-    it("a per-call header replaces the client's", async () => {
-        const client = new FishAudioClient({ apiKey: "key", baseUrl, headers: { "X-Tenant": "a" } });
-        await client.user.get_api_credit({ headers: { "x-tenant": "b" } });
-        expect(last()["x-tenant"]).toBe("b");
+    it("a per-call Model replaces the SDK's model header", async () => {
+        const client = new FishAudioClient({ apiKey: "key", baseUrl });
+        await client.textToSpeech.convert({ text: "hi" }, "s1", { headers: { Model: "s2.1-pro" } });
+        expect(last().model).toBe("s2.1-pro");
     });
 
-    it("a per-call null removes the client's", async () => {
-        const client = new FishAudioClient({ apiKey: "key", baseUrl, headers: { "X-Tenant": "a" } });
-        await client.user.get_api_credit({ headers: { "x-tenant": null } });
-        expect(last()["x-tenant"]).toBeUndefined();
+    it.each([
+        ["authorization", null],
+        ["AUTHORIZATION", undefined],
+    ])("a per-call %s: %s removes the API key's Authorization", async (name, value) => {
+        const client = new FishAudioClient({ apiKey: "key", baseUrl });
+        await client.user.get_api_credit({ headers: { [name]: value } });
+        expect(last().authorization).toBeUndefined();
     });
 
-    it("a per-call content-type replaces the body's", async () => {
+    it.each([
+        ["Model", null],
+        ["MODEL", undefined],
+    ])("a per-call %s: %s removes the SDK's model header", async (name, value) => {
+        const client = new FishAudioClient({ apiKey: "key", baseUrl });
+        await client.textToSpeech.convert({ text: "hi" }, "s1", { headers: { [name]: value } });
+        expect(last().model).toBeUndefined();
+    });
+
+    it("a client-level Model is removed by a per-call model: null", async () => {
+        const client = new FishAudioClient({ apiKey: "key", baseUrl, headers: { Model: "transcribe-1-pro" } });
+        await client.user.get_api_credit({ headers: { model: null } });
+        expect(last().model).toBeUndefined();
+    });
+
+    it("a replaced authorization supplier is not run, so a header reading its state sees the old state", async () => {
+        let state = "old";
+        const client = new FishAudioClient({
+            apiKey: "key",
+            baseUrl,
+            headers: {
+                authorization: () => {
+                    state = "fresh";
+                    return null;
+                },
+                "X-Tenant": () => state,
+            },
+        });
+        await client.user.get_api_credit();
+        expect(last().authorization).toBe("Bearer key");
+        expect(last()["x-tenant"]).toBe("old");
+    });
+
+    it("a per-call content-type replaces the Content-Type the SDK set from the body", async () => {
         const client = new FishAudioClient({ apiKey: "key", baseUrl });
         await client.textToSpeech.convert({ text: "hi" }, "s1", { headers: { "content-type": "application/x-test" } });
         expect(last()["content-type"]).toBe("application/x-test");
     });
+});
 
-    it("mergeHeaders keeps the spelling of the place that wins", () => {
-        expect(mergeHeaders({ Authorization: "a", "X-One": "1" }, { authorization: "b" })).toEqual({
-            "X-One": "1",
-            authorization: "b",
+describe("unchanged from main", () => {
+    it("another header in two spellings from two sources is sent with both values", async () => {
+        const client = new FishAudioClient({ apiKey: "key", baseUrl, headers: { Accept: "text/plain" } });
+        await client.user.get_api_credit({ headers: { accept: "application/json" } });
+        expect(last().accept).toBe("text/plain, application/json");
+    });
+
+    it("two spellings in one source, after the same header from an earlier source", async () => {
+        const client = new FishAudioClient({ apiKey: "key", baseUrl, headers: { Accept: "a" } });
+        await client.user.get_api_credit({ headers: { Accept: "b", accept: "c" } });
+        expect(last().accept).toBe("b, c");
+    });
+
+    it("a header replaced under the same spelling keeps its position, so suppliers run in the same order", async () => {
+        let token = "old";
+        const client = new FishAudioClient({
+            apiKey: "key",
+            baseUrl,
+            headers: { "X-Token": "old", "X-Copy": () => token },
         });
+        await client.user.get_api_credit({
+            headers: {
+                "x-token": "sibling",
+                "X-Token": () => {
+                    token = "fresh";
+                    return "fresh";
+                },
+            },
+        });
+        expect(last()["x-copy"]).toBe("fresh");
+    });
+
+    it.each([null, undefined])("%s in another spelling leaves another header in place", async (value) => {
+        const client = new FishAudioClient({ apiKey: "key", baseUrl, headers: { "X-Tenant": "a" } });
+        await client.user.get_api_credit({ headers: { "x-tenant": value } });
+        expect(last()["x-tenant"]).toBe("a");
+    });
+
+    it("a caller's Content-Type in two spellings without a body is sent with both values", async () => {
+        const client = new FishAudioClient({ apiKey: "key", baseUrl });
+        await client.user.get_api_credit({ headers: { "Content-Type": "a", "content-type": "b" } });
+        expect(last()["content-type"]).toBe("a, b");
+        await client.user.get_api_credit({ headers: { "content-type": "b", "Content-Type": "a" } });
+        expect(last()["content-type"]).toBe("b, a");
+    });
+
+    it("User-Agent: the last caller value in any spelling is appended to the SDK's", async () => {
+        const client = new FishAudioClient({
+            apiKey: "key",
+            baseUrl,
+            headers: { "User-Agent": "a", "user-agent": "b" },
+        });
+        await client.user.get_api_credit();
+        expect(last()["user-agent"]).toBe(`${SDK_USER_AGENT} b`);
+        await client.user.get_api_credit({ headers: { "User-Agent": "c" } });
+        expect(last()["user-agent"]).toBe(`${SDK_USER_AGENT} b`);
+    });
+});
+
+/** mergeHeaders as it is on main (8456321), for the equivalence test below. */
+function mainMergeHeaders<T>(...headersArray: (Record<string, T> | null | undefined)[]): Record<string, T> {
+    const result: Record<string, T> = {};
+    for (const [key, value] of headersArray
+        .filter((headers) => headers != null)
+        .flatMap((headers) => Object.entries(headers))) {
+        if (value != null) {
+            result[key] = value;
+        } else if (key in result) {
+            delete result[key];
+        }
+    }
+    return result;
+}
+
+describe("every header the SDK does not set is merged exactly as on main", () => {
+    const NAMES = [
+        ...["X-A", "x-a", "X-a"],
+        ...["Accept", "accept", "ACCEPT"],
+        ...["Traceparent", "traceparent"],
+        ...["User-Agent", "user-agent"],
+        ...["Content-Type", "content-type"],
+        ...["constructor", "toString", "hasOwnProperty", "valueOf"],
+    ];
+
+    function random(seed: number): () => number {
+        let state = seed;
+        return () => {
+            state = (state * 1103515245 + 12345) % 2147483648;
+            return state / 2147483648;
+        };
+    }
+
+    it("3000 generated sets of sources give the same names, order, values and supplier calls", async () => {
+        const next = random(31);
+        const pick = <T>(items: T[]): T => items[Math.floor(next() * items.length)]!;
+        for (let run = 0; run < 3000; run++) {
+            const calls: string[][] = [[], []];
+            const sources = Array.from({ length: 1 + Math.floor(next() * 3) }, (_, s) => {
+                if (next() < 0.1) {
+                    return next() < 0.5 ? null : undefined;
+                }
+                const source: Record<string, unknown> = {};
+                for (let i = 0; i < Math.floor(next() * 5); i++) {
+                    const name = pick(NAMES);
+                    const kind = next();
+                    const id = `${run}.${s}.${i}`;
+                    source[name] =
+                        kind < 0.5
+                            ? `v${id}`
+                            : kind < 0.65
+                              ? null
+                              : kind < 0.75
+                                ? undefined
+                                : (which: number) => {
+                                      calls[which]!.push(id);
+                                      return next() < 0.8 ? `f${id}` : null;
+                                  };
+                }
+                return source;
+            });
+
+            const expected = Object.entries(mainMergeHeaders(...(sources as Record<string, unknown>[])));
+            const actual = Object.entries(mergeHeaders(...(sources as Record<string, unknown>[])));
+            expect(actual.map(([name]) => name)).toEqual(expected.map(([name]) => name));
+            actual.forEach(([, value], i) => expect(Object.is(value, expected[i]![1])).toBe(true));
+
+            // Resolving in order runs the same suppliers in the same order.
+            for (const [which, entries] of [expected, actual].entries()) {
+                for (const [, value] of entries) {
+                    if (typeof value === "function") {
+                        value(which);
+                    }
+                }
+            }
+            expect(calls[1]).toEqual(calls[0]);
+        }
     });
 });
