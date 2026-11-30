@@ -3,6 +3,12 @@
 All notable changes to the `fish-audio` npm package are listed here.
 This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a minor version may contain breaking changes; they are listed under "Upgrade notes".
 
+## [Unreleased]
+
+### Features
+
+- **New TTS model `s3-pro`.** `s3-pro` is named in the `Backends` type, so editors suggest it for `convert()` and `convertRealtime()`. The default model is still `s2.1-pro`. ([#13](https://github.com/fishaudio/fish-audio-typescript/pull/13))
+
 ## [0.3.0] - 2026-11-30
 
 ### Changed
