@@ -161,7 +161,7 @@ connection.on(RealtimeEvents.CLOSE, async () => {
 });
 ```
 
-`CLOSE` marks the end of a stream. A stream that fails emits `ERROR` before it, so always attach an `ERROR` listener: like any Node.js `"error"` event, one with no listener is thrown. The connection stays open after `CLOSE`; call `connection.close()` when you no longer need it.
+`CLOSE` marks the end of a stream. When the server fails a stream, or the connection closes during it, `ERROR` is emitted before `CLOSE`, so always attach an `ERROR` listener: like any Node.js `"error"` event, one with no listener is thrown. After a stream that the server ended, the connection stays open; call `connection.close()` when you no longer need it.
 
 ### Speech to Text (ASR)
 
