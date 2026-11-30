@@ -1,28 +1,29 @@
+/**
+ * Single-value headers the SDK sets on HTTP requests itself, by lowercase name,
+ * in the SDK's spelling. (The fetcher sets Content-Type from the body and
+ * User-Agent through withUserAgent, which handles every spelling.)
+ */
+const SDK_HEADERS = new Map([
+    ["authorization", "Authorization"],
+    ["model", "model"],
+]);
+
 export function mergeHeaders<THeaderValue>(
     ...headersArray: (Record<string, THeaderValue> | null | undefined)[]
 ): Record<string, string | THeaderValue> {
     const result: Record<string, THeaderValue> = {};
 
-    for (const headers of headersArray) {
-        if (headers == null) {
-            continue;
-        }
-        // Header names are case-insensitive. A value from a later source replaces
-        // an earlier source's header of the same name in another spelling, which
-        // would otherwise be sent next to it ("Bearer a, Bearer b").
-        const earlier = Object.keys(result);
-        for (const [key, value] of Object.entries(headers)) {
-            if (value != null) {
-                const lowered = key.toLowerCase();
-                for (const name of earlier) {
-                    if (name !== key && name.toLowerCase() === lowered) {
-                        delete result[name];
-                    }
-                }
-                result[key] = value;
-            } else if (key in result) {
-                delete result[key];
-            }
+    for (const [key, value] of headersArray
+        .filter((headers) => headers != null)
+        .flatMap((headers) => Object.entries(headers))) {
+        // A header the SDK sets, named in another spelling, is that header: a
+        // later source replaces it as one in the SDK's spelling does, instead
+        // of both being sent and joined ("Bearer a, Bearer b").
+        const name = SDK_HEADERS.get(key.toLowerCase()) ?? key;
+        if (value != null) {
+            result[name] = value;
+        } else if (name in result) {
+            delete result[name];
         }
     }
 
