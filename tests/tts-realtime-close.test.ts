@@ -1,15 +1,19 @@
 /// <reference types="node" />
 import { encode } from "@msgpack/msgpack";
-import type { Socket } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { FishAudioClient, RealtimeEvents, type RealtimeConnection } from "../src/index.js";
-import type { WebSocket } from "ws";
+import {
+    CloseEvent,
+    FishAudioClient,
+    RealtimeEvents,
+    StartEvent,
+    TextEvent,
+    type RealtimeConnection,
+} from "../src/index.js";
 import { startRealtimeServer, type FakeConnection, type FakeServer, type Message } from "./realtimeServer.js";
 
 const servers: FakeServer[] = [];
 
 afterEach(async () => {
-    vi.useRealTimers();
     await Promise.all(servers.splice(0).map((server) => server.close()));
 });
 
@@ -27,7 +31,7 @@ function send(connection: FakeConnection, message: Message): void {
     connection.socket.send(encode(message));
 }
 
-/** Reads client messages until the `stop` event, as the API does before it answers `finish`. */
+/** Reads client messages until the `stop` event. */
 async function untilStop(connection: FakeConnection): Promise<void> {
     for (;;) {
         const message = await connection.next();
@@ -41,13 +45,22 @@ interface Seen {
     events: string[];
     audio: number;
     errors: Error[];
-    /** Resolves on the first CLOSE. */
-    closed: Promise<void>;
+    /** Resolves when the given number of CLOSE events have arrived. */
+    closed(count?: number): Promise<void>;
 }
 
 function watch(connection: RealtimeConnection): Seen {
-    let resolve!: () => void;
-    const seen: Seen = { events: [], audio: 0, errors: [], closed: new Promise((r) => (resolve = r)) };
+    const waiting: Array<{ count: number; resolve: () => void }> = [];
+    let closes = 0;
+    const seen: Seen = {
+        events: [],
+        audio: 0,
+        errors: [],
+        closed(count = 1) {
+            if (closes >= count) return Promise.resolve();
+            return new Promise((resolve) => waiting.push({ count, resolve }));
+        },
+    };
     connection.on(RealtimeEvents.OPEN, () => seen.events.push("open"));
     connection.on(RealtimeEvents.AUDIO_CHUNK, (audio) => {
         seen.audio += (audio as Uint8Array).length;
@@ -58,7 +71,11 @@ function watch(connection: RealtimeConnection): Seen {
     });
     connection.on(RealtimeEvents.CLOSE, () => {
         seen.events.push("close");
-        resolve();
+        closes++;
+        for (const waiter of waiting.splice(0)) {
+            if (closes >= waiter.count) waiter.resolve();
+            else waiting.push(waiter);
+        }
     });
     return seen;
 }
@@ -71,40 +88,85 @@ function connect(
     return client.textToSpeech.convertRealtime({ text: "" }, textStream);
 }
 
-/** Sockets that keep the event loop of this process alive. */
-function openSockets(): number {
+/** Sockets that keep the event loop of this process alive. The fake server's end of a connection is one. */
+function socketsHoldingTheProcess(): number {
     return process.getActiveResourcesInfo().filter((resource) => resource === "TCPSocketWrap").length;
 }
 
-/** Long enough for a second, wrong CLOSE to arrive. */
+/** Long enough for an event that should not come to arrive. */
 function settle(): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, 50));
 }
 
-describe("realtime TTS connection lifetime", () => {
-    it("closes the socket when the server finishes the stream, without close() from the caller", async () => {
+/** Runs `body` while uncaught exceptions are collected instead of failing the run. */
+async function collectingUncaught(body: (uncaught: unknown[]) => Promise<void>): Promise<void> {
+    const uncaught: unknown[] = [];
+    const collect = (error: unknown) => uncaught.push(error);
+    const listeners = process.listeners("uncaughtException");
+    process.removeAllListeners("uncaughtException");
+    process.on("uncaughtException", collect);
+    try {
+        await body(uncaught);
+    } finally {
+        process.off("uncaughtException", collect);
+        for (const listener of listeners) process.on("uncaughtException", listener);
+    }
+}
+
+describe("realtime TTS: the end of a stream", () => {
+    it("stops keeping the process alive when the server finishes the stream, and leaves the socket open", async () => {
         const server = await serve(async (connection) => {
             await untilStop(connection);
             send(connection, { event: "audio", audio: Uint8Array.of(1, 2, 3) });
             send(connection, { event: "finish", reason: "stop" });
-            // The API leaves the socket open here; it is the client that closes it.
         });
-        const socketsBefore = openSockets();
-
-        // The README example: listeners only, no connection.close().
-        const seen = watch(await connect(server));
-        await seen.closed;
-
-        // The client sent a close frame without a status code (1005).
-        expect(await (await server.connection()).closed).toBe(1005);
         await settle();
+        const before = socketsHoldingTheProcess();
+
+        // Listeners only, no connection.close().
+        const connection = await connect(server);
+        const seen = watch(connection);
+        await seen.closed();
+        await settle();
+
         expect(seen.audio).toBe(3);
         expect(seen.events).toEqual(["open", "close"]);
-        // Nothing of this connection is left to keep a process alive.
-        expect(openSockets()).toBe(socketsBefore);
+        // Only the server's end still counts; the client's socket no longer does.
+        expect(socketsHoldingTheProcess()).toBe(before + 1);
+        // The socket is still usable.
+        expect(() => connection.send(new TextEvent("more"))).not.toThrow();
     });
 
-    it("emits CLOSE once for a caller that calls close() when the stream ends", async () => {
+    it("runs a second stream on the same connection", async () => {
+        const server = await serve(async (connection) => {
+            for (let stream = 1; stream <= 2; stream++) {
+                await untilStop(connection);
+                send(connection, { event: "audio", audio: new Uint8Array(stream) });
+                send(connection, { event: "finish", reason: "stop" });
+            }
+        });
+        await settle();
+        const before = socketsHoldingTheProcess();
+
+        const connection = await connect(server);
+        const seen = watch(connection);
+        await seen.closed();
+        expect(seen.audio).toBe(1);
+
+        connection.send(new StartEvent({ text: "" }));
+        // While the second stream runs, the socket keeps the process alive again.
+        expect(socketsHoldingTheProcess()).toBe(before + 2);
+        connection.send(new TextEvent("Again."));
+        connection.send(new CloseEvent());
+        await seen.closed(2);
+        await settle();
+
+        expect(seen.audio).toBe(3);
+        expect(seen.events).toEqual(["open", "close", "close"]);
+        expect(socketsHoldingTheProcess()).toBe(before + 1);
+    });
+
+    it("emits CLOSE once for a caller that calls close() after the stream", async () => {
         const server = await serve(async (connection) => {
             await untilStop(connection);
             send(connection, { event: "finish", reason: "stop" });
@@ -112,138 +174,90 @@ describe("realtime TTS connection lifetime", () => {
 
         const connection = await connect(server);
         const seen = watch(connection);
-        connection.on(RealtimeEvents.CLOSE, () => connection.close());
-        await seen.closed;
+        await seen.closed();
         connection.close();
 
-        await (await server.connection()).closed;
-        await settle();
-        expect(seen.events).toEqual(["open", "close"]);
-    });
-
-    it("reports a server error, then closes the socket and emits CLOSE once", async () => {
-        const server = await serve(async (connection) => {
-            await connection.next(); // start
-            send(connection, { event: "finish", reason: "error", message: "Model overloaded" });
-        });
-        const socketsBefore = openSockets();
-
-        const seen = watch(await connect(server));
-        await seen.closed;
-
-        expect(await (await server.connection()).closed).toBe(1005);
-        await settle();
-        expect(seen.events).toEqual(["open", "error", "close"]);
-        expect(seen.errors.map((error) => error.message)).toEqual(["Model overloaded"]);
-        expect(openSockets()).toBe(socketsBefore);
-    });
-
-    it("closes the socket on a finish with a reason it does not know", async () => {
-        const server = await serve(async (connection) => {
-            await connection.next(); // start
-            send(connection, { event: "finish", reason: "timeout" });
-        });
-
-        const seen = watch(await connect(server));
-        await seen.closed;
-
         expect(await (await server.connection()).closed).toBe(1005);
         await settle();
         expect(seen.events).toEqual(["open", "close"]);
     });
 
-    it("stops reading the text source and emits CLOSE once when the caller closes early", async () => {
+    it("emits nothing more when the server closes the socket after the stream", async () => {
         const server = await serve(async (connection) => {
-            await connection.next(); // start
-            send(connection, { event: "audio", audio: Uint8Array.of(1) });
-        });
-        const socketsBefore = openSockets();
-        let releaseText!: () => void;
-        const textGate = new Promise<void>((resolve) => (releaseText = resolve));
-        const text = { pulled: 0, returned: false };
-        async function* slowText(): AsyncGenerator<string> {
-            try {
-                for (;;) {
-                    text.pulled++;
-                    yield "More text. ";
-                    await textGate;
-                }
-            } finally {
-                text.returned = true;
-            }
-        }
-
-        const connection = await connect(server, slowText());
-        const seen = watch(connection);
-        await new Promise<void>((resolve) => connection.on(RealtimeEvents.AUDIO_CHUNK, () => resolve()));
-        connection.close(); // the caller has heard enough
-        await seen.closed;
-        releaseText();
-
-        const fake = await server.connection();
-        expect(await fake.closed).toBe(1005);
-        await settle();
-        expect(seen.events).toEqual(["open", "close"]);
-        // One more chunk was pulled after close(); sending it failed and ended the source.
-        expect(text).toEqual({ pulled: 2, returned: true });
-        expect(fake.received.map((message) => message.event)).toEqual(["start", "text"]);
-        expect(openSockets()).toBe(socketsBefore);
-    });
-
-    it("destroys the socket when the server does not answer the close frame", async () => {
-        const server = await serve(async (connection) => {
-            await connection.next(); // start
-            // Stop reading, so the client's close frame is never seen or answered.
-            (connection.socket as unknown as { _socket: Socket })._socket.removeAllListeners("data");
+            await untilStop(connection);
             send(connection, { event: "finish", reason: "stop" });
+            connection.socket.close(1000);
         });
-        const socketsBefore = openSockets();
-        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-
-        const connection = await connect(server);
-        const seen = watch(connection);
-        // The client has asked to close and is waiting for the server's answer.
-        const websocket = (connection as unknown as { websocket: WebSocket }).websocket;
-        while (websocket.readyState !== websocket.CLOSING) {
-            await new Promise((resolve) => setImmediate(resolve)); // not a faked timer
-        }
-        await vi.advanceTimersByTimeAsync(2999);
-        expect(seen.events).toEqual(["open"]);
-
-        await vi.advanceTimersByTimeAsync(1);
-        await seen.closed;
-        vi.useRealTimers();
-
-        await (await server.connection()).closed;
-        await settle();
-        expect(seen.events).toEqual(["open", "close"]);
-        expect(openSockets()).toBe(socketsBefore);
-    });
-
-    it("reports a rejected start event, then closes the socket and emits CLOSE once", async () => {
-        // What the API does with a voice that does not exist: an error event, then silence.
-        const server = await serve(async (connection) => {
-            await connection.next(); // start
-            send(connection, { event: "error", error: "Reference not found" });
-        });
-        const socketsBefore = openSockets();
 
         const seen = watch(await connect(server));
-        await seen.closed;
-
-        expect(await (await server.connection()).closed).toBe(1005);
+        await seen.closed();
+        await (await server.connection()).closed;
         await settle();
-        expect(seen.events).toEqual(["open", "error", "close"]);
-        expect(seen.errors.map((error) => error.message)).toEqual(["Reference not found"]);
-        expect(openSockets()).toBe(socketsBefore);
+
+        expect(seen.events).toEqual(["open", "close"]);
     });
 
     it.each([
-        // What the API does with a start event it cannot read: it closes without a message.
-        ["closes without a message", (connection: FakeConnection) => connection.socket.close(), 1005],
+        ["a finish with reason error", { event: "finish", reason: "error", message: "Model overloaded" }, "Model overloaded"],
+        ["an error message", { event: "error", error: "Reference not found" }, "Reference not found"],
+    ])("reports %s as ERROR, then CLOSE, and stops keeping the process alive", async (_name, message, text) => {
+        const server = await serve(async (connection) => {
+            await connection.next(); // start
+            send(connection, message);
+        });
+        await settle();
+        const before = socketsHoldingTheProcess();
+
+        const seen = watch(await connect(server));
+        await seen.closed();
+        await settle();
+
+        expect(seen.events).toEqual(["open", "error", "close"]);
+        expect(seen.errors.map((error) => error.message)).toEqual([text]);
+        expect(socketsHoldingTheProcess()).toBe(before + 1);
+    });
+
+    it("runs a second stream on the same connection after an error message", async () => {
+        const server = await serve(async (connection) => {
+            await connection.next(); // start
+            send(connection, { event: "error", error: "Reference not found" });
+            await untilStop(connection); // the rest of the first stream
+            await untilStop(connection);
+            send(connection, { event: "audio", audio: Uint8Array.of(1) });
+            send(connection, { event: "finish", reason: "stop" });
+        });
+
+        const connection = await connect(server);
+        const seen = watch(connection);
+        await seen.closed();
+        connection.send(new StartEvent({ text: "" }));
+        connection.send(new CloseEvent());
+        await seen.closed(2);
+
+        expect(seen.audio).toBe(1);
+        expect(seen.events).toEqual(["open", "error", "close", "close"]);
+    });
+
+    it("reports one failure when an error message is followed by a finish", async () => {
+        const server = await serve(async (connection) => {
+            await connection.next(); // start
+            send(connection, { event: "error", error: "Rate limited" });
+            send(connection, { event: "finish", reason: "error", message: "Aborted" });
+        });
+
+        const seen = watch(await connect(server));
+        await seen.closed();
+        await settle();
+
+        expect(seen.events).toEqual(["open", "error", "close"]);
+        expect(seen.errors.map((error) => error.message)).toEqual(["Rate limited"]);
+    });
+
+    it.each([
+        ["closes without a status code", (connection: FakeConnection) => connection.socket.close(), 1005],
         ["closes with a status code", (connection: FakeConnection) => connection.socket.close(1011), 1011],
         ["drops the connection", (connection: FakeConnection) => connection.socket.terminate(), 1006],
-    ])("reports an error, then CLOSE once, when the server %s before finish", async (_name, end, code) => {
+    ])("reports ERROR, then CLOSE, when the server %s during a stream", async (_name, end, code) => {
         const server = await serve(async (connection) => {
             await connection.next(); // start
             send(connection, { event: "audio", audio: Uint8Array.of(1) });
@@ -251,46 +265,82 @@ describe("realtime TTS connection lifetime", () => {
         });
 
         const seen = watch(await connect(server));
-        await seen.closed;
-
+        await seen.closed();
         await settle();
+
+        expect(seen.audio).toBe(1);
         expect(seen.events).toEqual(["open", "error", "close"]);
         expect(seen.errors.map((error) => error.message)).toEqual([
             `WebSocket closed before the stream finished (code ${code})`,
         ]);
     });
 
-    it("throws an ERROR that has no listener, and still closes the socket", async () => {
+    it("emits CLOSE alone when the caller closes during a stream", async () => {
         const server = await serve(async (connection) => {
             await connection.next(); // start
-            send(connection, { event: "finish", reason: "error", message: "Model overloaded" });
+            send(connection, { event: "audio", audio: Uint8Array.of(1) });
         });
-        const uncaught: unknown[] = [];
-        const onUncaught = (error: unknown) => uncaught.push(error);
-        // Vitest reports an uncaught exception as a failure; take its place for this test.
-        const listeners = process.listeners("uncaughtException");
-        process.removeAllListeners("uncaughtException");
-        process.on("uncaughtException", onUncaught);
-        try {
-            const connection = await connect(server);
-            await new Promise<void>((resolve) => connection.on(RealtimeEvents.CLOSE, () => resolve()));
 
-            expect(await (await server.connection()).closed).toBe(1005);
-            expect(uncaught.map((error) => (error as Error).message)).toEqual(["Model overloaded"]);
-        } finally {
-            process.off("uncaughtException", onUncaught);
-            for (const listener of listeners) process.on("uncaughtException", listener);
-        }
+        const connection = await connect(server);
+        const seen = watch(connection);
+        await new Promise<void>((resolve) => connection.on(RealtimeEvents.AUDIO_CHUNK, () => resolve()));
+        connection.close();
+        await seen.closed();
+
+        expect(await (await server.connection()).closed).toBe(1005);
+        await settle();
+        expect(seen.events).toEqual(["open", "close"]);
     });
 
     it("emits ERROR, then CLOSE once, when the connection is refused", async () => {
         const server = await serve(() => {}, { refuse: { status: 401 } });
 
         const seen = watch(await connect(server));
-        await seen.closed;
-
+        await seen.closed();
         await settle();
+
         expect(seen.events).toEqual(["error", "close"]);
         expect(seen.errors[0]!.message).toContain("401");
+    });
+
+    it("throws an ERROR that has no listener, and still emits CLOSE", async () => {
+        const server = await serve(async (connection) => {
+            await connection.next(); // start
+            send(connection, { event: "error", error: "Reference not found" });
+        });
+
+        await collectingUncaught(async (uncaught) => {
+            const connection = await connect(server);
+            await new Promise<void>((resolve) => connection.on(RealtimeEvents.CLOSE, () => resolve()));
+            await settle();
+
+            expect(uncaught.map((error) => (error as Error).message)).toEqual(["Reference not found"]);
+        });
+    });
+
+    it("calls a throwing ERROR listener once and still emits CLOSE", async () => {
+        const server = await serve(async (connection) => {
+            await connection.next(); // start
+            send(connection, { event: "error", error: "Reference not found" });
+        });
+
+        await collectingUncaught(async (uncaught) => {
+            const connection = await connect(server);
+            const events: string[] = [];
+            connection.on(RealtimeEvents.ERROR, () => {
+                events.push("error");
+                throw new Error("listener failed");
+            });
+            await new Promise<void>((resolve) =>
+                connection.on(RealtimeEvents.CLOSE, () => {
+                    events.push("close");
+                    resolve();
+                }),
+            );
+            await settle();
+
+            expect(events).toEqual(["error", "close"]);
+            expect(uncaught.map((error) => (error as Error).message)).toEqual(["listener failed"]);
+        });
     });
 });

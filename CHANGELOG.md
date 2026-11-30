@@ -3,6 +3,19 @@
 All notable changes to the `fish-audio` npm package are listed here.
 This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a minor version may contain breaking changes; they are listed under "Upgrade notes".
 
+## [Unreleased]
+
+### Fixes
+
+- **A script that used `textToSpeech.convertRealtime()` exits when the stream is over.** Before, the open WebSocket kept Node.js running until `connection.close()` was called. The connection still stays open after a stream, and another `StartEvent` can be sent on it. ([#19](https://github.com/fishaudio/fish-audio-typescript/pull/19))
+- **`convertRealtime()` reports a request the server rejects.** The server's `error` message, for example `Reference not found` for a `reference_id` that does not exist, is emitted as `RealtimeEvents.ERROR`, followed by `CLOSE`. Before, nothing was emitted.
+- **`RealtimeEvents.CLOSE` now also follows a stream the server ends with `finish` and reason `error`.** Before, only `ERROR` was emitted.
+
+### Upgrade notes
+
+- **A connection that closes during a stream now emits `RealtimeEvents.ERROR` before `CLOSE`**, with the message `WebSocket closed before the stream finished (code <code>)`, unless you called `connection.close()`. Before, `CLOSE` was emitted alone. A connection with no `ERROR` listener throws this error, as Node.js does for any `"error"` event: attach an `ERROR` listener.
+- **`RealtimeEvents.CLOSE` is emitted once per stream.** Before, it was emitted a second time when the socket closed after a finished stream, for example after `connection.close()`.
+
 ## [0.3.0] - 2026-11-30
 
 ### Changed
@@ -18,13 +31,6 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 - **A `User-Agent` you set is no longer sent on its own.** If you pass `User-Agent` in the client's or a request's `headers`, the server now receives `fish-audio-typescript/0.3.0 (<runtime> <runtime-version>; <os>) <your value>`. A proxy, firewall rule or log query that matches your exact value must match it as a suffix instead. The SDK's part cannot be turned off outside a browser. ([#16](https://github.com/fishaudio/fish-audio-typescript/pull/16))
 - **Licence checks report Apache-2.0.** A dependency-licence allowlist that accepted `fish-audio` as MIT sees `Apache-2.0` from this version on. ([#12](https://github.com/fishaudio/fish-audio-typescript/pull/12))
-
-### Fixes
-
-- **A process that used `textToSpeech.convertRealtime()` exits when the stream is over.** The connection now closes its WebSocket when the server finishes the stream or ends it with an error. Before, the socket stayed open until `connection.close()` was called, which the README example did not do, so a Node.js script never exited. If the server does not answer the close within 3 seconds, the socket is destroyed.
-- **A request the server rejects is reported by `textToSpeech.convertRealtime()`.** For a request it rejects, such as a `reference_id` that does not exist, the API sends an `error` message and then stays silent. The SDK ignored that message: no event was emitted and the process never exited. It now emits `RealtimeEvents.ERROR` with the server's text (`Reference not found`), closes the socket and emits CLOSE.
-- **A connection that ends before the stream has finished is reported as an error.** When the socket closes before the server's `finish` and the caller did not call `connection.close()`, the SDK emits `RealtimeEvents.ERROR` (`WebSocket closed before the stream finished (code 1005)`) before CLOSE. Before, it emitted CLOSE alone, so a request the API could not read, such as an unknown `format`, looked like a finished stream with no audio.
-- **`RealtimeEvents.CLOSE` is emitted exactly once per connection**, when the socket has closed. Before, a caller that called `connection.close()` after a finished stream received it twice, and a stream that the server ended with an error never emitted it.
 
 ## [0.2.0] - 2026-11-25
 

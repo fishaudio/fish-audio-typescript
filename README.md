@@ -145,17 +145,23 @@ connection.on(RealtimeEvents.AUDIO_CHUNK, (audio: unknown): void => {
         chunks.push(Buffer.from(audio));
     }
 });
-connection.on(RealtimeEvents.ERROR, (err) => console.error("WebSocket error:", err));
+let failed = false;
+connection.on(RealtimeEvents.ERROR, (err) => {
+    failed = true;
+    console.error("WebSocket error:", err);
+});
 connection.on(RealtimeEvents.CLOSE, async () => {
+    if (failed) {
+        process.exitCode = 1;
+        return;
+    }
     const outPath = path.resolve(process.cwd(), "out.mp3");
     await writeFile(outPath, Buffer.concat(chunks));
     console.log("Saved to", outPath);
 });
 ```
 
-`CLOSE` is emitted once, when the connection has closed. The connection closes itself after the server has finished the stream or reported an error, so you do not need to call `connection.close()`; call it only to stop a stream early.
-
-A stream that fails emits `ERROR` first, then `CLOSE`: for example when the voice in `reference_id` does not exist, or the connection is lost before the stream has finished. Always attach an `ERROR` listener. Like any Node.js `"error"` event, an `ERROR` with no listener is thrown and ends the process.
+`CLOSE` is the last event of a stream. A stream that fails emits `ERROR` before it, so always attach an `ERROR` listener: like any Node.js `"error"` event, one with no listener is thrown. The connection stays open after `CLOSE`; call `connection.close()` when you no longer need it.
 
 ### Speech to Text (ASR)
 
