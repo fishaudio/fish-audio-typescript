@@ -119,8 +119,12 @@ export async function startRealtimeServer(
 ): Promise<FakeServer> {
     const http: Server = createServer();
     const wss = new WebSocketServer({ noServer: true });
-    // Sent with every accepted handshake, as the API does.
-    wss.on("headers", (headers) => headers.push("X-Fish-Trace-Id: trace-123", "Set-Cookie: a=1", "Set-Cookie: b=2"));
+    let accepted = 0;
+    // Test values, sent with every handshake this server accepts. The trace ID
+    // counts up from trace-123, so each connection gets its own.
+    wss.on("headers", (headers) =>
+        headers.push(`X-Fish-Trace-Id: trace-${123 + accepted++}`, "Set-Cookie: a=1", "Set-Cookie: b=2"),
+    );
     const connections: FakeConnection[] = [];
     const arrivals: Array<() => void> = [];
     const handlerErrors: unknown[] = [];

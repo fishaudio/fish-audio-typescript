@@ -360,7 +360,7 @@ const { data: audio, rawResponse } = await fishAudio.textToSpeech
 const traceId = rawResponse.headers.get("x-fish-trace-id"); // null if not sent
 ```
 
-`speechToText.convert()` works the same way, and its result also has `request_id`. A realtime transcription stream has the handshake response as `stream.rawResponse` once the first event has arrived; it stays there after the session has ended or failed. `textToSpeech.convertRealtime()` does not expose it yet.
+`speechToText.convert()` works the same way; its result has `request_id` when the API returns one. A realtime transcription stream has the handshake response as `stream.rawResponse` once the first event has arrived; it stays there after the session has ended or failed. `textToSpeech.convertRealtime()` does not expose it yet.
 
 ## License
 

@@ -594,9 +594,8 @@ describe("realtime STT handshake response", () => {
 
         await Promise.all([first.next(), second.next()]);
 
-        expect(first.rawResponse).not.toBe(second.rawResponse);
-        expect(first.rawResponse!.headers.get("x-fish-trace-id")).toBe("trace-123");
-        expect(second.rawResponse!.headers.get("x-fish-trace-id")).toBe("trace-123");
+        const traceIds = [first, second].map((stream) => stream.rawResponse!.headers.get("x-fish-trace-id"));
+        expect(traceIds.sort()).toEqual(["trace-123", "trace-124"]);
         await Promise.all([first.close(), second.close()]);
     });
 });
