@@ -29,13 +29,13 @@ export interface TTSRequest {
     normalize?: boolean;
     /**
      * BCP-47 tag of the text's language, such as `en`, `es-MX` or `zh-CN`.
-     * It only changes how text normalization spells out numbers, dates, units
-     * and symbols (and word-timestamp alignment); it does not change the voice
-     * or accent. Sent as given; the API checks it. Leave it unset to let the
-     * API detect the language of each chunk, including for mixed-language
-     * text. On `convertRealtime` it applies to the whole session.
+     * It changes how text normalization spells out numbers, dates, units and
+     * symbols; it does not change the voice. A string is sent as given and
+     * the API checks it. `undefined` and `null` are not sent, and the API then
+     * detects the language of each chunk. On `convertRealtime` it applies to
+     * the whole session.
      */
-    language?: string;
+    language?: string | null | undefined;
     format?: 'wav' | 'pcm' | 'mp3' | 'opus';
     sample_rate?: number;
     mp3_bitrate?: 64 | 128 | 192;

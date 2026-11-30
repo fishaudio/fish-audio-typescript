@@ -13,6 +13,7 @@ type Body = Record<string, unknown>;
 const CASES: Array<[string, Partial<TTSRequest>, string | undefined]> = [
     ["unset", {}, undefined],
     ["explicit undefined", { language: undefined }, undefined],
+    ["null", { language: null }, undefined],
     ["a tag", { language: "es-MX" }, "es-MX"],
     ["a tag as given", { language: "ES_mx" }, "ES_mx"],
     ["an empty string as given", { language: "" }, ""],
