@@ -747,7 +747,7 @@ function connectionError(prefix: string, cause: Error): RealtimeSTTError {
     return new RealtimeSTTError({ message: `${prefix}: ${cause.message}`, cause });
 }
 
-/** The error for a WebSocket handshake the server answered with an HTTP error response. */
+/** The error for a WebSocket handshake the server answered with an HTTP response instead of an upgrade. */
 function handshakeError(url: string, response: IncomingMessage, body: unknown): FishAudioError {
     const headers = new Headers();
     for (const [name, value] of Object.entries(response.headers)) {
