@@ -6,6 +6,9 @@
  * joined the values into one header ("Bearer key, Bearer other"), which the
  * Fish Audio API answers with 401. Such a header now counts as the SDK's, so
  * the caller's value is used once, as it already was for the same spelling.
+ * For these names an earlier value or supplier under another spelling is
+ * replaced and not run, and null or undefined removes it, exactly as for the
+ * same spelling; a supplier with side effects therefore no longer runs.
  *
  * Every other header is merged exactly as before, including a header a caller
  * sets in two spellings, which is still sent with both values joined.
@@ -72,6 +75,48 @@ describe("a header the SDK sets, named by the caller in another spelling", () =>
         const client = new FishAudioClient({ apiKey: "key", baseUrl });
         await client.textToSpeech.convert({ text: "hi" }, "s1", { headers: { Model: "s2.1-pro" } });
         expect(last().model).toBe("s2.1-pro");
+    });
+
+    it.each([
+        ["authorization", null],
+        ["AUTHORIZATION", undefined],
+    ])("a per-call %s: %s removes the API key's Authorization", async (name, value) => {
+        const client = new FishAudioClient({ apiKey: "key", baseUrl });
+        await client.user.get_api_credit({ headers: { [name]: value } });
+        expect(last().authorization).toBeUndefined();
+    });
+
+    it.each([
+        ["Model", null],
+        ["MODEL", undefined],
+    ])("a per-call %s: %s removes the SDK's model header", async (name, value) => {
+        const client = new FishAudioClient({ apiKey: "key", baseUrl });
+        await client.textToSpeech.convert({ text: "hi" }, "s1", { headers: { [name]: value } });
+        expect(last().model).toBeUndefined();
+    });
+
+    it("a client-level Model is removed by a per-call model: null", async () => {
+        const client = new FishAudioClient({ apiKey: "key", baseUrl, headers: { Model: "transcribe-1-pro" } });
+        await client.user.get_api_credit({ headers: { model: null } });
+        expect(last().model).toBeUndefined();
+    });
+
+    it("a replaced authorization supplier is not run, so a header reading its state sees the old state", async () => {
+        let state = "old";
+        const client = new FishAudioClient({
+            apiKey: "key",
+            baseUrl,
+            headers: {
+                authorization: () => {
+                    state = "fresh";
+                    return null;
+                },
+                "X-Tenant": () => state,
+            },
+        });
+        await client.user.get_api_credit();
+        expect(last().authorization).toBe("Bearer key");
+        expect(last()["x-tenant"]).toBe("old");
     });
 
     it("a per-call content-type replaces the Content-Type the SDK set from the body", async () => {

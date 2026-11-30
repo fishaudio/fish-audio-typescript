@@ -18,7 +18,9 @@ export function mergeHeaders<THeaderValue>(
         .flatMap((headers) => Object.entries(headers))) {
         // A header the SDK sets, named in another spelling, is that header: a
         // later source replaces it as one in the SDK's spelling does, instead
-        // of both being sent and joined ("Bearer a, Bearer b").
+        // of both being sent and joined ("Bearer a, Bearer b"). For these names
+        // an earlier value or supplier under another spelling is replaced and
+        // not run, and null removes it, exactly as for the same spelling.
         const name = SDK_HEADERS.get(key.toLowerCase()) ?? key;
         if (value != null) {
             result[name] = value;
