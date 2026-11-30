@@ -265,6 +265,50 @@ describe("realtime TTS: the end of a stream", () => {
         expect(seen.events).toEqual(["open", "error", "close", "close"]);
     });
 
+    it("sends no more text of a stream that is over into the next stream", async () => {
+        const server = await serve(async (connection) => {
+            await connection.next(); // start
+            await connection.next(); // the first text
+            send(connection, { event: "error", error: "Reference not found" });
+            await untilStop(connection); // the second stream
+            send(connection, { event: "finish", reason: "stop" });
+        });
+        let releaseText!: () => void;
+        const textGate = new Promise<void>((resolve) => (releaseText = resolve));
+        const text = { returned: false };
+        async function* firstText(): AsyncGenerator<string> {
+            try {
+                yield "first";
+                await textGate;
+                yield "first, late";
+            } finally {
+                text.returned = true;
+            }
+        }
+
+        const connection = await connect(server, firstText());
+        const seen = watch(connection);
+        await seen.closed();
+        connection.send(new StartEvent({ text: "" }));
+        connection.send(new TextEvent("second"));
+        releaseText();
+        await settle();
+
+        // Neither the late text nor the first stream's stop has been sent.
+        const fake = await server.connection();
+        expect(fake.received.map((message) => message.text ?? message.event)).toEqual([
+            "start",
+            "first",
+            "start",
+            "second",
+        ]);
+        expect(text.returned).toBe(true);
+
+        connection.send(new CloseEvent());
+        await seen.closed(2);
+        expect(seen.events).toEqual(["open", "error", "close", "close"]);
+    });
+
     it("reports one failure when an error message is followed by a finish", async () => {
         const server = await serve(async (connection) => {
             await connection.next(); // start
