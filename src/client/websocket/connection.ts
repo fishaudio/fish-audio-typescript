@@ -77,13 +77,13 @@ export enum RealtimeEvents {
  *
  * @example
  * ```typescript
- * const connection = await client.textToSpeech.convertRealtime({
- *     request: TTSRequestOptions,
- *     text_stream: "...",
- *     model: "s2.1-pro",
- * });
+ * const connection = await client.textToSpeech.convertRealtime(
+ *     { text: "", reference_id: "your_model_id" },
+ *     ["Hello, ", "world!"],
+ *     "s2.1-pro",
+ * );
  *
- * connection.on(RealtimeEvents.OPEN, (data) => {
+ * connection.on(RealtimeEvents.OPEN, () => {
  *     console.log("WebSocket opened");
  * });
  *
@@ -176,7 +176,7 @@ export class RealtimeConnection {
      *
      * @example
      * ```typescript
-     * connection.on(RealtimeEvents.OPEN, (data) => {
+     * connection.on(RealtimeEvents.OPEN, () => {
      *     console.log("WebSocket opened");
      * });
      *
