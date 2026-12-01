@@ -9,9 +9,17 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 - **New TTS model `s3-pro`.** `s3-pro` is named in the `Backends` type, so editors suggest it for `convert()` and `convertRealtime()`. ([#13](https://github.com/fishaudio/fish-audio-typescript/pull/13))
 
+### Fixes
+
+- **The open connection of `textToSpeech.convertRealtime()` no longer keeps a script running after its stream is over.** Before, it kept Node.js running until `connection.close()` was called. The connection still stays open after a stream, and another `StartEvent` can be sent on it. ([#19](https://github.com/fishaudio/fish-audio-typescript/pull/19))
+- **`convertRealtime()` reports a request the server rejects.** The server's `error` message, for example `Reference not found` for a `reference_id` that does not exist, is emitted as `RealtimeEvents.ERROR`, followed by `CLOSE`. Before, nothing was emitted.
+- **`RealtimeEvents.CLOSE` now also follows a stream the server ends with `finish` and reason `error`.** Before, only `ERROR` was emitted.
+
 ### Upgrade notes
 
 - **The default TTS model is now `s3-pro`**, for both `textToSpeech.convert()` and `textToSpeech.convertRealtime()`. Up to 0.3.x it was `s2.1-pro`. Code that passes a model is not affected. To keep `s2.1-pro`, pass it as the second argument, for example `convert(request, "s2.1-pro")` or `convertRealtime(request, textStream, "s2.1-pro")`.
+- **A connection that closes during a stream now emits `RealtimeEvents.ERROR` before `CLOSE`**, with the message `WebSocket closed before the stream finished (code <code>)`. Before, `CLOSE` was emitted alone. It is not emitted when you called `connection.close()` after the connection opened, or when the socket reported an error of its own: that error is emitted as `ERROR`, as before. This includes `connection.close()` before the connection is open, which emits `WebSocket was closed before the connection was established`. A connection with no `ERROR` listener throws this error, as Node.js does for any `"error"` event: attach an `ERROR` listener.
+- **`RealtimeEvents.CLOSE` is emitted once per stream.** Before, it was emitted a second time when the socket closed after a finished stream, for example after `connection.close()`.
 
 ## [0.3.0] - 2026-11-30
 

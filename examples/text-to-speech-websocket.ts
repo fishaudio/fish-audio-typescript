@@ -40,12 +40,20 @@ async function main() {
             chunks.push(Buffer.from(audio));
         }
     });
-    connection.on(RealtimeEvents.ERROR, (err) => console.error("WebSocket error:", err));
-    connection.on(RealtimeEvents.CLOSE, async () => {
-        const outPath = path.resolve(process.cwd(), "out.mp3");
-        await writeFile(outPath, Buffer.concat(chunks));
-        console.log("Saved to", outPath);
+    let failure: unknown;
+    connection.on(RealtimeEvents.ERROR, (err) => {
+        failure = err;
     });
+    // CLOSE marks the end of the stream
+    await new Promise<void>((resolve) => connection.on(RealtimeEvents.CLOSE, () => resolve()));
+    connection.close();
+    if (failure) {
+        throw failure;
+    }
+
+    const outPath = path.resolve(process.cwd(), "out.mp3");
+    await writeFile(outPath, Buffer.concat(chunks));
+    console.log("Saved to", outPath);
 }
 
 main()
