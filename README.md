@@ -36,12 +36,12 @@ const fishAudio = new FishAudioClient({apiKey: "your_api_key", baseUrl: "https:/
 
 ### Text to Speech
 
-`convert` takes an optional second argument for the model name. It defaults to `"s3-pro"`; pass any other supported name when you need it, for example `"s2.1-pro"` to keep the default of 0.3.x and earlier.
+`convert` takes an optional second argument for the model name. It defaults to `"s3-pro"`; pass any other supported name when you need it, for example `"s2.1-pro"` to keep the previous default.
 
 | Model | Notes |
 | --- | --- |
 | `s3-pro` | S3 Pro (default) |
-| `s2.1-pro` | S2.1 Pro, the default up to 0.3.x |
+| `s2.1-pro` | S2.1 Pro, the default before `s3-pro` |
 | `s2.1-pro-free` | Free tier of `s2.1-pro` |
 | `drama-3` | Expressive model you direct in plain language |
 | `s2-pro` | Previous generation |

@@ -10,7 +10,7 @@ import { serializeTtsRequest } from "./serialize.js";
  * TTS model, sent as the `model` request header.
  *
  * - `s3-pro`: S3 Pro, the SDK default.
- * - `s2.1-pro`: S2.1 Pro, the SDK default up to 0.3.x.
+ * - `s2.1-pro`: S2.1 Pro, the SDK default before `s3-pro`.
  * - `s2.1-pro-free`: free tier of `s2.1-pro`.
  * - `drama-3`: expressive model directed in plain language.
  * - `s2-pro`: previous generation.
