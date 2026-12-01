@@ -21,6 +21,8 @@ const request: TTSRequest = { text: "Hello", format: "mp3" };
 export async function main(): Promise<void> {
     const audio = await client.textToSpeech.convert(request, "s2.1-pro");
     await play(audio);
+    const transcript = await client.speechToText.convert({ audio: new File([], "audio.wav") });
+    const requestId: string | undefined = transcript.request_id;
     const stream = client.speechToText.convertRealtime({ diarize: false }, [new Uint8Array(1280)]);
     try {
         for await (const event of stream) {
@@ -30,6 +32,7 @@ export async function main(): Promise<void> {
     } catch (error) {
         if (error instanceof RealtimeSTTError) console.log(error.closeCode);
     }
+    console.log(requestId, stream.rawResponse?.headers.get("x-fish-trace-id"));
 }
 `;
 
