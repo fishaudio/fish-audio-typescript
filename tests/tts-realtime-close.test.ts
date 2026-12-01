@@ -244,6 +244,35 @@ describe("realtime TTS: the end of a stream", () => {
         expect(socketsHoldingTheProcess()).toBe(before + 1);
     });
 
+    it("ends a stream that finishes with another reason with CLOSE alone", async () => {
+        const server = await serve(async (connection) => {
+            await connection.next(); // start
+            send(connection, { event: "finish", reason: "timeout", message: "Took too long" });
+        });
+        await settle();
+        const before = socketsHoldingTheProcess();
+
+        const seen = watch(await connect(server));
+        await seen.closed();
+        await settle();
+
+        expect(seen.events).toEqual(["open", "close"]);
+        expect(socketsHoldingTheProcess()).toBe(before + 1);
+    });
+
+    it("reports an error message without text as WebSocket error", async () => {
+        const server = await serve(async (connection) => {
+            await connection.next(); // start
+            send(connection, { event: "error", error: { code: 7 } });
+        });
+
+        const seen = watch(await connect(server));
+        await seen.closed();
+
+        expect(seen.events).toEqual(["open", "error", "close"]);
+        expect(seen.errors.map((error) => error.message)).toEqual(["WebSocket error"]);
+    });
+
     it("runs a second stream on the same connection after an error message", async () => {
         const server = await serve(async (connection) => {
             await connection.next(); // start
@@ -361,6 +390,21 @@ describe("realtime TTS: the end of a stream", () => {
         expect(await (await server.connection()).closed).toBe(1005);
         await settle();
         expect(seen.events).toEqual(["open", "close"]);
+    });
+
+    it("emits the socket's own ERROR, then CLOSE, for close() before the connection is open", async () => {
+        const server = await serve(() => {});
+
+        const connection = await connect(server);
+        const seen = watch(connection);
+        connection.close();
+        await seen.closed();
+        await settle();
+
+        expect(seen.events).toEqual(["error", "close"]);
+        expect(seen.errors.map((error) => error.message)).toEqual([
+            "WebSocket was closed before the connection was established",
+        ]);
     });
 
     it("emits ERROR, then CLOSE once, when the connection is refused", async () => {
