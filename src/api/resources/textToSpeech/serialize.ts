@@ -16,20 +16,23 @@ async function encodeReferences(
 }
 
 /**
- * Drops `language` when it is unset. MessagePack encodes an `undefined`
- * property as nil, so `{ language: undefined }` would otherwise reach the API.
+ * Drops a `language` key whose value is `undefined` or `null`, which
+ * MessagePack would encode as nil. A request without the key is returned
+ * as is, so it is encoded exactly as before the field existed.
  */
 export function omitUnsetLanguage(request: TTSRequest): TTSRequest {
-    if (request.language != null) return request;
+    if (!("language" in request) || request.language != null) return request;
     const { language: _unset, ...rest } = request;
     return rest;
 }
 
 /** Builds the MessagePack body for POST /v1/tts. */
 export async function serializeTtsRequest(request: TTSRequest): Promise<Uint8Array> {
-    const unsetDropped = omitUnsetLanguage(request);
-    const payload = Array.isArray(unsetDropped.references)
-        ? { ...unsetDropped, references: await encodeReferences(unsetDropped.references) }
-        : unsetDropped;
-    return encode(payload);
+    // Read references from the caller's object, not from a copy: a copy
+    // made with spread loses properties defined by getters.
+    const references = Array.isArray(request.references)
+        ? await encodeReferences(request.references)
+        : undefined;
+    const payload = omitUnsetLanguage(request);
+    return encode(references === undefined ? payload : { ...payload, references });
 }

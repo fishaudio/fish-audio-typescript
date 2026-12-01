@@ -4,7 +4,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebSocketServer } from "ws";
-import { FishAudioClient, RealtimeEvents, type TTSRequest } from "../src/index.js";
+import { FishAudioClient, RealtimeEvents, StartEvent, type TTSRequest } from "../src/index.js";
 import { serializeTtsRequest } from "../src/api/resources/textToSpeech/serialize.js";
 
 type Body = Record<string, unknown>;
@@ -109,7 +109,7 @@ describe("language on the /v1/tts/live start event", () => {
         }
     });
 
-    it("reports a rejected start event as an error and closes instead of hanging", async () => {
+    it("reports a server error event as ERROR, then CLOSE", async () => {
         // What the API does with an invalid tag: an error event, then silence.
         const server = await startTtsServer((send) => {
             send({ event: "error", error: 'Invalid language "en us".' });
@@ -127,5 +127,32 @@ describe("language on the /v1/tts/live start event", () => {
         } finally {
             await server.close();
         }
+    });
+});
+
+describe("requests without language are sent as before", () => {
+    // A request object whose references come from a getter, as a class
+    // instance gives them. Spread copies do not carry getters.
+    class VoiceRequest implements TTSRequest {
+        text = "Hola";
+        get references() {
+            return [{ audio: new File([Uint8Array.of(1, 2, 3)], "clip.wav"), text: "hi" }];
+        }
+    }
+
+    it("convert keeps references read from a getter", async () => {
+        const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => new Response(Uint8Array.of(1)));
+        vi.stubGlobal("fetch", fetchMock);
+        const client = new FishAudioClient({ apiKey: "test-key" });
+
+        await client.textToSpeech.convert(new VoiceRequest());
+
+        const body = decode(fetchMock.mock.calls[0]?.[1]?.body as Uint8Array) as Body;
+        expect(body).toEqual({ text: "Hola", references: [{ text: "hi", audio: Uint8Array.of(1, 2, 3) }] });
+    });
+
+    it("StartEvent sends the caller's request object itself", () => {
+        const request: TTSRequest = { text: "", reference_id: "voice-1" };
+        expect(new StartEvent(request).toJSON().request).toBe(request);
     });
 });
