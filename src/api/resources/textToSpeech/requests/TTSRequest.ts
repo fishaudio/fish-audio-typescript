@@ -30,10 +30,14 @@ export interface TTSRequest {
     /**
      * BCP-47 tag of the text's language, such as `en`, `es-MX` or `zh-CN`.
      * It changes how text normalization spells out numbers, dates, units and
-     * symbols; it does not change the voice. A string is sent as given and
-     * the API checks it. `undefined` and `null` are not sent, and the API then
-     * detects the language of each chunk. On `convertRealtime` it applies to
-     * the whole session.
+     * symbols; it does not change the voice. A string is sent as given. The
+     * API rejects only a malformed tag (over 35 characters, or characters
+     * other than letters, digits, `-` and `_`). A well-formed tag it has no
+     * rules for, such as `es-419` or `english`, gives no error, and the text
+     * is then not normalized. `undefined` and `null` are not sent, and the API
+     * then detects the language of each chunk. On `convertRealtime` it applies
+     * to the whole session.
+     * @see https://docs.fish.audio/features/text-to-speech#supported-normalization-languages
      */
     language?: string | null | undefined;
     format?: 'wav' | 'pcm' | 'mp3' | 'opus';

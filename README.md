@@ -71,7 +71,7 @@ const audio = await fishAudio.textToSpeech.convert({
 });
 ```
 
-See [supported normalization languages](https://docs.fish.audio/features/text-to-speech#supported-normalization-languages).
+A tag without normalization rules, such as `es-419` or `english`, gives no error: the text is then not normalized. Use a tag from the [supported normalization languages](https://docs.fish.audio/features/text-to-speech#supported-normalization-languages).
 
 #### Reference Audio
 
