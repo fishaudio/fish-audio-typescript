@@ -132,7 +132,8 @@ describe("language on the /v1/tts/live start event", () => {
 
 describe("requests without language are sent as before", () => {
     // A request object whose references come from a getter, as a class
-    // instance gives them. Spread copies do not carry getters.
+    // instance gives them. Spread copies only own properties, so a getter
+    // defined on the class is not copied.
     class VoiceRequest implements TTSRequest {
         text = "Hola";
         get references() {
@@ -149,6 +150,21 @@ describe("requests without language are sent as before", () => {
 
         const body = decode(fetchMock.mock.calls[0]?.[1]?.body as Uint8Array) as Body;
         expect(body).toEqual({ text: "Hola", references: [{ text: "hi", audio: Uint8Array.of(1, 2, 3) }] });
+    });
+
+    it("sends the request as it was when convert was called, while reference audio is read", async () => {
+        const request: TTSRequest = {
+            text: "first",
+            reference_id: "voice-a",
+            references: [{ audio: new File([Uint8Array.of(1, 2, 3)], "clip.wav"), text: "hi" }],
+        };
+        const pending = serializeTtsRequest(request);
+        // The caller reuses the object for its next job before this one is sent.
+        request.text = "second";
+        request.reference_id = "voice-b";
+
+        const body = decode(await pending) as Body;
+        expect(body).toMatchObject({ text: "first", reference_id: "voice-a" });
     });
 
     it("StartEvent sends the caller's request object itself", () => {

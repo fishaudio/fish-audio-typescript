@@ -28,11 +28,11 @@ export function omitUnsetLanguage(request: TTSRequest): TTSRequest {
 
 /** Builds the MessagePack body for POST /v1/tts. */
 export async function serializeTtsRequest(request: TTSRequest): Promise<Uint8Array> {
-    // Read references from the caller's object, not from a copy: a copy
-    // made with spread loses properties defined by getters.
-    const references = Array.isArray(request.references)
-        ? await encodeReferences(request.references)
-        : undefined;
     const payload = omitUnsetLanguage(request);
-    return encode(references === undefined ? payload : { ...payload, references });
+    if (!Array.isArray(request.references)) return encode(payload);
+    // The fields are copied before the reference audio is read, so a caller
+    // that changes the object meanwhile does not change this request. The
+    // references are read from the caller's object, not from the copy:
+    // spread copies only own properties, not a getter defined on a class.
+    return encode({ ...payload, references: await encodeReferences(request.references) });
 }
