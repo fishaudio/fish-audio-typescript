@@ -3,6 +3,8 @@ import { decode, encode } from "@msgpack/msgpack";
 import type { ClientRequest, IncomingMessage } from "node:http";
 import { types } from "node:util";
 import * as apiErrors from "../../api/errors/index.js";
+import { Headers } from "../../core/fetcher/Headers.js";
+import type { RawResponse } from "../../core/fetcher/RawResponse.js";
 import { FishAudioError } from "../../errors/FishAudioError.js";
 import { RealtimeSTTError } from "../../errors/RealtimeSTTError.js";
 import type {
@@ -165,6 +167,7 @@ export class RealtimeSTTStream implements AsyncIterableIterator<RealtimeSTTEvent
     #hasError = false;
 
     #websocket: WebSocket | undefined;
+    #rawResponse: RawResponse | undefined;
     #paused = false;
     #closeTimer: ReturnType<typeof setTimeout> | undefined;
     #openTimer: ReturnType<typeof setTimeout> | undefined;
@@ -212,6 +215,21 @@ export class RealtimeSTTStream implements AsyncIterableIterator<RealtimeSTTEvent
         this.#abortSignal?.addEventListener("abort", this.#onAbort, { once: true });
         void this.#open(params.connect, config);
         void this.#sendAudio(params.audio);
+    }
+
+    /**
+     * The server's response to the WebSocket handshake: its status and headers,
+     * for example `rawResponse.headers.get("x-fish-trace-id")`. Include that ID
+     * when you contact support about a session.
+     *
+     * `undefined` until the server answers the handshake with an upgrade
+     * response, which is before the first event is yielded, and it stays
+     * `undefined` when the server refuses the handshake with an HTTP error. It
+     * stays set after the session has ended or failed. It is the response as
+     * received, so it does not by itself mean that the session opened.
+     */
+    public get rawResponse(): RawResponse | undefined {
+        return this.#rawResponse;
     }
 
     // ----- reading ---------------------------------------------------------
@@ -399,12 +417,18 @@ export class RealtimeSTTStream implements AsyncIterableIterator<RealtimeSTTEvent
             }),
         );
         websocket.on(
+            "upgrade",
+            this.#guarded((response: IncomingMessage) => {
+                this.#rawResponse = upgradeResponse(params.url, response);
+            }),
+        );
+        websocket.on(
             "unexpected-response",
             this.#guarded((request: ClientRequest, response: IncomingMessage) => {
                 void readRefusalBody(response).then(
                     this.#guarded((body: unknown) => {
                         request.destroy();
-                        this.#end(handshakeError(response.statusCode ?? 0, body));
+                        this.#end(handshakeError(params.url, response, body));
                     }),
                 );
             }),
@@ -745,23 +769,58 @@ function connectionError(prefix: string, cause: Error): RealtimeSTTError {
     return new RealtimeSTTError({ message: `${prefix}: ${cause.message}`, cause });
 }
 
-function handshakeError(statusCode: number, body: unknown): FishAudioError {
+/** The error for a WebSocket handshake the server answered with an HTTP response instead of an upgrade. */
+function handshakeError(url: string, response: IncomingMessage, body: unknown): FishAudioError {
+    const headers = new Headers();
+    for (const [name, value] of Object.entries(response.headers)) {
+        for (const item of Array.isArray(value) ? value : value === undefined ? [] : [value]) {
+            headers.append(name, item);
+        }
+    }
+    const statusCode = response.statusCode ?? 0;
+    const rawResponse: RawResponse = {
+        headers,
+        redirected: false,
+        status: statusCode,
+        statusText: response.statusMessage ?? "",
+        type: "basic",
+        url,
+    };
     switch (statusCode) {
         case 400:
-            return new apiErrors.BadRequestError(body as apiErrors.BadRequestErrorBody);
+            return new apiErrors.BadRequestError(body as apiErrors.BadRequestErrorBody, rawResponse);
         case 401:
-            return new apiErrors.UnauthorizedError(body);
+            return new apiErrors.UnauthorizedError(body, rawResponse);
         case 403:
-            return new apiErrors.ForbiddenError(body);
+            return new apiErrors.ForbiddenError(body, rawResponse);
         case 404:
-            return new apiErrors.NotFoundError(body);
+            return new apiErrors.NotFoundError(body, rawResponse);
         default:
             return new FishAudioError({
                 message: "The realtime connection was refused.",
                 statusCode,
                 body,
+                rawResponse,
             });
     }
+}
+
+/** The handshake response in the shape HTTP calls report theirs. */
+function upgradeResponse(url: string, response: IncomingMessage): RawResponse {
+    const headers = new Headers();
+    for (const [name, value] of Object.entries(response.headers)) {
+        for (const item of Array.isArray(value) ? value : [value ?? ""]) {
+            headers.append(name, item);
+        }
+    }
+    return {
+        headers,
+        redirected: false,
+        status: response.statusCode ?? 0,
+        statusText: response.statusMessage ?? "",
+        type: "basic",
+        url,
+    };
 }
 
 function readRefusalBody(response: IncomingMessage): Promise<unknown> {
