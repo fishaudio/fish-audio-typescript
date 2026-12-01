@@ -363,7 +363,7 @@ const fishAudio = new FishAudioClient({
 });
 ```
 
-Or per call; a per-call header replaces the client's header of the same name (on the WebSocket handshakes, `Authorization` and `model` stay the SDK's own):
+Or per call. A per-call header replaces the client's header written the same way, and `null` removes it; use the client's spelling of the name. On the WebSocket handshakes, `Authorization` and `model` stay the SDK's own:
 
 ```typescript
 await fishAudio.textToSpeech.convert(request, "s2.1-pro", { headers: { traceparent } });
