@@ -1,6 +1,8 @@
 // Installs a tarball the way a user does, then checks it from a consumer's side:
 // it loads from CommonJS and from ESM, and a TypeScript consumer type-checks
-// against it under both module systems.
+// against it under both module systems, with the strictest optional-property
+// setting a caller may use. A line marked with an expect-error directive must
+// keep failing to compile.
 // Usage: node scripts/smoke-pack.mjs [tarball path or URL]   (default: npm pack of this checkout)
 // Run `npm ci` first: the type check uses this checkout's TypeScript and @types/node.
 import { execFileSync } from "node:child_process";
@@ -17,9 +19,18 @@ const run = (cmd, args, cwd = dir) => execFileSync(cmd, args, { cwd, encoding: "
 const usage = `
 const client = new FishAudioClient({ apiKey: "key" });
 const request: TTSRequest = { text: "Hello", format: "mp3" };
+declare const maybeLanguage: string | undefined;
+// Built in a variable, so the check is the type of TTSRequest.language,
+// not the excess-property check of an object literal.
+const forwarded = { text: "Hola", language: maybeLanguage };
+const numericLanguage = { text: "Hola", language: 123 };
 
 export async function main(): Promise<void> {
     const audio = await client.textToSpeech.convert(request, "s2.1-pro");
+    await client.textToSpeech.convert(forwarded);
+    await client.textToSpeech.convert({ text: "Hola", language: null });
+    // @ts-expect-error A number is not a language tag.
+    await client.textToSpeech.convert(numericLanguage);
     await play(audio);
     const transcript = await client.speechToText.convert({ audio: new File([], "audio.wav") });
     const requestId: string | undefined = transcript.request_id;
@@ -70,6 +81,7 @@ try {
                 module: "nodenext",
                 target: "es2022",
                 strict: true,
+                exactOptionalPropertyTypes: true,
                 noEmit: true,
                 skipLibCheck: false,
                 types: ["node"],

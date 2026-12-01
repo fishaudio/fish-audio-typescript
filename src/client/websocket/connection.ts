@@ -2,6 +2,7 @@ import WebSocket from "ws";
 import { encode, decode } from "@msgpack/msgpack";
 import { EventEmitter } from "node:events";
 import type { TTSRequest } from "../../api/resources/textToSpeech/requests/TTSRequest.js";
+import { TTS_ENCODE_OPTIONS } from "../../api/resources/textToSpeech/serialize.js";
 import { notifyStreamEnd } from "./streamEnd.js";
 
 export class StartEvent {
@@ -270,7 +271,7 @@ export class RealtimeConnection {
             throw new Error("WebSocket is not connected");
         }
 
-        const payload = encode(message.toJSON());
+        const payload = encode(message.toJSON(), TTS_ENCODE_OPTIONS);
         this.websocket.send(payload);
         if (message.event === "start") {
             this.streaming = true;
