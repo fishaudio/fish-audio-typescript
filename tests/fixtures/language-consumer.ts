@@ -1,5 +1,6 @@
 // Compiled by tests/tts-language-types.test.ts under strict settings: every
-// shape below must keep type-checking for callers of `convert`.
+// shape below must keep type-checking for callers of `convert`, and each
+// line marked with an expect-error directive must keep failing to compile.
 import type { FishAudioClient, TTSRequest } from "../../src/index.js";
 
 declare const client: FishAudioClient;
@@ -17,3 +18,8 @@ void client.textToSpeech.convert(fromJson);
 const literal: TTSRequest = { text: "Hola", language: "es-MX" };
 void client.textToSpeech.convert(literal);
 void client.textToSpeech.convertRealtime({ text: "", language: undefined }, []);
+
+// A number is not a language tag. If `language` were widened to accept it,
+// this directive would be unused and the compile would report it.
+// @ts-expect-error
+void client.textToSpeech.convert({ text: "Hola", language: 123 });
