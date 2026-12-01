@@ -16,24 +16,18 @@ async function encodeReferences(
 }
 
 /**
- * Drops a `language` key whose value is `undefined` or `null`, which
- * MessagePack would encode as nil. A request without the key is returned
- * as is, so it is encoded exactly as before the field existed.
+ * How a TTS request is encoded, on POST /v1/tts and in the /v1/tts/live start
+ * event: a field set to `undefined` is not sent, as `JSON.stringify` and the
+ * realtime speech-to-text messages do; any other value is sent as given.
+ * MessagePack would otherwise send `undefined` as nil, which the API rejects
+ * for a field that does not allow null, such as `format`.
  */
-export function omitUnsetLanguage(request: TTSRequest): TTSRequest {
-    if (!("language" in request) || request.language != null) return request;
-    const { language: _unset, ...rest } = request;
-    return rest;
-}
+export const TTS_ENCODE_OPTIONS = { ignoreUndefined: true } as const;
 
 /** Builds the MessagePack body for POST /v1/tts. */
 export async function serializeTtsRequest(request: TTSRequest): Promise<Uint8Array> {
-    const payload = omitUnsetLanguage(request);
-    if (!Array.isArray(request.references)) return encode(payload);
-    // The fields are copied before the reference audio is read, so a caller
-    // that changes the object meanwhile does not change this request. The
-    // references are read from the caller's object, not from the copy:
-    // spread copies only own enumerable properties, so a getter defined on
-    // a class, which is on the prototype, is not copied.
-    return encode({ ...payload, references: await encodeReferences(request.references) });
+    const payload = Array.isArray(request.references)
+        ? { ...request, references: await encodeReferences(request.references) }
+        : request;
+    return encode(payload, TTS_ENCODE_OPTIONS);
 }
