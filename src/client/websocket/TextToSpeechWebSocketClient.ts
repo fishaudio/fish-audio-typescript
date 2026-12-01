@@ -1,11 +1,13 @@
 import { TextToSpeech } from "../../api/resources/textToSpeech/Client.js";
 import WebSocket from "ws";
 import { RealtimeConnection, StartEvent, TextEvent, CloseEvent } from "./connection.js";
+import { onStreamEnd } from "./streamEnd.js";
 import * as core from "../../core/index.js";
 import * as environments from "../../environments.js";
 import { withUserAgent } from "../../core/userAgent.js";
 import { TTSRequest } from "../../api/resources/textToSpeech/requests/TTSRequest.js";
 import { Backends } from "../../api/resources/textToSpeech/Client.js";
+import { handshakeHeaders } from "./handshakeHeaders.js";
 
 /**
  * Text-to-Speech WebSocket client.
@@ -36,25 +38,31 @@ export class TextToSpeechWebSocket extends TextToSpeech {
     /**
      * Establishes a WebSocket connection for real-time text-to-speech.
      *
-     * @param options - Configuration options for the connection
-     * @returns A promise that resolves to a RealtimeConnection instance
+     * @param request - The text-to-speech request sent when the connection opens
+     * @param textStream - The text to synthesize, in chunks
+     * @param backend - The model
+     * @param requestOptions - `headers`: additional headers to include in the handshake.
+     * An `Authorization` here replaces the SDK's, as on HTTP requests; `model` is always `backend`.
+     * @returns A promise that resolves to a RealtimeConnection instance. It rejects
+     * when a header supplier of the client or of this call throws.
      *
      * @remarks
      * **Node.js only**: This method uses Node.js-specific APIs.
      *
      * @example
      * ```typescript
-     * const connection = await client.textToSpeech.convertRealtime({
-     *     request: TTSRequest,
-     *     text_stream: "...",
-     *     backend: "s2.1-pro",
-     * });
+     * const connection = await client.textToSpeech.convertRealtime(
+     *     { text: "", reference_id: "your_model_id" },
+     *     ["Hello, ", "world!"],
+     *     "s2.1-pro",
+     * );
      * ```
      */
     public async convertRealtime(
         request: TTSRequest,
         textStream: Iterable<string> | AsyncIterable<string>,
         backend: Backends = "s2.1-pro",
+        requestOptions: Pick<TextToSpeech.RequestOptions, "headers"> = {},
     ): Promise<RealtimeConnection> {
         let apiKey = this._options.apiKey;
         if (!apiKey) {
@@ -76,23 +84,14 @@ export class TextToSpeechWebSocket extends TextToSpeech {
         const connection = new RealtimeConnection();
 
         const uri = await this.getWebSocketUri();
-
-        // Only the client's User-Agent goes along: it is appended to the SDK's own.
-        const userAgents: Record<string, string> = {};
-        for (const [name, supplier] of Object.entries(this._options.headers ?? {})) {
-            if (name.toLowerCase() !== "user-agent") {
-                continue;
-            }
-            const value = await core.Supplier.get(supplier);
-            if (value != null) {
-                userAgents[name] = value;
-            }
-        }
-        const headers = withUserAgent({
-            ...userAgents,
-            Authorization: `Bearer ${apiKey as string}`,
-            model: backend,
-        });
+        // The client's and the call's headers go along; a User-Agent among
+        // them is appended to the SDK's own.
+        const headers = withUserAgent(
+            await handshakeHeaders(this._options.headers, requestOptions.headers, {
+                Authorization: `Bearer ${apiKey as string}`,
+                model: backend,
+            }),
+        );
 
         return new Promise((resolve) => {
             const websocket = new WebSocket(uri, { headers });
@@ -105,18 +104,29 @@ export class TextToSpeechWebSocket extends TextToSpeech {
             resolve(connection);
 
             websocket.on("open", () => {
+                // The text belongs to this stream only. Once the stream is over,
+                // nothing more of it is sent: the caller may have started
+                // another stream on the connection.
+                let over = false;
+                onStreamEnd(connection, () => {
+                    over = true;
+                });
+
                 connection.send(new StartEvent(request));
                 (async () => {
                     try {
                         for await (const chunk of textStream) {
+                            if (over) break;
                             connection.send(new TextEvent(chunk));
                         }
                     } catch {
                         // swallow sender errors; receiver side will emit ERROR on finish=error
                     } finally {
-                        try {
-                            connection.send(new CloseEvent());
-                        } catch {}
+                        if (!over) {
+                            try {
+                                connection.send(new CloseEvent());
+                            } catch {}
+                        }
                     }
                 })();
             });

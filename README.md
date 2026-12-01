@@ -159,13 +159,23 @@ connection.on(RealtimeEvents.AUDIO_CHUNK, (audio: unknown): void => {
         chunks.push(Buffer.from(audio));
     }
 });
-connection.on(RealtimeEvents.ERROR, (err) => console.error("WebSocket error:", err));
+let failed = false;
+connection.on(RealtimeEvents.ERROR, (err) => {
+    failed = true;
+    console.error("WebSocket error:", err);
+});
 connection.on(RealtimeEvents.CLOSE, async () => {
+    if (failed) {
+        process.exitCode = 1;
+        return;
+    }
     const outPath = path.resolve(process.cwd(), "out.mp3");
     await writeFile(outPath, Buffer.concat(chunks));
     console.log("Saved to", outPath);
 });
 ```
+
+`CLOSE` marks the end of a stream. When the server fails a stream, or the connection closes during it, `ERROR` is emitted before `CLOSE`, so always attach an `ERROR` listener: like any Node.js `"error"` event, one with no listener is thrown. After a stream that the server ended, the connection stays open; call `connection.close()` when you no longer need it.
 
 ### Speech to Text (ASR)
 
@@ -361,6 +371,57 @@ fishAudio.user.get_api_credit()
 #### Get User Package
 ```typescript
 fishAudio.user.get_package()
+```
+
+### Errors
+
+An HTTP request the API refuses throws a `FishAudioError` with `statusCode`, `body` and `rawResponse`. So does a refused realtime speech-to-text connection, thrown from the loop. A refused realtime text-to-speech connection does not yet: it emits a plain `Error` without them. When you contact support, include the trace id and the error code. Either can be absent.
+
+```ts
+import { FishAudioError } from "fish-audio";
+
+try {
+    await client.textToSpeech.convert({ text: "Hello" });
+} catch (err) {
+    if (err instanceof FishAudioError) {
+        console.error(err.rawResponse?.headers.get("x-fish-trace-id"), err.rawResponse?.headers.get("x-fish-error-code"));
+    }
+}
+```
+
+### Trace IDs
+
+Responses to speech and transcription requests carry an `x-fish-trace-id` header. Include it when you contact support about a request, also one that succeeded but sounds wrong. Read it from the raw response of a call:
+
+```typescript
+const { data: audio, rawResponse } = await fishAudio.textToSpeech
+    .convert({ text: "Hello!" })
+    .withRawResponse();
+const traceId = rawResponse.headers.get("x-fish-trace-id"); // null if not sent
+```
+
+`speechToText.convert()` works the same way; its result has `request_id` when the API returns one. A realtime transcription stream has the handshake response as `stream.rawResponse` once the first event has arrived; it stays there after the session has ended or failed. `textToSpeech.convertRealtime()` does not expose it yet.
+
+## Tracing
+
+To continue your trace in the Fish Audio API, send a W3C `traceparent` header. Let exactly one thing add it to each request: with two `traceparent` headers the API starts a new trace.
+
+**With OpenTelemetry auto-instrumentation**, there is nothing to do. Register `@opentelemetry/instrumentation-undici` (HTTP requests, which use `fetch`) and `@opentelemetry/instrumentation-http` (the WebSocket handshakes) before your application's imports, for example with `node --import ./instrumentation.mjs`. Do not also set `traceparent` yourself.
+
+**Without it**, pass the header yourself. A function is called for each HTTP request and each WebSocket connection, so it can return the current trace:
+
+```typescript
+const fishAudio = new FishAudioClient({
+    headers: { traceparent: () => currentTraceparent() },
+});
+```
+
+Or per call. A per-call header replaces the client's header written the same way, and `null` removes it; use the client's spelling of the name. A per-call `Authorization` replaces the API key, on the WebSocket handshakes too; there `model` is always the model the call chooses:
+
+```typescript
+await fishAudio.textToSpeech.convert(request, "s2.1-pro", { headers: { traceparent } });
+await fishAudio.textToSpeech.convertRealtime(request, textStream, "s2.1-pro", { headers: { traceparent } });
+fishAudio.speechToText.convertRealtime({}, audio, { headers: { traceparent } });
 ```
 
 ## License

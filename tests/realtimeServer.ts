@@ -109,22 +109,30 @@ export interface FakeServer {
 }
 
 /**
- * Starts a protocol-level fake of the realtime endpoint on a real TCP port.
+ * Starts a protocol-level fake of the realtime endpoints (`/v1/asr/realtime`
+ * and `/v1/tts/live`) on a real TCP port.
  * `handler` plays the server's side of each connection; `refuse` answers the
  * WebSocket handshake with an HTTP error instead.
  */
 export async function startRealtimeServer(
     handler: (connection: FakeConnection) => void | Promise<void>,
-    options: { refuse?: { status: number; body?: string } } = {},
+    options: { refuse?: { status: number; body?: string }; invalidUpgrade?: boolean } = {},
 ): Promise<FakeServer> {
     const http: Server = createServer();
     const wss = new WebSocketServer({ noServer: true });
+    let accepted = 0;
+    // Test values, sent with every handshake this server accepts. The trace ID
+    // counts up from trace-123, so each connection gets its own.
+    wss.on("headers", (headers) =>
+        headers.push(`X-Fish-Trace-Id: trace-${123 + accepted++}`, "Set-Cookie: a=1", "Set-Cookie: b=2"),
+    );
     const connections: FakeConnection[] = [];
     const arrivals: Array<() => void> = [];
     const handlerErrors: unknown[] = [];
 
     http.on("upgrade", (request, socket, head) => {
-        if (!(request.url ?? "").split("?")[0]!.endsWith("/v1/asr/realtime")) {
+        const path = (request.url ?? "").split("?")[0]!;
+        if (!path.endsWith("/v1/asr/realtime") && !path.endsWith("/v1/tts/live")) {
             socket.end("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
             return;
         }
@@ -133,9 +141,23 @@ export async function startRealtimeServer(
             socket.end(
                 `HTTP/1.1 ${options.refuse.status} Refused\r\n` +
                     "Content-Type: application/json\r\n" +
+                    "x-fish-trace-id: trace-123\r\n" +
+                    "x-fish-error-code: invalid_api_key\r\n" +
+                    "Set-Cookie: a=1\r\nSet-Cookie: b=2\r\n" +
                     `Content-Length: ${Buffer.byteLength(body)}\r\n` +
                     "Connection: close\r\n\r\n" +
                     body,
+            );
+            return;
+        }
+        if (options.invalidUpgrade) {
+            // A 101 whose Sec-WebSocket-Accept does not match the client's key.
+            socket.end(
+                "HTTP/1.1 101 Switching Protocols\r\n" +
+                    "Upgrade: websocket\r\n" +
+                    "Connection: Upgrade\r\n" +
+                    "Sec-WebSocket-Accept: invalid\r\n" +
+                    "X-Fish-Trace-Id: trace-123\r\n\r\n",
             );
             return;
         }
