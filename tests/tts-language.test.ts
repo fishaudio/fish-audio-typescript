@@ -57,6 +57,46 @@ describe("language on POST /v1/tts", () => {
     });
 });
 
+describe("language together with references on POST /v1/tts", () => {
+    const references = () => [{ audio: new File([Uint8Array.of(1, 2, 3)], "clip.wav"), text: "hi" }];
+    const encodedReferences = [{ text: "hi", audio: Uint8Array.of(1, 2, 3) }];
+
+    it.each(CASES)("plain object: %s", async (_name, fields, expected) => {
+        const body = decode(await serializeTtsRequest({ text: "Hola", references: references(), ...fields })) as Body;
+        expect(body.text).toBe("Hola");
+        expect(body.references).toEqual(encodedReferences);
+        expectLanguage(body, expected);
+    });
+
+    it("a class instance with its own language field left undefined", async () => {
+        class VoiceRequest implements TTSRequest {
+            text = "Hola";
+            language: string | undefined = undefined;
+            get references() {
+                return references();
+            }
+        }
+        const request = new VoiceRequest();
+        expect(Object.keys(request)).toContain("language");
+
+        const body = decode(await serializeTtsRequest(request)) as Body;
+        expect(body).toEqual({ text: "Hola", references: encodedReferences });
+    });
+
+    it("a class instance with its own language field set", async () => {
+        class VoiceRequest implements TTSRequest {
+            text = "Hola";
+            language: string | undefined = "es-MX";
+            get references() {
+                return references();
+            }
+        }
+
+        const body = decode(await serializeTtsRequest(new VoiceRequest())) as Body;
+        expect(body).toEqual({ text: "Hola", language: "es-MX", references: encodedReferences });
+    });
+});
+
 interface TtsServer {
     url: string;
     starts: Body[];
@@ -117,12 +157,16 @@ describe("language on the /v1/tts/live start event", () => {
         try {
             const client = new FishAudioClient({ apiKey: "test-key", baseUrl: server.url });
             const connection = await client.textToSpeech.convertRealtime({ text: "", language: "en US" }, ["Hola"]);
-            const errors: unknown[] = [];
-            connection.on(RealtimeEvents.ERROR, (error) => errors.push(error));
-            await new Promise<void>((resolve) => connection.on(RealtimeEvents.CLOSE, () => resolve()));
+            const events: string[] = [];
+            connection.on(RealtimeEvents.ERROR, (error) => events.push(`error: ${(error as Error).message}`));
+            await new Promise<void>((resolve) =>
+                connection.on(RealtimeEvents.CLOSE, () => {
+                    events.push("close");
+                    resolve();
+                }),
+            );
 
-            expect(errors).toHaveLength(1);
-            expect((errors[0] as Error).message).toBe('Invalid language "en us".');
+            expect(events).toEqual(['error: Invalid language "en us".', "close"]);
             expect(server.starts[0]!.language).toBe("en US");
         } finally {
             await server.close();
