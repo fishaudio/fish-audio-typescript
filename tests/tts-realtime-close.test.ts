@@ -479,3 +479,25 @@ describe("realtime TTS: the end of a stream", () => {
         }
     });
 });
+
+describe("a listener that throws on the event that ends the stream", () => {
+    it("runs the ERROR listener once and still emits CLOSE", async () => {
+        const { EventEmitter } = await import("node:events");
+        const { RealtimeConnection: Connection } = await import("../src/client/websocket/connection.js");
+        const socket = Object.assign(new EventEmitter(), { readyState: 1 });
+        const connection = new Connection();
+        connection.setWebSocket(socket as never);
+
+        const seen: string[] = [];
+        connection.on(RealtimeEvents.ERROR, () => {
+            seen.push("error");
+            throw new Error("listener failed");
+        });
+        connection.on(RealtimeEvents.CLOSE, () => seen.push("close"));
+
+        expect(() => socket.emit("message", Buffer.from(encode({ event: "error", error: "boom" })), true)).toThrow(
+            "listener failed",
+        );
+        expect(seen).toEqual(["error", "close"]);
+    });
+});

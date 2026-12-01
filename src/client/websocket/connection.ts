@@ -130,6 +130,10 @@ export class RealtimeConnection {
         }
 
         this.websocket.on("message", (data: WebSocket.RawData, isBinary: boolean) => {
+            // The message that ends the stream is handled after the try block:
+            // an exception thrown by an ERROR or CLOSE listener is the
+            // listener's own, not a message that failed to decode.
+            let ended: { event: unknown } | undefined;
             try {
                 if (!isBinary) return;
 
@@ -153,10 +157,14 @@ export class RealtimeConnection {
                 }
 
                 if ((eventType === "finish" || eventType === "error") && this.streaming) {
-                    this.endStream(this.failureOf(decoded as { event: unknown }));
+                    ended = decoded as { event: unknown };
                 }
             } catch (err) {
                 this.eventEmitter.emit(RealtimeEvents.ERROR, err);
+                return;
+            }
+            if (ended) {
+                this.endStream(this.failureOf(ended));
             }
         });
 
