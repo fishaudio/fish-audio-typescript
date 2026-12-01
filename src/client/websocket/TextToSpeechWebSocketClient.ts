@@ -1,6 +1,7 @@
 import { TextToSpeech } from "../../api/resources/textToSpeech/Client.js";
 import WebSocket from "ws";
 import { RealtimeConnection, StartEvent, TextEvent, CloseEvent } from "./connection.js";
+import { onStreamEnd } from "./streamEnd.js";
 import * as core from "../../core/index.js";
 import * as environments from "../../environments.js";
 import { withUserAgent } from "../../core/userAgent.js";
@@ -105,18 +106,29 @@ export class TextToSpeechWebSocket extends TextToSpeech {
             resolve(connection);
 
             websocket.on("open", () => {
+                // The text belongs to this stream only. Once the stream is over,
+                // nothing more of it is sent: the caller may have started
+                // another stream on the connection.
+                let over = false;
+                onStreamEnd(connection, () => {
+                    over = true;
+                });
+
                 connection.send(new StartEvent(request));
                 (async () => {
                     try {
                         for await (const chunk of textStream) {
+                            if (over) break;
                             connection.send(new TextEvent(chunk));
                         }
                     } catch {
                         // swallow sender errors; receiver side will emit ERROR on finish=error
                     } finally {
-                        try {
-                            connection.send(new CloseEvent());
-                        } catch {}
+                        if (!over) {
+                            try {
+                                connection.send(new CloseEvent());
+                            } catch {}
+                        }
                     }
                 })();
             });

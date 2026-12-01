@@ -2,6 +2,7 @@ import WebSocket from "ws";
 import { encode, decode } from "@msgpack/msgpack";
 import { EventEmitter } from "node:events";
 import type { TTSRequest } from "../../api/resources/textToSpeech/requests/TTSRequest.js";
+import { notifyStreamEnd } from "./streamEnd.js";
 
 export class StartEvent {
     readonly event = "start";
@@ -65,7 +66,10 @@ export enum RealtimeEvents {
     ERROR = "error",
     /** Emitted when the WebSocket connection is opened */
     OPEN = "open",
-    /** Emitted when the WebSocket connection is closed */
+    /**
+     * Emitted once when a stream is over: the server finished it or failed it
+     * (ERROR comes first), or the connection closed.
+     */
     CLOSE = "close",
 }
 
@@ -103,6 +107,10 @@ export enum RealtimeEvents {
 export class RealtimeConnection {
     private websocket: WebSocket | null = null;
     private eventEmitter: EventEmitter = new EventEmitter();
+    /** A stream has been started and CLOSE has not been emitted for it yet. */
+    private streaming = true;
+    private closedByCaller = false;
+    private socketFailed = false;
 
     /**
      * @internal
@@ -122,6 +130,10 @@ export class RealtimeConnection {
         }
 
         this.websocket.on("message", (data: WebSocket.RawData, isBinary: boolean) => {
+            // The message that ends the stream is handled after the try block:
+            // an exception thrown by an ERROR or CLOSE listener is the
+            // listener's own, not a message that failed to decode.
+            let ended: { event: unknown } | undefined;
             try {
                 if (!isBinary) return;
 
@@ -144,28 +156,60 @@ export class RealtimeConnection {
                     return;
                 }
 
-                if (eventType === "finish") {
-                    const reason = (decoded as { reason?: unknown }).reason;
-                    if (reason === "error") {
-                        const message = (decoded as { message?: unknown }).message;
-                        this.eventEmitter.emit(RealtimeEvents.ERROR, new Error(typeof message === "string" ? message : "WebSocket error"));
-                    } else if (reason === "stop") {
-                        this.eventEmitter.emit(RealtimeEvents.CLOSE);
-                    }
-                    return;
+                if ((eventType === "finish" || eventType === "error") && this.streaming) {
+                    ended = decoded as { event: unknown };
                 }
             } catch (err) {
                 this.eventEmitter.emit(RealtimeEvents.ERROR, err);
+                return;
+            }
+            if (ended) {
+                this.endStream(this.failureOf(ended));
             }
         });
 
         this.websocket.on("error", (error: Error) => {
+            this.socketFailed = true;
             this.eventEmitter.emit(RealtimeEvents.ERROR, error);
         });
 
-        this.websocket.on("close", () => {
-            this.eventEmitter.emit(RealtimeEvents.CLOSE);
+        this.websocket.on("close", (code: number) => {
+            if (!this.streaming) return;
+            // A stream cut short by the connection is a failure, unless the
+            // caller closed it or the socket's own error was already emitted.
+            const cutShort = !this.closedByCaller && !this.socketFailed;
+            this.endStream(cutShort ? new Error(`WebSocket closed before the stream finished (code ${code})`) : undefined);
         });
+    }
+
+    /** The failure a `finish` or `error` message reports, if any. */
+    private failureOf(message: { event: unknown; reason?: unknown; message?: unknown; error?: unknown }): Error | undefined {
+        if (message.event === "finish" && message.reason !== "error") return undefined;
+        const text = message.event === "error" ? message.error : message.message;
+        return new Error(typeof text === "string" ? text : "WebSocket error");
+    }
+
+    /**
+     * Ends the current stream: ERROR if it failed, then CLOSE. The socket stays
+     * open, because the API accepts another `start` on it, but it no longer
+     * keeps the Node.js process alive.
+     */
+    private endStream(failure: Error | undefined): void {
+        this.streaming = false;
+        this.socket()?.unref();
+        notifyStreamEnd(this);
+        try {
+            if (failure) {
+                this.eventEmitter.emit(RealtimeEvents.ERROR, failure);
+            }
+        } finally {
+            this.eventEmitter.emit(RealtimeEvents.CLOSE);
+        }
+    }
+
+    /** The TCP socket under the WebSocket. `ws` has no public accessor for it. */
+    private socket(): { ref(): void; unref(): void } | undefined {
+        return (this.websocket as unknown as { _socket?: { ref(): void; unref(): void } | null } | null)?._socket ?? undefined;
     }
 
     /**
@@ -228,6 +272,10 @@ export class RealtimeConnection {
 
         const payload = encode(message.toJSON());
         this.websocket.send(payload);
+        if (message.event === "start") {
+            this.streaming = true;
+            this.socket()?.ref();
+        }
     }
 
     /**
@@ -240,6 +288,7 @@ export class RealtimeConnection {
      *
      */
     public close(): void {
+        this.closedByCaller = true;
         if (this.websocket) {
             this.websocket.close();
         }
