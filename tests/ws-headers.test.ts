@@ -106,7 +106,7 @@ describe.each([
         expect(connection.headerValues("x-added")).toEqual(["call"]);
     });
 
-    it("Authorization and model from the client or the call do not replace the SDK's, and their suppliers are not called", async () => {
+    it("a call's Authorization replaces the SDK's, once; the client's Authorization and any model do not, and their suppliers are not called", async () => {
         const server = await serve();
         const called: string[] = [];
         const fish = client(server, {
@@ -119,9 +119,27 @@ describe.each([
             MODEL: () => (called.push("call model"), "call-model"),
         });
 
-        expect(called).toEqual([]);
-        expect(connection.headerValues("authorization")).toEqual(["Bearer test-key"]);
+        expect(called).toEqual(["call authorization"]);
+        expect(connection.headerValues("authorization")).toEqual(["Bearer call"]);
         expect(connection.headerValues("model")).toEqual([model]);
+    });
+
+    it("the client's Authorization alone does not replace the SDK's", async () => {
+        const server = await serve();
+        const fish = client(server, { Authorization: "Bearer client" });
+
+        const connection = await open(server, fish);
+
+        expect(connection.headerValues("authorization")).toEqual(["Bearer test-key"]);
+    });
+
+    it("a call's Authorization in two spellings is sent once, the later one", async () => {
+        const server = await serve();
+        const fish = client(server);
+
+        const connection = await open(server, fish, { Authorization: "Bearer first", authorization: "Bearer second" });
+
+        expect(connection.headerValues("authorization")).toEqual(["Bearer second"]);
     });
 
     it("concurrent connections in different AsyncLocalStorage contexts each carry their own value", async () => {

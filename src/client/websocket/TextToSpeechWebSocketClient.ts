@@ -41,7 +41,7 @@ export class TextToSpeechWebSocket extends TextToSpeech {
      * @param textStream - The text to synthesize, in chunks
      * @param backend - The model
      * @param requestOptions - `headers`: additional headers to include in the handshake.
-     * `Authorization` and `model` are always the SDK's own.
+     * An `Authorization` here replaces the SDK's, as on HTTP requests; `model` is always `backend`.
      * @returns A promise that resolves to a RealtimeConnection instance. It rejects
      * when a header supplier of the client or of this call throws.
      *

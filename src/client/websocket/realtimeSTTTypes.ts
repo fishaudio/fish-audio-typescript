@@ -94,7 +94,7 @@ export interface RealtimeSTTRequestOptions {
     abortSignal?: AbortSignal;
     /** The maximum time to wait for the connection to open, in seconds. Defaults to 30. */
     timeoutInSeconds?: number;
-    /** Additional headers to include in the handshake. `Authorization` and `model` are always the SDK's own. */
+    /** Additional headers to include in the handshake. An `Authorization` here replaces the SDK's, as on HTTP requests; `model` is always the session's model. */
     headers?: Record<string, string | Supplier<string | null | undefined> | null | undefined>;
 }
 
