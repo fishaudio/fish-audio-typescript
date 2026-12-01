@@ -92,9 +92,9 @@ const request: TTSRequest = {
 };
 ```
 
-#### Multi-speaker (S2 family)
+#### Multi-speaker
 
-Pass an array of voice IDs and mark speaker turns in the text. This requires `s2-pro` or `s2.1-pro`, not `s1`.
+Pass an array of voice IDs and mark speaker turns in the text. This works with `s3-pro`, `s2.1-pro`, `s2-pro` and `drama-3`, not `s1`.
 
 ```typescript
 const request: TTSRequest = {
@@ -102,7 +102,7 @@ const request: TTSRequest = {
     reference_id: ["speaker-a-id", "speaker-b-id"],
 };
 
-const audio = await fishAudio.textToSpeech.convert(request, "s2.1-pro");
+const audio = await fishAudio.textToSpeech.convert(request, "s3-pro");
 ```
 
 #### WebSocket
