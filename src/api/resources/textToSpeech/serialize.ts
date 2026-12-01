@@ -33,6 +33,7 @@ export async function serializeTtsRequest(request: TTSRequest): Promise<Uint8Arr
     // The fields are copied before the reference audio is read, so a caller
     // that changes the object meanwhile does not change this request. The
     // references are read from the caller's object, not from the copy:
-    // spread copies only own properties, not a getter defined on a class.
+    // spread copies only own enumerable properties, so a getter defined on
+    // a class, which is on the prototype, is not copied.
     return encode({ ...payload, references: await encodeReferences(request.references) });
 }

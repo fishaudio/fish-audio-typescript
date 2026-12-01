@@ -176,8 +176,9 @@ describe("language on the /v1/tts/live start event", () => {
 
 describe("requests without language are sent as before", () => {
     // A request object whose references come from a getter, as a class
-    // instance gives them. Spread copies only own properties, so a getter
-    // defined on the class is not copied.
+    // instance gives them. Spread copies only own enumerable properties (an
+    // own getter is copied as its value), so a getter defined on the class,
+    // which is on the prototype, is not copied.
     class VoiceRequest implements TTSRequest {
         text = "Hola";
         get references() {
