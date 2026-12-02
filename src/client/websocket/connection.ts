@@ -85,7 +85,7 @@ export enum RealtimeEvents {
  * const connection = await client.textToSpeech.convertRealtime(
  *     { text: "", reference_id: "your_model_id" },
  *     ["Hello, ", "world!"],
- *     "s2.1-pro",
+ *     "s3-pro",
  * );
  *
  * connection.on(RealtimeEvents.OPEN, () => {

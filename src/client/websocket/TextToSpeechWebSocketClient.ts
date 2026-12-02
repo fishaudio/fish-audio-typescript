@@ -54,14 +54,14 @@ export class TextToSpeechWebSocket extends TextToSpeech {
      * const connection = await client.textToSpeech.convertRealtime(
      *     { text: "", reference_id: "your_model_id" },
      *     ["Hello, ", "world!"],
-     *     "s2.1-pro",
+     *     "s3-pro",
      * );
      * ```
      */
     public async convertRealtime(
         request: TTSRequest,
         textStream: Iterable<string> | AsyncIterable<string>,
-        backend: Backends = "s2.1-pro",
+        backend: Backends = "s3-pro",
         requestOptions: Pick<TextToSpeech.RequestOptions, "headers"> = {},
     ): Promise<RealtimeConnection> {
         let apiKey = this._options.apiKey;

@@ -7,6 +7,7 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ### Features
 
+- **New TTS model `s3-pro`.** `s3-pro` is named in the `Backends` type, so editors suggest it for `convert()` and `convertRealtime()`. ([#13](https://github.com/fishaudio/fish-audio-typescript/pull/13))
 - **`language` on text-to-speech requests.** `TTSRequest.language` takes a BCP-47 tag such as `es-MX`, on `textToSpeech.convert()` and `textToSpeech.convertRealtime()`, where it applies to the whole session. It changes how numbers, dates, units and symbols are spelled out before synthesis, not the voice. Unset, `null`, `""` or `"auto"` let the API detect the language of each chunk, as before. ([#17](https://github.com/fishaudio/fish-audio-typescript/pull/17))
 
 ### Fixes
@@ -18,6 +19,7 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ### Upgrade notes
 
+- **The default TTS model is now `s3-pro`**, for both `textToSpeech.convert()` and `textToSpeech.convertRealtime()`. Before, it was `s2.1-pro`. Code that passes a model is not affected. To keep `s2.1-pro`, pass it as the second argument, for example `convert(request, "s2.1-pro")` or `convertRealtime(request, textStream, "s2.1-pro")`.
 - **`TTSRequest` has a new optional field.** A type that extends `TTSRequest`, or a value assigned to it, with a `language` that is not a string, `null` or `undefined` no longer compiles, and code that goes over every key of `TTSRequest`, such as `Record<keyof TTSRequest, …>` or `Required<TTSRequest>`, must account for `language`. ([#17](https://github.com/fishaudio/fish-audio-typescript/pull/17))
 - **A connection that closes during a stream now emits `RealtimeEvents.ERROR` before `CLOSE`**, with the message `WebSocket closed before the stream finished (code <code>)`. Before, `CLOSE` was emitted alone. It is not emitted when you called `connection.close()` after the connection opened, or when the socket reported an error of its own: that error is emitted as `ERROR`, as before. This includes `connection.close()` before the connection is open, which emits `WebSocket was closed before the connection was established`. A connection with no `ERROR` listener throws this error, as Node.js does for any `"error"` event: attach an `ERROR` listener.
 - **`RealtimeEvents.CLOSE` is emitted once per stream.** Before, it was emitted a second time when the socket closed after a finished stream, for example after `connection.close()`.

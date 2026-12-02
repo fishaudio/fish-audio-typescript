@@ -9,7 +9,8 @@ import { serializeTtsRequest } from "./serialize.js";
 /**
  * TTS model, sent as the `model` request header.
  *
- * - `s2.1-pro`: current flagship and the SDK default.
+ * - `s3-pro`: S3 Pro, the SDK default.
+ * - `s2.1-pro`: S2.1 Pro, the SDK default before `s3-pro`.
  * - `s2.1-pro-free`: free tier of `s2.1-pro`.
  * - `drama-3`: expressive model directed in plain language.
  * - `s2-pro`: previous generation.
@@ -23,6 +24,7 @@ export type Backends =
     | 's2.1-pro'
     | 's2.1-pro-free'
     | 'drama-3'
+    | 's3-pro'
     | (string & {});
 
 export declare namespace TextToSpeech {
@@ -65,7 +67,7 @@ export class TextToSpeech {
      */
     public convert(
         request: TTSRequest,
-        backend: Backends = "s2.1-pro",
+        backend: Backends = "s3-pro",
         requestOptions?: TextToSpeech.RequestOptions,
     ): core.HttpResponsePromise<ReadableStream<Uint8Array>> {
         return core.HttpResponsePromise.fromPromise(this.__convert(backend, request, requestOptions));

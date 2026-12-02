@@ -36,11 +36,12 @@ const fishAudio = new FishAudioClient({apiKey: "your_api_key", baseUrl: "https:/
 
 ### Text to Speech
 
-`convert` takes an optional second argument for the model name. It defaults to `"s2.1-pro"`; pass any other supported name when you need it.
+`convert` takes an optional second argument for the model name. It defaults to `"s3-pro"`; pass any other supported name when you need it, for example `"s2.1-pro"` to keep the previous default.
 
 | Model | Notes |
 | --- | --- |
-| `s2.1-pro` | Current flagship (default) |
+| `s3-pro` | S3 Pro (default) |
+| `s2.1-pro` | S2.1 Pro, the default before `s3-pro` |
 | `s2.1-pro-free` | Free tier of `s2.1-pro` |
 | `drama-3` | Expressive model you direct in plain language |
 | `s2-pro` | Previous generation |
@@ -52,7 +53,7 @@ import { FishAudioClient, play } from "fish-audio";
 const fishAudio = new FishAudioClient({ apiKey: "your_api_key" });
 
 const request = { text: "Hello, world!" };
-const audio = await fishAudio.textToSpeech.convert(request); // defaults to "s2.1-pro"
+const audio = await fishAudio.textToSpeech.convert(request); // defaults to "s3-pro"
 
 await play(audio);
 
@@ -105,9 +106,9 @@ const request: TTSRequest = {
 };
 ```
 
-#### Multi-speaker (S2 family)
+#### Multi-speaker
 
-Pass an array of voice IDs and mark speaker turns in the text. This requires `s2-pro` or `s2.1-pro`, not `s1`.
+Pass an array of voice IDs and mark speaker turns in the text. This works with `s3-pro`, `s2.1-pro`, `s2-pro` and `drama-3`, not `s1`.
 
 ```typescript
 const request: TTSRequest = {
@@ -115,7 +116,7 @@ const request: TTSRequest = {
     reference_id: ["speaker-a-id", "speaker-b-id"],
 };
 
-const audio = await fishAudio.textToSpeech.convert(request, "s2.1-pro");
+const audio = await fishAudio.textToSpeech.convert(request, "s3-pro");
 ```
 
 #### WebSocket
@@ -148,7 +149,7 @@ const request = {
     reference_id: "your_model_id"
 };
 
-// Defaults to backend: "s2.1-pro"
+// Defaults to backend: "s3-pro"
 const connection = await client.textToSpeech.convertRealtime(request, makeTextStream());
 
 // Collect audio and write to a file when the stream ends
@@ -419,8 +420,8 @@ const fishAudio = new FishAudioClient({
 Or per call. A per-call header replaces the client's header written the same way, and `null` removes it; use the client's spelling of the name. A per-call `Authorization` replaces the API key, on the WebSocket handshakes too; there `model` is always the model the call chooses:
 
 ```typescript
-await fishAudio.textToSpeech.convert(request, "s2.1-pro", { headers: { traceparent } });
-await fishAudio.textToSpeech.convertRealtime(request, textStream, "s2.1-pro", { headers: { traceparent } });
+await fishAudio.textToSpeech.convert(request, "s3-pro", { headers: { traceparent } });
+await fishAudio.textToSpeech.convertRealtime(request, textStream, "s3-pro", { headers: { traceparent } });
 fishAudio.speechToText.convertRealtime({}, audio, { headers: { traceparent } });
 ```
 
