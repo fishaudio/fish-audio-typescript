@@ -77,6 +77,9 @@ export function buildConfigMessage(request: RealtimeSTTRequest): Record<string, 
     if (request.diarize !== undefined) {
         results.diarize = request.diarize;
     }
+    if (request.text_format !== undefined) {
+        results.text_format = request.text_format;
+    }
 
     const context = { ...request.context };
     if (request.terms !== undefined) {

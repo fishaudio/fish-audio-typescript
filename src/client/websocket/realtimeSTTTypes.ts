@@ -17,6 +17,13 @@ export type RealtimeSTTSampleRate = 8000 | 12000 | 16000 | 22050 | 24000 | 32000
  */
 export type RealtimeSTTTurnDetectionMode = "auto" | "vad" | "manual";
 
+/**
+ * The style for numbers, amounts and times in the transcript (`transcribe-stream-2` only).
+ * - `written`: digits and symbols, "$25 at 3:30 PM". The server default.
+ * - `spoken`: words, the way they were said, "twenty-five dollars at three thirty PM".
+ */
+export type RealtimeSTTTextFormat = "spoken" | "written";
+
 export interface RealtimeSTTTurnDetection {
     /** Defaults to `auto`. */
     mode?: RealtimeSTTTurnDetectionMode;
@@ -35,6 +42,11 @@ export interface RealtimeSTTResults {
     diarize?: boolean | "auto" | "true" | "false";
     /** Sound tags such as `[laughter]` in the text. Defaults to `true`; `false` removes them. */
     tag_audio_events?: boolean;
+    /**
+     * `transcribe-stream-2` only: `spoken` or `written` (the default). `transcribe-stream-1`
+     * refuses this field with `invalid_config`, so leave it out there.
+     */
+    text_format?: RealtimeSTTTextFormat;
     /** Send `vad` events. Defaults to `false`. */
     vad_events?: boolean;
     /** Send `eot_prob` events. Defaults to `false`. */
@@ -53,13 +65,17 @@ export interface RealtimeSTTContext {
     terms?: string[];
 }
 
-/** Realtime speech-to-text models. `transcribe-stream-1` (Preview) is the default and the only one today. */
-export type RealtimeSTTModel = "transcribe-stream-1" | (string & {});
+/**
+ * Realtime speech-to-text models: `transcribe-stream-1` (Preview), the default, and
+ * `transcribe-stream-2`. Any other value gets a `transcribe-stream-1` session;
+ * `session_started.config.model` names the model that serves the session.
+ */
+export type RealtimeSTTModel = "transcribe-stream-1" | "transcribe-stream-2" | (string & {});
 
 /**
  * Settings for a realtime speech-to-text session.
  *
- * The common settings are top-level (`drafts`, `diarize`, `eager`, `terms`); the nested
+ * The common settings are top-level (`drafts`, `diarize`, `eager`, `terms`, `text_format`); the nested
  * `results` and `context` objects reach every field of the protocol. A top-level
  * setting wins over the same setting in a nested object.
  */
@@ -79,13 +95,19 @@ export interface RealtimeSTTRequest {
     diarize?: boolean;
     /** Names, products and jargon to recognize. */
     terms?: string[];
+    /**
+     * `transcribe-stream-2` only. The style for numbers, amounts and times: `written`
+     * (digits and symbols, the server default) or `spoken` (words). `transcribe-stream-1`
+     * refuses it with `invalid_config`. Not sent when left out.
+     */
+    text_format?: RealtimeSTTTextFormat;
     /** Every result setting of the protocol. */
     results?: RealtimeSTTResults;
     /** Conversation history and terms. */
     context?: RealtimeSTTContext;
     /** Your own ID for the session (at most 256 characters). Recorded with the session; not sent back. */
     client_reference_id?: string;
-    /** Defaults to `transcribe-stream-1`. */
+    /** `transcribe-stream-1` (Preview, the default) or `transcribe-stream-2`. */
     model?: RealtimeSTTModel;
 }
 

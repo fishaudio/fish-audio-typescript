@@ -215,6 +215,17 @@ describe("realtime STT encoding", () => {
         expect(request).toEqual(before);
     });
 
+    it("sends text_format only when set", () => {
+        // transcribe-stream-1 refuses the field whatever its value, so leaving it out must omit it.
+        const sent = (request: RealtimeSTTRequest) =>
+            decode(encodeClientMessage(buildConfigMessage({ drafts: true, ...request }))) as {
+                results: Record<string, unknown>;
+            };
+        expect(sent({}).results).toEqual({ drafts: true });
+        expect(sent({ text_format: "spoken" }).results).toEqual({ drafts: true, text_format: "spoken" });
+        expect(sent({ results: { text_format: "written" } }).results).toEqual({ drafts: true, text_format: "written" });
+    });
+
     it("audio is packed as MessagePack bin, also from a Buffer", () => {
         for (const data of [Uint8Array.of(1, 2, 3), Buffer.from([1, 2, 3])]) {
             const frame = encodeClientMessage({ type: "audio", data });
