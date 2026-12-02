@@ -44,7 +44,9 @@ export interface RealtimeSTTResults {
     tag_audio_events?: boolean;
     /**
      * `transcribe-stream-2` only: `spoken` or `written` (the default). `transcribe-stream-1`
-     * refuses this field with `invalid_config`, so leave it out there.
+     * refuses this field. At session start that is an `invalid_config` error that ends the
+     * session (`RealtimeSTTError`); in a mid-session `configure()` it is a `configured`
+     * event with `ok: false`, and the session goes on with none of that update applied.
      */
     text_format?: RealtimeSTTTextFormat;
     /** Send `vad` events. Defaults to `false`. */
