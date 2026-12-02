@@ -66,11 +66,16 @@ const drama = await fishAudio.textToSpeech.convert(request, "drama-3");
 `language` is a BCP-47 tag for the language of your text, such as `en`, `es-MX` or `zh-CN`. It only changes how numbers, dates, units and symbols are spelled out before synthesis; it does not change the voice or accent. Leave it unset, or give `null`, `""` or `"auto"`, to let the API detect the language of each chunk, which is also the right choice for text that mixes languages. With `normalize: false` it does not change the audio. On `convertRealtime` it applies to the whole session.
 
 ```typescript
-// "$300" is read as "trescientos pesos" with es-MX, "trescientos dólares" with es
-const audio = await fishAudio.textToSpeech.convert({
-    text: "La entrada cuesta $300.",
-    language: "es-MX",
-});
+// On s2.1-pro, "$300" is read as pesos with es-MX and as dólares with es.
+// s3-pro, the default, normalizes a regional tag with its base language and
+// reads this "$300" as pesos with es and es-MX alike.
+const audio = await fishAudio.textToSpeech.convert(
+    {
+        text: "La entrada cuesta $300.",
+        language: "es-MX",
+    },
+    "s2.1-pro",
+);
 ```
 
 A tag without normalization rules, such as `es-419` or `english`, gives no error: the text is then not normalized. A malformed tag is rejected: over 35 characters, or characters other than ASCII letters, digits, `-` and `_`. Use a tag from the [supported normalization languages](https://docs.fish.audio/features/text-to-speech#supported-normalization-languages).
