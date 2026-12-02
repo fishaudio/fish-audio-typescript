@@ -52,7 +52,7 @@ export class SpeechToText {
      *     import { createReadStream } from "fs";
      *     await client.speechToText.convert({
      *         audio: new File([], "audio.mp3"),
-     *         model: "transcribe-1-pro",
+     *         model: "transcribe-2-pro",
      *     })
      */
     public convert(
