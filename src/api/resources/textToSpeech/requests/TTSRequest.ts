@@ -27,6 +27,20 @@ export interface TTSRequest {
     prosody?: ProsodyControl;
     chunk_length?: number;
     normalize?: boolean;
+    /**
+     * BCP-47 tag of the text's language, such as `en`, `es-MX` or `zh-CN`.
+     * It changes how text normalization spells out numbers, dates, units and
+     * symbols; it does not change the voice. With `normalize: false` it does
+     * not change the audio. A string is sent as given. The API rejects a
+     * malformed tag: over 35 characters, or characters other than ASCII
+     * letters, digits, `-` and `_`. A well-formed tag it has no rules for,
+     * such as `es-419` or `english`, gives no error, and the text is then not
+     * normalized. Leave it unset, or give `null`, `""` or `"auto"`, and the
+     * API detects the language of each chunk. On `convertRealtime` it applies
+     * to the whole session.
+     * @see https://docs.fish.audio/features/text-to-speech#supported-normalization-languages
+     */
+    language?: string | null | undefined;
     format?: 'wav' | 'pcm' | 'mp3' | 'opus';
     sample_rate?: number;
     mp3_bitrate?: 64 | 128 | 192;
