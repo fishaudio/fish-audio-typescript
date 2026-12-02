@@ -20,7 +20,9 @@ import type { Backends } from "../src/index.js";
 import { FishAudioClient } from "../src/index.js";
 
 const DEFAULT_MODEL = "s3-pro";
-// `satisfies` keeps this list in sync with the Backends union at type-check time.
+// Backends also accepts any string, so `satisfies` cannot catch a misspelled name here,
+// and tests are not type-checked (tsconfig includes only src). The tests below check
+// only that each name is sent unchanged.
 const MODELS = ["s2.1-pro", "s2.1-pro-free", "drama-3", "s3-pro", "s3-pro-free", "s2-pro", "s1"] as const satisfies readonly Backends[];
 
 function stubFetch() {
