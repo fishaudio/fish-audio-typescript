@@ -42,10 +42,11 @@ const fishAudio = new FishAudioClient({apiKey: "your_api_key", baseUrl: "https:/
 | --- | --- |
 | `s3-pro` | S3 Pro (default) |
 | `s2.1-pro` | S2.1 Pro, the default before `s3-pro` |
-| `s2.1-pro-free` | Free tier of `s2.1-pro` |
+| `s3-pro-free` | Free tier of `s3-pro`: the same model at $0 under fair-use limits; `latency: "low"` is not available |
+| `s2.1-pro-free` | Earlier name of `s3-pro-free`, still accepted and served by it |
 | `drama-3` | Expressive model you direct in plain language |
 | `s2-pro` | Previous generation |
-| `s1` | Deprecated, retires on 2026-12-31 |
+| `s1` | Deprecated, retires on 2026-12-31; requests that specify it are then served by `s3-pro` |
 
 ```typescript
 import { FishAudioClient, play } from "fish-audio";
@@ -201,12 +202,12 @@ try {
 }
 ```
 
-Unless a `model` header is configured, `convert` runs on the API's default model, `transcribe-1`. Pass `model` to choose another one, such as `transcribe-1-pro`; it takes precedence over a `model` header:
+Unless a `model` header is configured, `convert` runs on the API's default model, `transcribe-1`. `transcribe-1` is deprecated and retires on 2026-12-31; requests it serves are then served by `transcribe-2-pro`. Pass `model` to choose another one, such as the recommended `transcribe-2-pro`; it takes precedence over a `model` header:
 
 ```typescript
 const result = await fishAudio.speechToText.convert({
     audio: audioFile,
-    model: "transcribe-1-pro",
+    model: "transcribe-2-pro",
 });
 ```
 

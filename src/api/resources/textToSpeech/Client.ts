@@ -11,10 +11,13 @@ import { serializeTtsRequest } from "./serialize.js";
  *
  * - `s3-pro`: S3 Pro, the SDK default.
  * - `s2.1-pro`: S2.1 Pro, the SDK default before `s3-pro`.
- * - `s2.1-pro-free`: free tier of `s2.1-pro`.
+ * - `s3-pro-free`: free tier of `s3-pro`, the same model at $0 under fair-use limits;
+ *   `latency: "low"` is not available.
+ * - `s2.1-pro-free`: earlier name of `s3-pro-free`, still accepted and served by it.
  * - `drama-3`: expressive model directed in plain language.
  * - `s2-pro`: previous generation.
- * - `s1`: deprecated, retires on 2026-12-31. Use `s2.1-pro` instead.
+ * - `s1`: deprecated, retires on 2026-12-31; requests that specify it are then
+ *   served by `s3-pro`. Use `s3-pro` instead.
  *
  * Any other string is accepted so newly released models work without an SDK update.
  */
@@ -25,6 +28,7 @@ export type Backends =
     | 's2.1-pro-free'
     | 'drama-3'
     | 's3-pro'
+    | 's3-pro-free'
     | (string & {});
 
 export declare namespace TextToSpeech {
