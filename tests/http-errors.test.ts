@@ -112,9 +112,11 @@ describe("HTTP status errors", () => {
         expect((await failure(fish.voices.get("abc"))).message).toBe("HTTP 400: From message");
     });
 
-    it("gives a JSON body without a reason as JSON", async () => {
+    it("gives `error` when the body has no `message` or `detail`, and the status phrase for other JSON", async () => {
         const fish = await serve(answer(400, JSON.stringify({ error: "x" })));
-        expect((await failure(fish.voices.get("abc"))).message).toBe('HTTP 400: {"error":"x"}');
+        expect((await failure(fish.voices.get("abc"))).message).toBe("HTTP 400: x");
+        const other = await serve(answer(400, JSON.stringify({ status: 400 })));
+        expect((await failure(other.voices.get("abc"))).message).toBe("HTTP 400: Bad Request");
     });
 
     it("gives a text body as the reason, and another status as FishAudioError", async () => {
@@ -139,7 +141,7 @@ describe("HTTP status errors", () => {
         expect(error).toBeInstanceOf(ServerError);
         expect(error.statusCode).toBe(502);
         expect(error.body).toBe("<html>Bad gateway</html>");
-        expect(error.message).toBe("HTTP 502: <html>Bad gateway</html>");
+        expect(error.message).toBe("HTTP 502: Bad Gateway");
     });
 
     it("maps every HTTP method the same way", async () => {
@@ -229,7 +231,7 @@ describe("error bodies", () => {
         expect(error.rawResponse?.headers.get("x-fish-trace-id")).toBe("trace-1");
     });
 
-    it("reads an unlabelled text body as text", async () => {
+    it("reads an unlabelled text body as text, and gives the status phrase as its message", async () => {
         const fish = await serve((_request, response) => {
             response.writeHead(502);
             response.end("Bad gateway");
@@ -237,7 +239,7 @@ describe("error bodies", () => {
         const error = await failure(fish.voices.get("abc", NO_RETRY));
         expect(error).toBeInstanceOf(ServerError);
         expect(error.body).toBe("Bad gateway");
-        expect(error.message).toBe("HTTP 502: Bad gateway");
+        expect(error.message).toBe("HTTP 502: Bad Gateway");
     });
 
     it("reads an unlabelled JSON body as JSON", async () => {
@@ -310,8 +312,8 @@ describe("odd bodies never cost the error", () => {
     it.each([
         ["an object in loc", { detail: [{ loc: ["body", { x: 1 }], msg: "Field required" }] }, "HTTP 422: Field required"],
         ["errors that is not an array", { status: 422, message: "Bad page", errors: "nope" }, "HTTP 422: Bad page"],
-        ["message that is an object", { message: { text: "x" } }, 'HTTP 422: {"message":{"text":"x"}}'],
-        ["detail of mixed items", { detail: [null, 3, "plain", { msg: 5 }] }, 'HTTP 422: null; 3; plain; {"msg":5}'],
+        ["message that is an object", { message: { text: "x" } }, "HTTP 422: Unprocessable Entity"],
+        ["detail of mixed items", { detail: [null, 3, "plain", { msg: 5 }] }, "HTTP 422: Unprocessable Entity"],
     ])("keeps the 422 class, status and trace header with %s", async (_name, body, message) => {
         const fish = await serve(answer(422, JSON.stringify(body)));
         const error = await failure(fish.voices.get("abc"));

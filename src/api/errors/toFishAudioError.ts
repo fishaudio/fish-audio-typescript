@@ -51,7 +51,7 @@ function classFor(statusCode: number, body: unknown, rawResponse?: core.RawRespo
     if (statusCode >= 500 && statusCode <= 599) {
         return new ServerError(statusCode, body, rawResponse);
     }
-    const error = new errors.FishAudioError({ message: httpErrorMessage(statusCode, body, rawResponse?.statusText) });
+    const error = new errors.FishAudioError({ message: httpErrorMessage(statusCode, body, rawResponse) });
     return withResponse(error, statusCode, body, rawResponse);
 }
 
