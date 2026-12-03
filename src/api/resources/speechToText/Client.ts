@@ -55,6 +55,15 @@ export class SpeechToText {
      *         audio: new File([], "audio.mp3"),
      *         model: "transcribe-2-pro",
      *     })
+     *
+     * @example
+     *     // A plain transcript on transcribe-2-pro: no speaker markers, no event cues.
+     *     const { text } = await client.speechToText.convert({
+     *         audio: new File([], "audio.mp3"),
+     *         model: "transcribe-2-pro",
+     *         diarize: false,
+     *         tag_audio_events: false,
+     *     })
      */
     public convert(
         request: STTRequest,
@@ -76,6 +85,31 @@ export class SpeechToText {
 
         if (request.ignore_timestamps != null) {
             _request.append("ignore_timestamps", request.ignore_timestamps.toString());
+        }
+
+        for (const field of [
+            "tag_audio_events",
+            "diarize",
+            "num_speakers",
+            "min_speakers",
+            "max_speakers",
+            "text_format",
+            "verbatim",
+        ] as const) {
+            const value = request[field];
+            if (value != null) {
+                _request.append(field, String(value));
+            }
+        }
+
+        // One form field per term: the API reads a comma-joined string as a
+        // single term and refuses it. A string from untyped code would be
+        // iterated character by character, so it is refused here.
+        if (request.keyterms != null && !Array.isArray(request.keyterms)) {
+            throw new TypeError("keyterms must be an array of strings, such as [\"Acme\"].");
+        }
+        for (const term of request.keyterms ?? []) {
+            _request.append("keyterms", term);
         }
 
         const _maybeEncodedRequest = await _request.getRequest();
