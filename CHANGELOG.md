@@ -13,7 +13,7 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 ### Fixes
 
 - **Voice `tags` and `texts` are sent as lists.** `voices.ivc.create()` and `voices.update()` sent each list as one comma-joined form value. So `tags: ["narration", "calm"]` was stored as the single tag `"narration,calm"`, and a voice with two samples and two `texts` was refused with 400 "The number of voices and texts must be the same". Each item is now its own form field, which the API reads as a list. An empty list sends nothing: before, it was stored as the tag `""`. A single string, from code without types, is still sent once, as a one-item list; any other value that is not an array throws a `TypeError`.
-- **`ModelEntity.samples` is typed as an array** (`ModelSample[]`, the new exported type), as the API returns it, so `voice.samples?.[0]?.audio` compiles. Before, it was typed as one object. A voice just created has `[]`.
+- **`ModelEntity.samples` is typed as an array** (`ModelSample[]`, the new exported type), as the API returns it, so `voice.samples?.[0]?.audio` compiles. Before, it was typed as one object. The list can be empty: `voices.ivc.create()` returns `[]`. `ModelSample` is exported from the root and as `voices.ModelSample`.
 - **`voices.delete()` and `voices.update()` resolve to nothing (`void`)**, as at run time: the API answers 204 No Content. Before, `DeleteVoiceResponse` and `UpdateVoiceResponse` promised a `status` field, and reading it threw a `TypeError` on `undefined`. Both type names stay exported, now as `void`.
 
 ### Upgrade notes

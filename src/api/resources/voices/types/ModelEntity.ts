@@ -19,7 +19,10 @@ export interface ModelEntity {
         avatar: string;
     };
     train_mode?: "fast" | "full";
-    /** Sample clips of the voice; empty for a voice just created. */
+    /**
+     * Sample clips of the voice. Can be empty: `voices.ivc.create()` returns `[]`,
+     * as it does not ask the API to generate a sample.
+     */
     samples?: ModelSample[];
     languages?: string[];
     lock_visibility?: boolean;
@@ -33,6 +36,11 @@ export interface ModelSample {
     title: string;
     text: string;
     task_id: string;
-    /** URL of the audio. */
+    /**
+     * The sample's audio. From `voices.get()` and `voices.search()` it is a URL
+     * to download (from `get()`, a signed one that expires). A voice created
+     * through the API with `generate_sample` returns a storage key here instead;
+     * read the voice again to get a URL.
+     */
     audio: string;
 }

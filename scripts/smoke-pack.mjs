@@ -15,7 +15,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const dir = mkdtempSync(join(tmpdir(), "fish-audio-smoke-"));
 const run = (cmd, args, cwd = dir) => execFileSync(cmd, args, { cwd, encoding: "utf8", stdio: "pipe" });
 
-// What a consumer writes. Kept to the public surface: the client, TTS, and realtime STT.
+// What a consumer writes. Kept to the public surface: the client, TTS, realtime STT, and voices.
 const usage = `
 const client = new FishAudioClient({ apiKey: "key" });
 const request: TTSRequest = { text: "Hello", format: "mp3" };
@@ -57,6 +57,20 @@ export async function main(): Promise<void> {
     const freeCredit: boolean | null | undefined = credit.has_free_credit;
     const nullable: null extends APICreditResponse["has_free_credit"] ? true : never = true;
     console.log(freeCredit, nullable);
+
+    // Voice types as the API returns them: samples is a list, and delete and
+    // update answer 204 with no body.
+    const voice: ModelEntity = await client.voices.get("voice-id");
+    const first: ModelSample | undefined = voice.samples?.[0];
+    const fromNamespace: voices.ModelSample | undefined = first;
+    const sampleAudio: string | undefined = first?.audio;
+    // @ts-expect-error samples is a list: read an item, not a field.
+    console.log(voice.samples?.title);
+    const deleted: void = await client.voices.delete("voice-id");
+    const updated: void = await client.voices.update("voice-id", { title: "New" });
+    // @ts-expect-error delete() resolves to nothing.
+    console.log(deleted.status);
+    console.log(fromNamespace, sampleAudio, updated);
 }
 `;
 
@@ -81,11 +95,11 @@ try {
     // skipLibCheck is off so that a type the package needs but does not ship fails here.
     writeFileSync(
         join(dir, "types.cts"),
-        `import fishAudio = require("fish-audio");\nimport type { APICreditResponse, RealtimeSTTEvent, TTSRequest } from "fish-audio";\nconst { FishAudioClient, RealtimeEvents, RealtimeSTTError, play } = fishAudio;\n${usage}`,
+        `import fishAudio = require("fish-audio");\nimport type { APICreditResponse, ModelEntity, ModelSample, RealtimeSTTEvent, TTSRequest, voices } from "fish-audio";\nconst { FishAudioClient, RealtimeEvents, RealtimeSTTError, play } = fishAudio;\n${usage}`,
     );
     writeFileSync(
         join(dir, "types.mts"),
-        `import { FishAudioClient, RealtimeEvents, RealtimeSTTError, play } from "fish-audio";\nimport type { APICreditResponse, RealtimeSTTEvent, TTSRequest } from "fish-audio";\n${usage}`,
+        `import { FishAudioClient, RealtimeEvents, RealtimeSTTError, play } from "fish-audio";\nimport type { APICreditResponse, ModelEntity, ModelSample, RealtimeSTTEvent, TTSRequest, voices } from "fish-audio";\n${usage}`,
     );
     writeFileSync(
         join(dir, "tsconfig.json"),
