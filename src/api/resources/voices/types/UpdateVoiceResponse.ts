@@ -1,4 +1,5 @@
-export interface UpdateVoiceResponse {
-    /** The status of the voice update request. If the request was successful, the status will be 'ok'. Otherwise an error message with status 500 will be returned. */
-    status: string;
-}
+/**
+ * What `voices.update()` resolves to: nothing. The API answers 204 No Content.
+ * It used to promise a `status` field, which the API never sent.
+ */
+export type UpdateVoiceResponse = void;

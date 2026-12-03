@@ -6,7 +6,7 @@ export type { STTRequest, STTModel, STTDiarize, STTTextFormat } from "./resource
 export type { STTResponse, STTSpeakerTurn } from "./resources/speechToText/types/STTResponse.js";
 export type { ModelListRequest } from "./resources/voices/requests/ModelListRequest.js";
 export type { UpdateModelRequest } from "./resources/voices/requests/UpdateModelRequest.js";
-export type { ModelEntity } from "./resources/voices/types/ModelEntity.js";
+export type { ModelEntity, ModelSample } from "./resources/voices/types/ModelEntity.js";
 export type { ModelListResponse } from "./resources/voices/types/ModelListResponse.js";
 export type { DeleteVoiceResponse } from "./resources/voices/types/DeleteVoiceResponse.js";
 export type { UpdateVoiceResponse } from "./resources/voices/types/UpdateVoiceResponse.js";
