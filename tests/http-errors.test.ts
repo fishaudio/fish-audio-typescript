@@ -119,11 +119,11 @@ describe("HTTP status errors", () => {
         expect((await failure(other.voices.get("abc"))).message).toBe("HTTP 400: Bad Request");
     });
 
-    it("gives a text body as the reason, and another status as FishAudioError", async () => {
+    it("keeps a text body in body, gives the status phrase, and another status as FishAudioError", async () => {
         const fish = await serve(answer(415, "Entity body in unsupported format", "text/plain; charset=utf-8"));
         const error = await failure(fish.voices.get("abc"));
         expect(error.constructor).toBe(FishAudioError);
-        expect(error.message).toBe("HTTP 415: Entity body in unsupported format");
+        expect(error.message).toBe("HTTP 415: Unsupported Media Type");
         expect(error.statusCode).toBe(415);
         expect(error.body).toBe("Entity body in unsupported format");
     });

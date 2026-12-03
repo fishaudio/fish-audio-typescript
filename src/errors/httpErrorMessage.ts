@@ -1,5 +1,5 @@
 import type * as core from "../core/index.js";
-import { isOversizedErrorBody, readsErrorBodyAsJson } from "../core/fetcher/getErrorResponseBody.js";
+import type { ErrorBodyRead } from "../core/fetcher/readErrorBody.js";
 import type { FishAudioError } from "./FishAudioError.js";
 
 /**
@@ -19,90 +19,60 @@ export function withResponse<E extends FishAudioError>(
 const MESSAGE_LIMIT = 300;
 /** The most characters a validation entry's location takes, so a long field name never hides the reason. */
 const LOCATION_LIMIT = 100;
-/** The longest Content-Type value that may declare readable text; real values are far shorter. */
-const MEDIA_TYPE_LIMIT = 256;
-/** The longest text body parsed as JSON for the message, in UTF-16 code units. */
-export const MESSAGE_PARSE_LIMIT = 64 * 1024;
 
 /**
  * The message of an error for an HTTP status: `HTTP 404: Model not found`.
  *
- * The part after `HTTP 404: ` is exactly one of:
- * 1. from a JSON body, the first of these that is a string with something
- *    besides whitespace, trimmed: `message`; `detail`; validation entries
- *    (the body itself when it is a list, else the list in `message`,
- *    `detail` or `errors`, the first that shows something); `detail.message`;
- *    `detail.code`; `error`; `code`. Of a validation entry only `loc` and
- *    `msg` are read, as `loc: msg`: its `input`, which holds what the caller
- *    sent, is never shown. Entries are shown while they fit, then counted:
- *    `(and N more)`.
- * 2. for a body that is not JSON, its trimmed text, if the response has one
- *    Content-Type with one media type, `text/plain` or `text/html` (such as a
- *    proxy's HTML page), and the text does not start like JSON.
- * 3. else the status phrase: the reason the server sent, else the standard
- *    one for the status, else `Error`.
+ * The part after `HTTP 404: ` is the first of these, in a body that parsed
+ * as JSON (`read.parsed`: valid UTF-8, at most 64 KiB), that is a string with
+ * something besides whitespace, trimmed: `message`; `detail`; validation
+ * entries (the body itself when it is a list, else the list in `message`,
+ * `detail` or `errors`, the first that shows something); `detail.message`;
+ * `detail.code`; `error`; `code`. Of a validation entry only `loc` and `msg`
+ * are read, as `loc: msg`: its `input`, which holds what the caller sent, is
+ * never shown. Entries are shown while they fit, then counted: `(and N more)`.
+ *
+ * Otherwise it is the status phrase: the reason the server sent, else the
+ * standard one for the status, else `Error`. The body's text is never shown:
+ * `fetch` and Node do not let the SDK see whether a response declared exactly
+ * one media type, so the rule the Python and Go SDKs use for showing a
+ * `text/plain` or `text/html` body cannot be applied here.
  *
  * It is one line of at most 300 characters: control characters, U+2028,
  * U+2029 and lone surrogates are escaped, and a cut message ends with `…`.
  * Building it never throws: on any failure of its own it is the status phrase.
+ *
+ * @param read - The facts of the body as the SDK read it. Without them (an
+ *   error built by your own code), a `body` that is an object is read as
+ *   parsed JSON.
  */
-export function httpErrorMessage(statusCode: number, body: unknown, rawResponse?: core.RawResponse): string {
-    return `HTTP ${statusCode}: ${reasonOf(statusCode, body, rawResponse)}`;
+export function httpErrorMessage(
+    statusCode: number,
+    body: unknown,
+    rawResponse?: core.RawResponse,
+    read?: ErrorBodyRead,
+): string {
+    return `HTTP ${statusCode}: ${reasonOf(statusCode, body, rawResponse, read)}`;
 }
 
-function reasonOf(statusCode: number, body: unknown, rawResponse: core.RawResponse | undefined): string {
+function reasonOf(
+    statusCode: number,
+    body: unknown,
+    rawResponse: core.RawResponse | undefined,
+    read: ErrorBodyRead | undefined,
+): string {
     try {
-        return compose(statusCode, body, rawResponse);
+        const json = read !== undefined ? (read.parsed ? read.json : undefined) : body;
+        const known = json != null && typeof json === "object" ? knownField(json) : "";
+        return known !== "" ? known : statusPhrase(statusCode, rawResponse);
     } catch {
-        // A body or header of a shape not foreseen here never costs the caller the error.
+        // A body or response of a shape not foreseen here never costs the caller the error.
         try {
             return statusPhrase(statusCode, rawResponse);
         } catch {
             return "Error";
         }
     }
-}
-
-function compose(statusCode: number, body: unknown, rawResponse: core.RawResponse | undefined): string {
-    const contentType = contentTypeOf(rawResponse);
-    if (typeof body !== "string") {
-        // Parsed JSON, or no body.
-        if (body != null && typeof body === "object" && !isOversizedErrorBody(body)) {
-            const known = knownField(body);
-            if (known !== "") {
-                return known;
-            }
-        }
-        return statusPhrase(statusCode, rawResponse);
-    }
-    // A string is the body's text, except under a type the body reader parses
-    // as JSON, where it is a JSON string or JSON that did not parse: neither
-    // shows anything.
-    if (readsErrorBodyAsJson(contentType)) {
-        return statusPhrase(statusCode, rawResponse);
-    }
-    if (body.length <= MESSAGE_PARSE_LIMIT) {
-        const parsed = parseJson(body);
-        if (parsed.ok) {
-            const known = parsed.value != null && typeof parsed.value === "object" ? knownField(parsed.value) : "";
-            return known !== "" ? known : statusPhrase(statusCode, rawResponse);
-        }
-    }
-    const text = readableText(body, contentType);
-    return text !== undefined ? fit(text, MESSAGE_LIMIT) : statusPhrase(statusCode, rawResponse);
-}
-
-function parseJson(text: string): { ok: true; value: unknown } | { ok: false } {
-    try {
-        return { ok: true, value: JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text) };
-    } catch {
-        return { ok: false };
-    }
-}
-
-/** The Content-Type value, or `undefined`. Two headers come joined with `, `. */
-function contentTypeOf(rawResponse: core.RawResponse | undefined): string | undefined {
-    return rawResponse?.headers?.get("content-type") ?? undefined;
 }
 
 // --- Known fields -----------------------------------------------------------
@@ -251,175 +221,6 @@ function entriesLine(list: unknown[]): string {
     return fit(first, MESSAGE_LIMIT - more(1).length) + more(1);
 }
 
-// --- Readable text ----------------------------------------------------------
-
-const READABLE_TYPES = new Set(["text/plain", "text/html"]);
-const UTF8_CHARSETS = new Set(["utf-8", "utf8"]);
-/** Charsets that read ASCII as ASCII: a body in one of them is shown only if it is ASCII, as it is decoded as UTF-8. */
-const ASCII_CHARSETS = new Set(["us-ascii", "ascii", "iso-8859-1", "iso8859-1", "latin-1", "latin1", "windows-1252", "cp1252"]);
-
-/**
- * The text of a body that is not JSON, trimmed, if it may be shown: the
- * response has one Content-Type with one media type, `text/plain` or
- * `text/html`, in UTF-8 (or an ASCII body in an ASCII-compatible charset);
- * the text has no NUL, no byte order mark past its start and nothing the
- * decoder replaced; and it does not start with `{`, `[` or `"`, nor is it a
- * JSON number, `true`, `false` or `null`.
- */
-function readableText(body: string, contentType: string | undefined): string | undefined {
-    const media = contentType === undefined ? undefined : parseMediaType(contentType);
-    if (media === undefined || !READABLE_TYPES.has(media.type)) {
-        return undefined;
-    }
-    let text = body.charCodeAt(0) === 0xfeff ? body.slice(1) : body;
-    const charset = media.charset;
-    if (charset !== undefined && !UTF8_CHARSETS.has(charset)) {
-        if (!ASCII_CHARSETS.has(charset) || !isAscii(text)) {
-            return undefined;
-        }
-    }
-    if (text.includes("\u0000") || text.includes("﻿") || text.includes("�")) {
-        return undefined;
-    }
-    const shown = shownPart(text);
-    if (shown === undefined) {
-        return undefined;
-    }
-    text = shown;
-    if (text[0] === "{" || text[0] === "[" || text[0] === '"' || isJsonScalar(text)) {
-        return undefined;
-    }
-    return text;
-}
-
-function isAscii(text: string): boolean {
-    for (let i = 0; i < text.length; i++) {
-        if (text.charCodeAt(i) > 0x7f) {
-            return false;
-        }
-    }
-    return true;
-}
-
-/** Whether the text (already trimmed) is a JSON number, `true`, `false` or `null`. */
-function isJsonScalar(text: string): boolean {
-    if (text === "true" || text === "false" || text === "null") {
-        return true;
-    }
-    if (text.length > 64) {
-        return false;
-    }
-    for (const char of text) {
-        if (!"0123456789+-.eE".includes(char)) {
-            return false;
-        }
-    }
-    return parseJson(text).ok;
-}
-
-const TOKEN_CHARS = "!#$%&'*+-.^_`|~";
-function isTokenChar(code: number): boolean {
-    return (
-        (code >= 0x30 && code <= 0x39) ||
-        (code >= 0x41 && code <= 0x5a) ||
-        (code >= 0x61 && code <= 0x7a) ||
-        TOKEN_CHARS.includes(String.fromCharCode(code))
-    );
-}
-
-/**
- * One `media-type` of RFC 9110 (sections 8.3.1 and 5.6): `type/subtype` and
- * zero or more `; name=value`, each value a token or a quoted string. Read in
- * one pass, left to right. A value that is not exactly this (a comma joining
- * two types, as `Headers` joins two Content-Type headers; a stray or unclosed
- * quote; a parameter without a value) gives `undefined`.
- */
-function parseMediaType(value: string): { type: string; charset: string | undefined } | undefined {
-    let from = 0;
-    let to = value.length;
-    while (from < to && (value[from] === " " || value[from] === "\t")) {
-        from++;
-    }
-    while (to > from && (value[to - 1] === " " || value[to - 1] === "\t")) {
-        to--;
-    }
-    if (to === from || to - from > MEDIA_TYPE_LIMIT) {
-        return undefined;
-    }
-    const text = value.slice(from, to);
-    if (text.length === 0) {
-        return undefined;
-    }
-    let i = 0;
-    const token = (): string | undefined => {
-        const start = i;
-        while (i < text.length && isTokenChar(text.charCodeAt(i))) {
-            i++;
-        }
-        return i > start ? text.slice(start, i) : undefined;
-    };
-    const spaces = (): void => {
-        while (text[i] === " " || text[i] === "\t") {
-            i++;
-        }
-    };
-    const type = token();
-    if (type === undefined || text[i++] !== "/") {
-        return undefined;
-    }
-    const subtype = token();
-    if (subtype === undefined) {
-        return undefined;
-    }
-    let charset: string | undefined;
-    while (i < text.length) {
-        spaces();
-        if (text[i++] !== ";") {
-            return undefined;
-        }
-        spaces();
-        const name = token();
-        if (name === undefined || text[i++] !== "=") {
-            return undefined;
-        }
-        let paramValue: string | undefined;
-        if (text[i] === '"') {
-            i++;
-            let quoted = "";
-            let closed = false;
-            while (i < text.length) {
-                const char = text[i++]!;
-                if (char === '"') {
-                    closed = true;
-                    break;
-                }
-                if (char === "\\") {
-                    if (i >= text.length) {
-                        return undefined;
-                    }
-                    quoted += text[i++];
-                } else {
-                    quoted += char;
-                }
-            }
-            if (!closed) {
-                return undefined;
-            }
-            paramValue = quoted;
-        } else {
-            paramValue = token();
-            if (paramValue === undefined) {
-                return undefined;
-            }
-        }
-        if (name.toLowerCase() === "charset") {
-            charset = paramValue.toLowerCase();
-        }
-        spaces();
-    }
-    return { type: `${type}/${subtype}`.toLowerCase(), charset };
-}
-
 // --- Status phrase ----------------------------------------------------------
 
 /** Standard reason phrases (RFC 9110 and the common extensions). */
@@ -500,29 +301,20 @@ function firstNonSpace(text: string): number {
     return -1;
 }
 
-/**
- * The part of a string a message can show: from its first character that is
- * not whitespace, at most what a message reaches plus one (so `fit` knows to
- * cut), without trailing whitespace. `undefined` if it is not a string or is
- * blank. A long value costs only what is shown.
- */
+/** A string, trimmed (`isSpace`); `undefined` if it is not a string or is blank. */
 function shownPart(value: unknown): string | undefined {
     if (typeof value !== "string") {
         return undefined;
     }
-    const start = firstNonSpace(value);
-    if (start === -1) {
-        return undefined;
+    let start = 0;
+    let end = value.length;
+    while (start < end && isSpace(value.charCodeAt(start))) {
+        start++;
     }
-    // Two code units per character at most, one character past the limit.
-    const end = Math.min(value.length, start + 2 * (MESSAGE_LIMIT + 1));
-    let last = end;
-    if (end === value.length) {
-        while (last > start && isSpace(value.charCodeAt(last - 1))) {
-            last--;
-        }
+    while (end > start && isSpace(value.charCodeAt(end - 1))) {
+        end--;
     }
-    return value.slice(start, last);
+    return end > start ? value.slice(start, end) : undefined;
 }
 
 /** The escape for a character that would break a logged line or fail to encode as UTF-8, or the character. */

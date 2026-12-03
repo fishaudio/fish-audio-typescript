@@ -2,7 +2,8 @@
 // The message of an HTTP error: the rule shared with the Python and Go SDKs.
 // Cases follow the Python SDK's tests/unit/test_error_message.py and the
 // "Error body shapes" inventory; every request goes through the client and a
-// local server, so headers and reason phrases are real.
+// local server, so headers and reason phrases are real. Unlike Python and Go,
+// the body's text is never shown (see httpErrorMessage.ts).
 import { createServer, type OutgoingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -82,6 +83,11 @@ async function raw(status: number, body: string | Buffer, contentType?: string, 
     });
 }
 
+/** The UTF-8 length of a value as JSON. */
+function bytes(value: unknown): number {
+    return Buffer.byteLength(JSON.stringify(value));
+}
+
 function oneLine(error: FishAudioError): void {
     expect(error.message.split("\n")).toHaveLength(1);
     expect(String(error).split("\n")).toHaveLength(1);
@@ -126,20 +132,15 @@ describe("the inventory of error body shapes", () => {
             "application/json",
             '"X" is a protected trademark. Rename your voice.',
         ],
-        ["6 plain text", 401, "No permission -- see authorization schemes", "text/plain; charset=utf-8", "No permission -- see authorization schemes"],
+        ["6 plain text (text never shown)", 401, "No permission -- see authorization schemes", "text/plain; charset=utf-8", "Unauthorized"],
         ["7 empty", 405, "", "text/plain", "Method Not Allowed"],
         ["8 gateway", 404, '{"status":404,"message":"no route serves this path"}', "application/json", "no route serves this path"],
         ["9 error", 400, '{"error":"audio_too_long"}', "application/json", "audio_too_long"],
         ["10 detail object", 400, '{"detail":{"code":"audio_too_long","message":"Maximum 10 hours"}}', "application/json", "Maximum 10 hours"],
         ["pydantic detail list", 422, '{"detail":[{"loc":["body","text"],"msg":"Field required","input":{"secret":1}}]}', "application/json", "body.text: Field required"],
-        [
-            "13 CDN HTML",
-            524,
-            "<!DOCTYPE html>\n<html><head><title>524: A timeout occurred</title>",
-            "text/html; charset=UTF-8",
-            "<!DOCTYPE html>\\n<html><head><title>524: A timeout occurred</title>",
-        ],
-        ["L11 live plain text", 404, "Nothing matches the given URI", "text/plain; charset=utf-8", "Nothing matches the given URI"],
+        // Node's test server sends "unknown" as the reason phrase for 524.
+        ["13 CDN HTML (text never shown)", 524, "<!DOCTYPE html>\n<html><head><title>524: A timeout occurred</title>", "text/html; charset=UTF-8", "unknown"],
+        ["L11 live plain text (text never shown)", 404, "Nothing matches the given URI", "text/plain; charset=utf-8", "Not Found"],
         ["L13 live empty HTML", 405, "", "text/html", "Method Not Allowed"],
     ] as const)("%s", async (_name, status, body, contentType, message) => {
         const error = await raw(status, body, contentType);
@@ -284,12 +285,13 @@ describe("known fields", () => {
 describe("validation entries", () => {
     it("bounds hundreds of entries and counts the rest", async () => {
         const one = "Input should be a valid integer, unable to parse string as an integer";
-        // 400 entries stay under the 64 KiB the message reads; see "size and failures".
-        const entries = Array.from({ length: 400 }, (_, i) => ({ type: "int_parsing", loc: [i], msg: one, input: SECRET }));
+        // 250 entries stay under the 64 KiB the message reads; see "size and failures".
+        const entries = Array.from({ length: 250 }, (_, i) => ({ type: "int_parsing", loc: [i], msg: one, input: SECRET }));
+        expect(bytes({ detail: entries })).toBeLessThanOrEqual(65_536);
         const error = await json({ detail: entries });
         const shown = reason(error).split(" (and ")[0]!.split("; ");
         expect(shown[0]).toBe(`0: ${one}`);
-        expect(reason(error).endsWith(` (and ${400 - shown.length} more)`)).toBe(true);
+        expect(reason(error).endsWith(` (and ${250 - shown.length} more)`)).toBe(true);
         inputFree(error);
         oneLine(error);
         expect(error.body).toEqual({ detail: entries });
@@ -318,12 +320,13 @@ describe("validation entries", () => {
     });
 
     it("stops at the second entry when it does not fit, and counts the rest", async () => {
-        const entries = [{ loc: ["a"], msg: "short", input: SECRET }, { loc: ["b"], msg: "é你".repeat(10_000), input: SECRET }];
-        for (let i = 0; i < 400; i++) {
+        const entries = [{ loc: ["a"], msg: "short", input: SECRET }, { loc: ["b"], msg: "é你".repeat(4_000), input: SECRET }];
+        for (let i = 0; i < 300; i++) {
             entries.push({ loc: ["body", String(i)], msg: "Field required", input: SECRET });
         }
+        expect(bytes({ detail: entries })).toBeLessThanOrEqual(65_536);
         const error = await json({ detail: entries });
-        expect(reason(error)).toBe("a: short (and 401 more)");
+        expect(reason(error)).toBe("a: short (and 301 more)");
     });
 
     it("keeps a field name with a newline on one line", async () => {
@@ -389,25 +392,14 @@ describe("escaping and bounds", () => {
         }
     });
 
-    it("keeps text at the limit whole", async () => {
-        expect(reason(await raw(503, "t".repeat(LIMIT), "text/plain"))).toBe("t".repeat(LIMIT));
-        expect(reason(await raw(503, "t".repeat(LIMIT + 1), "text/plain"))).toBe(`${"t".repeat(LIMIT - 1)}…`);
+    it("keeps a message at the limit whole", async () => {
+        expect(reason(await json({ message: "t".repeat(LIMIT) }, 503))).toBe("t".repeat(LIMIT));
+        expect(reason(await json({ message: "t".repeat(LIMIT + 1) }, 503))).toBe(`${"t".repeat(LIMIT - 1)}…`);
     });
 
-    it("cuts a long HTML page to one line, and keeps the body whole", async () => {
-        const html = `<!DOCTYPE html>\n<html>\n<head><title>524: A timeout occurred</title></head>\n<body>\n${"<div>filler</div>\n".repeat(400)}</body></html>`;
-        const error = await raw(524, html, "text/html; charset=UTF-8");
-        expect(reason(error).startsWith("<!DOCTYPE html>\\n<html>\\n")).toBe(true);
-        expect(reason(error).endsWith("…")).toBe(true);
-        oneLine(error);
-        expect(error.body).toBe(html);
-    });
-
-    it("trims plain text before it is bounded", async () => {
-        const text = `${" \r\n".repeat(200)}upstream unavailable${"\n".repeat(50)}`;
-        const error = await raw(503, text, "text/plain");
-        expect(reason(error)).toBe("upstream unavailable");
-        expect(error.body).toBe(text);
+    it("trims a candidate whole before it is bounded", async () => {
+        expect(reason(await json({ message: `No credit${" ".repeat(800)}` }, 402))).toBe("No credit");
+        expect(reason(await json({ message: `${" \r\n".repeat(200)}No credit${"\n".repeat(500)}` }, 402))).toBe("No credit");
     });
 });
 
@@ -437,82 +429,70 @@ describe("the status phrase", () => {
     });
 });
 
-describe("which bodies are shown as text", () => {
-    it.each(["text/plain", "text/plain; charset=utf-8", "text/html; charset=UTF-8", "TEXT/Plain", "text/plain; charset=us-ascii"])(
-        "shows text declared as %s",
-        async (contentType) => {
-            expect(reason(await raw(503, "upstream unavailable", contentType))).toBe("upstream unavailable");
-        },
-    );
-
+describe("the body's text is never shown", () => {
+    // fetch combines repeated headers and Node keeps the first of a repeated
+    // Content-Type, so the SDK cannot tell whether a response declared exactly
+    // one media type: the rule Python and Go use to show text/plain or
+    // text/html bodies cannot be applied, and every text gives the status phrase.
     it.each([
-        ['{"detail": [{"input": "x"', "text/plain"],
-        ["[upstream] queue is full; retry after 10 s", "text/plain"],
-        ['"quoted"', "text/plain"],
-        ["42", "text/plain"],
-        ["-1.5e3", "text/plain"],
-        ["true", "text/plain"],
-        ["null", "text/html"],
-        [" \r\n\t ", "text/plain"],
-        ["a\u0000b", "text/plain"],
-        ["a﻿b", "text/plain"],
-    ])("gives the status phrase for %j as %s", async (body, contentType) => {
-        expect(reason(await raw(503, body, contentType))).toBe("Service Unavailable");
-    });
-
-    it("gives the status phrase for invalid UTF-8 and a declared legacy charset with non-ASCII text", async () => {
-        expect(reason(await raw(503, Buffer.from([0x68, 0xff, 0x69]), "text/plain"))).toBe("Service Unavailable");
-        expect(reason(await raw(402, Buffer.from('Crédit épuisé', "latin1"), "text/plain; charset=latin-1"))).toBe(
-            "Payment Required",
-        );
-        expect(reason(await raw(503, "plain ascii", "text/plain; charset=iso-8859-1"))).toBe("plain ascii");
-        expect(reason(await raw(503, "plain ascii", "text/plain; charset=utf-16"))).toBe("Service Unavailable");
-    });
-
-    it.each(["\n", "\f", "\v", "\u001c", " ", " ", " ", "　", "\f \n", "  \f\r\n　", "﻿\f", "\f﻿ "])(
-        "never shows input after leading whitespace %j",
-        async (lead) => {
-            const body = `${lead}${JSON.stringify({ detail: [{ type: "missing", loc: ["text"], msg: "Field required", input: SECRET }] })}`;
-            for (const contentType of ["text/plain", "text/html; charset=utf-8"]) {
-                const error = await raw(422, body, contentType);
-                inputFree(error);
-                expect(["text: Field required", "Unprocessable Entity"]).toContain(reason(error));
-            }
-        },
-    );
-
-    it("reads JSON sent as text by its known fields", async () => {
-        expect(reason(await raw(400, '{"message":"from text"}', "text/plain"))).toBe("from text");
-        expect(reason(await raw(400, '﻿{"message":"after a mark"}', "text/plain"))).toBe("after a mark");
-    });
-
-    it.each([
-        ["application/msgpack", Buffer.concat([Buffer.from([0x81, 0xa5]), Buffer.from("input"), Buffer.from([0xb6]), Buffer.from(SECRET)])],
-        ["application/x-msgpack", Buffer.from(`\u0081${SECRET}`)],
-        ["application/octet-stream", Buffer.from(SECRET)],
-        ["text/event-stream", `event: error\ndata: ${JSON.stringify({ detail: [{ loc: ["text"], msg: "x", input: SECRET }] }).slice(0, -2)}\n\n`],
+        ["text/plain", "upstream unavailable"],
+        ["text/plain; charset=utf-8", "Nothing matches the given URI"],
+        ["text/html; charset=UTF-8", "<!DOCTYPE html>\n<html><head><title>524</title>"],
+        ["TEXT/Plain", "upstream unavailable"],
+        ["text/plain; charset=utf-16; charset=utf-8", "upstream unavailable"],
+        ['text/plain; note="west,east"', "Queue full. Retry in 10 seconds."],
         ["text/csv", `input,${SECRET}`],
-        ["text/xml", `<input>${SECRET}</input>`],
-        ["text/markdown", SECRET],
-        ["text/plainx", SECRET],
-    ])("does not show a %s body", async (contentType, body) => {
-        const error = await raw(422, body, contentType);
-        expect(reason(error)).toBe("Unprocessable Entity");
+        ["text/event-stream", `event: error\ndata: {"detail": [{"loc": ["text"], "msg": "x", "input": "${SECRET}"`],
+        ["application/octet-stream", SECRET],
+        ["application/msgpack", Buffer.concat([Buffer.from([0x81, 0xa5]), Buffer.from("input"), Buffer.from([0xb6]), Buffer.from(SECRET)])],
+    ])("gives the status phrase for a %s body, and keeps the body", async (contentType, body) => {
+        const error = await raw(503, body, contentType);
+        expect(reason(error)).toBe("Service Unavailable");
         inputFree(error);
-        expect(String(error.body)).toContain(SECRET.slice(0, 10));
+        expect(error.body).toBe(Buffer.isBuffer(body) ? body.toString("utf8") : body);
     });
 
-    it("does not show a body without a Content-Type", async () => {
+    it("gives the status phrase for a body without a Content-Type", async () => {
         const error = await errorFor({ status: 422, body: `input=${SECRET}`, headers: {} });
         expect(reason(error)).toBe("Unprocessable Entity");
         expect(error.body).toBe(`input=${SECRET}`);
     });
 
-    it("does not show JSON that does not parse, whatever its JSON type", async () => {
-        for (const contentType of ["application/json", "application/problem+json", "application/custom+json"]) {
-            const error = await raw(400, `{"message": "oops", "input": "${SECRET}`, contentType);
-            expect(reason(error)).toBe("Bad Request");
+    it("keeps a long HTML page whole in body, and the message one line", async () => {
+        const html = `<!DOCTYPE html>\n<html>\n${"<div>filler</div>\n".repeat(400)}</html>`;
+        const error = await raw(502, html, "text/html; charset=UTF-8");
+        expect(error.message).toBe("HTTP 502: Bad Gateway");
+        expect(error.body).toBe(html);
+    });
+
+    it.each([
+        ['"Queue full"', "a bare JSON string"],
+        ["42", "a bare JSON number"],
+        ["true", "a bare JSON boolean"],
+        ["null", "JSON null"],
+        ["9".repeat(66_000), "a 66,000-digit number"],
+        [`{"message": "oops", "input": "${SECRET}`, "JSON that does not parse"],
+        ["[upstream] queue is full; retry after 10 s", "text that starts like JSON"],
+    ])("gives the status phrase for %s", async (body) => {
+        for (const contentType of ["application/json", "text/plain"]) {
+            const error = await raw(503, body, contentType);
+            expect([contentType, reason(error)]).toEqual([contentType, "Service Unavailable"]);
             inputFree(error);
+        }
+    });
+
+    it("reads JSON by its known fields whatever its declared type", async () => {
+        expect(reason(await raw(400, '{"message":"from text"}', "text/plain"))).toBe("from text");
+        expect(reason(await raw(400, '﻿{"message":"after a mark"}', "text/plain"))).toBe("after a mark");
+        expect(reason(await raw(400, '{"message":"unlabelled"}'))).toBe("unlabelled");
+    });
+
+    it.each(["\n", " \r\n\t", "\f", " ", "　", "﻿\f"])("never shows input after leading whitespace %j", async (lead) => {
+        const body = `${lead}${JSON.stringify({ detail: [{ type: "missing", loc: ["text"], msg: "Field required", input: SECRET }] })}`;
+        for (const contentType of ["text/plain", "application/json"]) {
+            const error = await raw(422, body, contentType);
+            inputFree(error);
+            expect(["text: Field required", "Unprocessable Entity"]).toContain(reason(error));
         }
     });
 
@@ -521,66 +501,128 @@ describe("which bodies are shown as text", () => {
         [["Content-Type", "application/msgpack"], ["Content-Type", "text/plain"]],
         [["Content-Type", "text/plain"], ["Content-Type", "text/plain"]],
         [["Content-Type", "text/plain, application/msgpack"]],
-        [["Content-Type", "text/html; charset=utf-8, application/msgpack"]],
-    ] as [string, string][][])("does not show a body under ambiguous headers %j", async (...headers) => {
+    ] as [string, string][][])("gives the status phrase under repeated or combined headers %j", async (...headers) => {
         const error = await errorFor({ status: 422, body: `input=${SECRET}`, headers });
         expect(reason(error)).toBe("Unprocessable Entity");
         inputFree(error);
     });
+});
 
-    it.each([
-        'text/plain; note="west,east"',
-        'text/plain; note="a\\",b"',
-        'text/html; charset=utf-8; note=",,"',
-        'text/plain; note=""',
-        "text/plain ; charset=utf-8 ",
-        'text/plain; a=b ;c="d"',
-    ])("reads %s as one type", async (contentType) => {
-        expect(reason(await raw(503, "Queue full. Retry in 10 seconds.", contentType))).toBe("Queue full. Retry in 10 seconds.");
+describe("UTF-8 and size are judged on the bytes", () => {
+    it("shows a literal replacement character from valid UTF-8 JSON", async () => {
+        const error = await raw(400, Buffer.from('{"message":"Unsupported character � in text"}', "utf8"), "application/json");
+        expect(reason(error)).toBe("Unsupported character � in text");
     });
 
-    it.each([
-        'text/plain; note="west", application/msgpack',
-        'text/plain; note="a\\"", application/msgpack',
-        'text/plain; note="never closed, application/msgpack',
-        "text/plain, text/html",
-        'text/plain; note=west", application/json, east"',
-        'text/plain; note=we"st',
-        'text/plain; note="a"b"',
-        "text/plain; note=",
-        "text/plain; =x",
-        "text/plain; note",
-        "text/plain; charset = utf-8",
-        "text/plain/x",
-        "text",
-        "text/plain;;charset=utf-8",
-        "text/plain;",
-        "text/plain; ;",
-        `text/plain; note="${"a".repeat(300)}"`,
-    ])("does not read %s as one readable type", async (contentType) => {
-        expect(reason(await raw(503, "Queue full.", contentType))).toBe("Service Unavailable");
+    it("gives the status phrase for JSON with an invalid UTF-8 byte", async () => {
+        const bytesWithInvalid = Buffer.concat([Buffer.from('{"message":"Unsupported '), Buffer.from([0xff]), Buffer.from('"}')]);
+        const error = await raw(400, bytesWithInvalid, "application/json");
+        expect(reason(error)).toBe("Bad Request");
+        // body is as before: the decoded text, parsed.
+        expect(error.body).toEqual({ message: "Unsupported �" });
     });
 
-    it("checks a long adversarial Content-Type in linear time", () => {
-        const values = [
-            `text/plain${" ".repeat(100_000)}x`,
-            `text/plain;${" a=b;".repeat(50_000)}`,
-            `text/plain; a="${"\\\\".repeat(50_000)}`,
-            `${"a".repeat(100_000)}/`,
-        ];
-        for (const value of values) {
-            const start = performance.now();
-            const message = httpErrorMessage(503, "Queue full.", {
-                headers: new Headers({ "content-type": value }),
-                redirected: false,
-                status: 503,
-                statusText: "",
-                type: "basic",
-                url: "",
-            });
-            expect(message).toBe("HTTP 503: Service Unavailable");
-            expect(performance.now() - start).toBeLessThan(50);
+    it("gives the status phrase for a plain-text body with a literal replacement character", async () => {
+        expect(reason(await raw(400, "Unsupported character � in text", "text/plain"))).toBe("Bad Request");
+    });
+
+    it("measures the 64 KiB limit in bytes: a 69,029-byte Chinese body is not read", async () => {
+        const body = { message: "超出限额", pad: "你".repeat(22_998) };
+        expect(bytes(body)).toBeGreaterThan(65_536);
+        expect(bytes(body)).toBe(69_029);
+        const error = await json(body, 400);
+        expect(reason(error)).toBe("Bad Request");
+        expect(error.body).toEqual(body);
+    });
+
+    it("reads a body of exactly 64 KiB, and not one byte more", async () => {
+        const base = JSON.stringify({ message: "found", pad: "" });
+        const at = JSON.stringify({ message: "found", pad: "x".repeat(65_536 - base.length) });
+        expect(Buffer.byteLength(at)).toBe(65_536);
+        expect(reason(await raw(400, at, "application/json"))).toBe("found");
+        const over = JSON.stringify({ message: "found", pad: "x".repeat(65_537 - base.length) });
+        expect(reason(await raw(400, over, "application/json"))).toBe("Bad Request");
+    });
+});
+
+describe("a refused realtime transcription handshake", () => {
+    let refusal: { status: number; reason: string; headers: [string, string][]; body: Buffer | string };
+    let refuser: Server;
+    let realtime: FishAudioClient;
+
+    beforeAll(async () => {
+        refuser = createServer();
+        refuser.on("upgrade", (_request, socket) => {
+            const body = Buffer.from(refusal.body);
+            socket.end(
+                Buffer.concat([
+                    Buffer.from(
+                        `HTTP/1.1 ${refusal.status} ${refusal.reason}\r\n` +
+                            refusal.headers.map(([name, value]) => `${name}: ${value}\r\n`).join("") +
+                            `Content-Length: ${body.length}\r\nConnection: close\r\n\r\n`,
+                    ),
+                    body,
+                ]),
+            );
+        });
+        await new Promise<void>((resolve) => refuser.listen(0, "127.0.0.1", resolve));
+        const { port } = refuser.address() as AddressInfo;
+        realtime = new FishAudioClient({ apiKey: "key", baseUrl: `http://127.0.0.1:${port}` });
+    });
+
+    afterAll(async () => {
+        refuser.closeAllConnections();
+        await new Promise<void>((resolve) => refuser.close(() => resolve()));
+    });
+
+    async function refused(next: typeof refusal): Promise<FishAudioError> {
+        refusal = next;
+        try {
+            for await (const _event of realtime.speechToText.convertRealtime({}, [new Uint8Array(1280)])) {
+                // No events are expected.
+            }
+        } catch (error) {
+            return error as FishAudioError;
         }
+        throw new Error("the handshake was not refused");
+    }
+
+    it("gives the same message as HTTP for a JSON string sent as text/plain", async () => {
+        const headers: [string, string][] = [["Content-Type", "text/plain"]];
+        const viaRealtime = await refused({ status: 401, reason: "Unauthorized", headers, body: '"Queue full"' });
+        const viaHttp = await errorFor({ status: 401, reason: "Unauthorized", body: '"Queue full"', headers });
+        expect(viaRealtime.message).toBe("HTTP 401: Unauthorized");
+        expect(viaHttp.message).toBe("HTTP 401: Unauthorized");
+        expect(viaRealtime.body).toBe("Queue full");
+    });
+
+    it("gives the status phrase under two Content-Type headers, on both paths", async () => {
+        const headers: [string, string][] = [
+            ["Content-Type", "text/plain"],
+            ["Content-Type", "application/octet-stream"],
+        ];
+        const viaRealtime = await refused({ status: 401, reason: "Unauthorized", headers, body: "Queue full" });
+        const viaHttp = await errorFor({ status: 401, reason: "Unauthorized", body: "Queue full", headers });
+        expect(viaRealtime.message).toBe("HTTP 401: Unauthorized");
+        expect(viaHttp.message).toBe("HTTP 401: Unauthorized");
+    });
+
+    it("reads a JSON refusal by its known fields, and never past the byte limit", async () => {
+        const headers: [string, string][] = [["Content-Type", "application/json"]];
+        const json = await refused({ status: 403, reason: "Forbidden", headers, body: '{"code":"account_pending_closure"}' });
+        expect(json.message).toBe("HTTP 403: account_pending_closure");
+        // Kept bytes are cut at 64 KiB; the whole length decides, so a message
+        // followed by spaces past the limit is not read.
+        const padded = `{"message":"never shown"}${" ".repeat(70_000)}`;
+        const cut = await refused({ status: 403, reason: "Forbidden", headers, body: padded });
+        expect(cut.message).toBe("HTTP 403: Forbidden");
+    });
+
+    it("gives the status phrase for an invalid UTF-8 byte in JSON", async () => {
+        const headers: [string, string][] = [["Content-Type", "application/json"]];
+        const body = Buffer.concat([Buffer.from('{"message":"Unsupported '), Buffer.from([0xff]), Buffer.from('"}')]);
+        const error = await refused({ status: 400, reason: "Bad Request", headers, body });
+        expect(error.message).toBe("HTTP 400: Bad Request");
     });
 });
 
@@ -592,13 +634,6 @@ describe("size and failures", () => {
         expect(error.body).toEqual(body);
         const small = await json({ message: "found", pad: "x".repeat(60 * 1024) }, 400);
         expect(reason(small)).toBe("found");
-    });
-
-    it("does not parse a text body above 64 KiB, and still checks it for JSON", async () => {
-        const json70k = JSON.stringify({ message: "never", pad: "x".repeat(70 * 1024) });
-        expect(reason(await raw(503, json70k, "text/plain"))).toBe("Service Unavailable");
-        const text70k = `upstream unavailable ${"x".repeat(70 * 1024)}`;
-        expect(reason(await raw(503, text70k, "text/plain")).startsWith("upstream unavailable")).toBe(true);
     });
 
     it("never throws in place of the error", () => {
