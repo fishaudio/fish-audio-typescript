@@ -41,6 +41,9 @@ export function warnIfDeprecatedModel(endpoint: Endpoint, model: unknown): void 
     const notices: Record<string, string> = DEPRECATED_MODELS[endpoint];
     if (!Object.hasOwn(notices, name) || warned.has(name)) return;
     warned.add(name);
+    // Only where the runtime has it: a browser or a worker has no
+    // `process.emitWarning`, and the notice must never fail the request.
+    if (typeof process === "undefined" || typeof process.emitWarning !== "function") return;
     process.emitWarning(notices[name]!, {
         type: "DeprecationWarning",
         code: "FISH_AUDIO_DEPRECATED_MODEL",

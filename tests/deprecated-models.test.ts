@@ -199,4 +199,20 @@ describe("deprecated models", () => {
 
         expect(warnings).toEqual([]);
     });
+
+    it("sends the request where the runtime has no process.emitWarning (a browser, a worker)", async () => {
+        const emitWarning = process.emitWarning;
+        // @ts-expect-error a runtime without it
+        process.emitWarning = undefined;
+        try {
+            const { FishAudioClient } = await import("../src/index.js");
+            const client = new FishAudioClient({ apiKey: "key", baseUrl });
+            await expect(client.textToSpeech.convert({ text: "hi" }, "s1")).resolves.toBeDefined();
+            await expect(
+                client.speechToText.convert({ audio: new Blob(["a"]), model: "transcribe-1" }),
+            ).resolves.toBeDefined();
+        } finally {
+            process.emitWarning = emitWarning;
+        }
+    });
 });
