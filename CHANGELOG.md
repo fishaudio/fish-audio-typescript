@@ -3,28 +3,28 @@
 All notable changes to the `fish-audio` npm package are listed here.
 This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a minor version may contain breaking changes; they are listed under "Upgrade notes".
 
-## [Unreleased]
+## [0.5.0] - 2026-12-03
 
 ### Features
 
-- **A notice for the retiring models.** A request that sends `s1` to text to speech (`convert()` or `convertRealtime()`), or `transcribe-1` to speech to text, emits a Node.js `DeprecationWarning` (code `FISH_AUDIO_DEPRECATED_MODEL`) with the retirement date and the replacement, in the Python SDK's wording. The model checked is the value sent: after the model argument and `model` headers are merged, and after a header promise or function has given it. Each model is announced once per loaded copy of the SDK (the CommonJS and ESM builds count separately). The default models are unchanged. A speech-to-text request without a model gives no notice, as in the Python SDK, but it runs on the API's default, `transcribe-1`, so it needs to move to another model too.
-- **Realtime TTS listeners are typed per event.** `connection.on(RealtimeEvents.AUDIO_CHUNK, (chunk: Uint8Array) => …)` and `connection.on(RealtimeEvents.ERROR, (error: Error) => …)` compile under `strict`; before, every listener had to take `unknown`.
+- **A notice for the retiring models.** A request that sends `s1` to text to speech (`convert()` or `convertRealtime()`), or `transcribe-1` to speech to text, emits a Node.js `DeprecationWarning` (code `FISH_AUDIO_DEPRECATED_MODEL`) with the retirement date and the replacement, in the Python SDK's wording. The model checked is the value sent: after the model argument and `model` headers are merged, and after a header promise or function has given it. Each model is announced once per loaded copy of the SDK (the CommonJS and ESM builds count separately). The default models are unchanged. A runtime without `process.emitWarning` (a browser, a worker) gets no notice. A speech-to-text request without a model gives no notice, as in the Python SDK, but it runs on the API's default, `transcribe-1`, so it needs to move to another model too. ([#38](https://github.com/fishaudio/fish-audio-typescript/pull/38))
+- **Realtime TTS listeners are typed per event.** `connection.on(RealtimeEvents.AUDIO_CHUNK, (chunk: Uint8Array) => …)` and `connection.on(RealtimeEvents.ERROR, (error: Error) => …)` compile under `strict`; before, every listener had to take `unknown`. ([#38](https://github.com/fishaudio/fish-audio-typescript/pull/38))
 
 ### Fixes
 
-- **An error thrown by the `textStream` of `textToSpeech.convertRealtime()` reaches the caller.** It is emitted as `RealtimeEvents.ERROR` (the same error object; a thrown value that is not an `Error` is wrapped, with the value as `cause`, unless the value cannot even be inspected, such as a revoked `Proxy`), then `CLOSE`, and the SDK closes the connection. Before, it was swallowed and a stop message was sent, so the server finished the partial text and the stream ended with `CLOSE` alone, as if it had succeeded.
-- **A start message that cannot be encoded or sent fails the stream** with `ERROR`, then `CLOSE`, when the socket opens. Before, the exception was thrown outside every listener, as an uncaught exception. A `connection.close()` from an `OPEN` listener no longer throws `WebSocket is not connected` as an uncaught exception either.
-- **`connection.close()` before the connection is open emits `CLOSE` alone.** Before, `ERROR` with `WebSocket was closed before the connection was established` came first.
-- **An `apiKey` promise made in another realm (`node:vm`) is resolved for `textToSpeech.convertRealtime()`.** Before, the handshake sent `Bearer [object Promise]`.
-- **`APICreditResponse.has_free_credit` is typed `boolean | null`**, as the API returns `null`.
+- **An error thrown by the `textStream` of `textToSpeech.convertRealtime()` reaches the caller.** It is emitted as `RealtimeEvents.ERROR` (the same error object; a thrown value that is not an `Error` is wrapped, with the value as `cause`, unless the value cannot even be inspected, such as a revoked `Proxy`), then `CLOSE`, and the SDK closes the connection. Before, it was swallowed and a stop message was sent, so the server finished the partial text and the stream ended with `CLOSE` alone, as if it had succeeded. ([#38](https://github.com/fishaudio/fish-audio-typescript/pull/38))
+- **A start message that cannot be encoded or sent fails the stream** with `ERROR`, then `CLOSE`, when the socket opens. Before, the exception was thrown outside every listener, as an uncaught exception. A `connection.close()` from an `OPEN` listener no longer throws `WebSocket is not connected` as an uncaught exception either. ([#38](https://github.com/fishaudio/fish-audio-typescript/pull/38))
+- **`connection.close()` before the connection is open emits `CLOSE` alone.** Before, `ERROR` with `WebSocket was closed before the connection was established` came first. ([#38](https://github.com/fishaudio/fish-audio-typescript/pull/38))
+- **An `apiKey` promise made in another realm (`node:vm`) is resolved for `textToSpeech.convertRealtime()`.** Before, the handshake sent `Bearer [object Promise]`. ([#38](https://github.com/fishaudio/fish-audio-typescript/pull/38))
+- **`APICreditResponse.has_free_credit` is typed `boolean | null`**, as the API returns `null`. ([#38](https://github.com/fishaudio/fish-audio-typescript/pull/38))
 
 ### Upgrade notes
 
-- **A realtime text-to-speech stream that fails now closes its connection.** After `ERROR` and `CLOSE` (a server `error` message, a `finish` with reason `error`, a message that cannot be decoded, or a `textStream` that throws), the connection is closed and `send()` throws `WebSocket is not connected`; call `convertRealtime()` again for the next stream. Before, the connection stayed open after a server error, and a second `StartEvent` on it could be ended by a late message of the failed stream: the protocol has no stream id to tell the two apart. After a stream the server finished, the connection stays open, as before.
-- **Nothing of a stream is emitted after its `CLOSE`, or after `connection.close()`.** Audio, and an error message, the server sends after the stream ended, or that were already received when you called `connection.close()`, are dropped. Before, such audio was emitted as `AUDIO_CHUNK`, and such an error as `ERROR`.
-- **A message that cannot be decoded now ends the stream** with `ERROR`, then `CLOSE`. Before, it emitted `ERROR` and the stream went on.
-- **An exception thrown by an `AUDIO_CHUNK` listener is no longer emitted as `ERROR`.** It is thrown from the listener, like an exception from any event listener, as for `ERROR` and `CLOSE` listeners since 0.4.0. Catch it inside the listener.
-- **A `textStream` that throws now ends the stream with `ERROR` and closes the connection.** Attach an `ERROR` listener: as for the other stream failures, one with no listener is thrown.
+- **A realtime text-to-speech stream that fails now closes its connection.** After `ERROR` and `CLOSE` (a server `error` message, a `finish` with reason `error`, a message that cannot be decoded, or a `textStream` that throws), the connection is closed and `send()` throws `WebSocket is not connected`; call `convertRealtime()` again for the next stream. Before, the connection stayed open after a server error, and a second `StartEvent` on it could be ended by a late message of the failed stream: the protocol has no stream id to tell the two apart. After a stream the server finished, the connection stays open, as before. ([#38](https://github.com/fishaudio/fish-audio-typescript/pull/38))
+- **Nothing of a stream is emitted after its `CLOSE`, or after `connection.close()`.** Audio, and an error message, the server sends after the stream ended, or that were already received when you called `connection.close()`, are dropped. Before, such audio was emitted as `AUDIO_CHUNK`, and such an error as `ERROR`. ([#38](https://github.com/fishaudio/fish-audio-typescript/pull/38))
+- **A message that cannot be decoded now ends the stream** with `ERROR`, then `CLOSE`. Before, it emitted `ERROR` and the stream went on. ([#38](https://github.com/fishaudio/fish-audio-typescript/pull/38))
+- **An exception thrown by an `AUDIO_CHUNK` listener is no longer emitted as `ERROR`.** It is thrown from the listener, like an exception from any event listener, as for `ERROR` and `CLOSE` listeners since 0.4.0. Catch it inside the listener. ([#38](https://github.com/fishaudio/fish-audio-typescript/pull/38))
+- **A `textStream` that throws now ends the stream with `ERROR` and closes the connection.** Attach an `ERROR` listener: as for the other stream failures, one with no listener is thrown. ([#38](https://github.com/fishaudio/fish-audio-typescript/pull/38))
 
 ## [0.4.0] - 2026-12-02
 
@@ -107,6 +107,7 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 - Default TTS model `s2-pro` in the source; the package published to npm sends `s1`.
 
+[0.5.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.1.0...v0.2.0
