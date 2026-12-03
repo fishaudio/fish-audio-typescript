@@ -28,12 +28,9 @@ export class TextToSpeechWebSocket extends TextToSpeech {
             (await core.Supplier.get(this._options.environment)) ??
             environments.FishAudioEnvironment.Production;
 
-        // Convert HTTP(S) to WS(S)
-        const wsUrl = baseUrl.replace(/^https?:\/\//i, (match) =>
-            match.toLowerCase() === "https://" ? "wss://" : "ws://"
-        );
-
-        return `${wsUrl}/v1/tts/live`;
+        // HTTP(S) becomes WS(S). Joined as HTTP requests are, so a trailing slash
+        // or a path or query on baseUrl is kept, as for realtime transcription.
+        return core.url.join(baseUrl.replace(/^http/i, "ws"), "v1/tts/live");
     }
 
     /**
