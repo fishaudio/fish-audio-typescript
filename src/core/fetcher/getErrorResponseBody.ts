@@ -1,10 +1,10 @@
 import { fromJson } from "../json.js";
-import { getResponseBody } from "./getResponseBody.js";
 
 export async function getErrorResponseBody(response: Response): Promise<unknown> {
     let contentType = response.headers.get("Content-Type")?.toLowerCase();
     if (contentType == null || contentType.length === 0) {
-        return getResponseBody(response);
+        // Unlabelled: JSON when it parses, else the text, as for a body labelled JSON.
+        return parseJsonOrText(await response.text());
     }
 
     if (contentType.indexOf(";") !== -1) {

@@ -1,4 +1,4 @@
-import { getTimeoutSignal, linkedSignal } from "./signals.js";
+import { getTimeoutSignal, linkedSignal, RequestAborted, RequestTimedOut } from "./signals.js";
 
 export const makeRequest = async (
     fetchFn: (url: string, init: RequestInit) => Promise<Response>,
@@ -15,9 +15,11 @@ export const makeRequest = async (
 
     // Add timeout signal
     let timeoutAbortId: NodeJS.Timeout | undefined = undefined;
+    let timeoutSignal: AbortSignal | undefined = undefined;
     if (timeoutMs != null) {
         const { signal, abortId } = getTimeoutSignal(timeoutMs);
         timeoutAbortId = abortId;
+        timeoutSignal = signal;
         signals.push(signal);
     }
 
@@ -41,6 +43,14 @@ export const makeRequest = async (
         // the caller's signal, which may be reused for many requests. (After
         // a response the link stays, so the caller can still abort the body.)
         unlink();
+        // Classified here, where the SDK knows which signal fired: an error
+        // that merely has the name "TimeoutError" or "AbortError" is neither.
+        if (abortSignal?.aborted && !(timeoutSignal?.aborted && error === timeoutSignal.reason)) {
+            throw new RequestAborted(abortSignal.reason);
+        }
+        if (timeoutSignal?.aborted) {
+            throw new RequestTimedOut();
+        }
         throw error;
     } finally {
         // Also when fetch rejects (a refused connection, an invalid header):

@@ -1,6 +1,6 @@
 import * as errors from "../../errors/index.js";
 import * as core from "../../core/index.js";
-import { httpErrorMessage } from "../../errors/httpErrorMessage.js";
+import { httpErrorMessage, withResponse } from "../../errors/httpErrorMessage.js";
 
 /**
  * HTTP 5xx: the server failed. `statusCode` says which status. The SDK has
@@ -8,13 +8,9 @@ import { httpErrorMessage } from "../../errors/httpErrorMessage.js";
  */
 export class ServerError extends errors.FishAudioError {
     constructor(statusCode: number, body?: unknown, rawResponse?: core.RawResponse) {
-        super({
-            statusCode,
-            body: body,
-            ...(rawResponse != null ? { rawResponse } : {}),
-        });
-        Object.setPrototypeOf(this, ServerError.prototype);
+        super({ message: httpErrorMessage(statusCode, body, rawResponse?.statusText) });
+        Object.setPrototypeOf(this, new.target.prototype);
         this.name = "ServerError";
-        this.message = httpErrorMessage(statusCode, body, rawResponse?.statusText);
+        withResponse(this, statusCode, body, rawResponse);
     }
 }

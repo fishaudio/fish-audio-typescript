@@ -34,7 +34,7 @@ export class RealtimeSTTError extends FishAudioError {
         cause?: unknown;
     }) {
         super({ message, ...(statusCode != null ? { statusCode } : {}) });
-        Object.setPrototypeOf(this, RealtimeSTTError.prototype);
+        Object.setPrototypeOf(this, new.target.prototype);
         this.name = "RealtimeSTTError";
         this.errorType = errorType;
         this.requestId = requestId;

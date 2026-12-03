@@ -11,6 +11,7 @@ import { getResponseBody } from "./getResponseBody.js";
 import { makeRequest } from "./makeRequest.js";
 import { abortRawResponse, toRawResponse, unknownRawResponse } from "./RawResponse.js";
 import { requestWithRetries } from "./requestWithRetries.js";
+import { RequestAborted, RequestTimedOut } from "./signals.js";
 
 export type FetchFunction = <R = unknown>(args: Fetcher.Args) => Promise<APIResponse<R, Fetcher.Error>>;
 
@@ -38,6 +39,8 @@ export declare namespace Fetcher {
         reason: "status-code";
         statusCode: number;
         body: unknown;
+        /** Why the body could not be read, when it could not; `body` is then `undefined`. */
+        cause?: unknown;
     }
 
     export interface NonJsonError {
@@ -100,8 +103,9 @@ export async function fetcherImpl<R = unknown>(args: Fetcher.Args): Promise<APIR
     });
     const fetchFn = await getFetchFn();
 
+    let response: Response;
     try {
-        const response = await requestWithRetries(
+        response = await requestWithRetries(
             async () =>
                 makeRequest(
                     fetchFn,
@@ -116,69 +120,57 @@ export async function fetcherImpl<R = unknown>(args: Fetcher.Args): Promise<APIR
                 ),
             args.maxRetries,
         );
+    } catch (error) {
+        if (error instanceof RequestAborted) {
+            return { ok: false, error: { reason: "abort", cause: error.reason }, rawResponse: abortRawResponse };
+        }
+        if (error instanceof RequestTimedOut) {
+            return { ok: false, error: { reason: "timeout" }, rawResponse: abortRawResponse };
+        }
+        // Anything else before a response, such as a header function that threw.
+        return unknownError(error);
+    }
 
-        if (response.status >= 200 && response.status < 400) {
+    // The response is kept from here on, so a body that cannot be read still
+    // reports the status and headers.
+    const rawResponse = toRawResponse(response);
+    if (response.status >= 200 && response.status < 400) {
+        try {
             return {
                 ok: true,
                 body: (await getResponseBody(response, args.responseType)) as R,
                 headers: response.headers,
-                rawResponse: toRawResponse(response),
+                rawResponse,
             };
-        } else {
-            return {
-                ok: false,
-                error: {
-                    reason: "status-code",
-                    statusCode: response.status,
-                    body: await getErrorResponseBody(response),
-                },
-                rawResponse: toRawResponse(response),
-            };
+        } catch (error) {
+            if (args.abortSignal?.aborted) {
+                return { ok: false, error: { reason: "abort", cause: args.abortSignal.reason }, rawResponse };
+            }
+            return unknownError(error);
         }
-    } catch (error) {
-        if (args.abortSignal != null && args.abortSignal.aborted) {
-            return {
-                ok: false,
-                error: {
-                    reason: "abort",
-                    cause: args.abortSignal.reason,
-                },
-                rawResponse: abortRawResponse,
-            };
-        } else if (isNamed(error, "TimeoutError") || isNamed(error, "AbortError")) {
-            // The request timeout aborts with a "TimeoutError" (signals.ts).
-            return {
-                ok: false,
-                error: {
-                    reason: "timeout",
-                },
-                rawResponse: abortRawResponse,
-            };
-        } else if (error instanceof Error) {
-            return {
-                ok: false,
-                error: {
-                    reason: "unknown",
-                    errorMessage: error.message,
-                },
-                rawResponse: unknownRawResponse,
-            };
-        }
-
-        return {
-            ok: false,
-            error: {
-                reason: "unknown",
-                errorMessage: toJson(error),
-            },
-            rawResponse: unknownRawResponse,
-        };
     }
+
+    let body: unknown;
+    try {
+        body = await getErrorResponseBody(response);
+    } catch (cause) {
+        if (args.abortSignal?.aborted) {
+            return { ok: false, error: { reason: "abort", cause: args.abortSignal.reason }, rawResponse };
+        }
+        return { ok: false, error: { reason: "status-code", statusCode: response.status, body: undefined, cause }, rawResponse };
+    }
+    return { ok: false, error: { reason: "status-code", statusCode: response.status, body }, rawResponse };
 }
 
-/** An `Error` or a `DOMException` (not an `Error` subclass in every runtime) with this name. */
-function isNamed(error: unknown, name: string): boolean {
-    return error != null && typeof error === "object" && (error as { name?: unknown }).name === name;
+function unknownError(error: unknown): APIResponse<never, Fetcher.Error> {
+    return {
+        ok: false,
+        error: {
+            reason: "unknown",
+            errorMessage: error instanceof Error ? error.message : toJson(error),
+        },
+        rawResponse: unknownRawResponse,
+    };
 }
 
 export const fetcher: FetchFunction = fetcherImpl;

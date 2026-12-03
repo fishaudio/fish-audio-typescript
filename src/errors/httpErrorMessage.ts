@@ -1,4 +1,19 @@
+import type * as core from "../core/index.js";
 import { toJson } from "../core/json.js";
+import type { FishAudioError } from "./FishAudioError.js";
+
+/**
+ * Sets the response fields of an error that was built with its final message
+ * only, so the message is made once.
+ */
+export function withResponse<E extends FishAudioError>(
+    error: E,
+    statusCode: number,
+    body: unknown,
+    rawResponse: core.RawResponse | undefined,
+): E {
+    return Object.assign(error, { statusCode, body, rawResponse });
+}
 
 /**
  * The message of an error for an HTTP status: `HTTP 404: Model not found`.

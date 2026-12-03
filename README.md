@@ -410,7 +410,7 @@ fishAudio.user.get_package()
 
 ### Errors
 
-Every error the SDK throws for a request is a `FishAudioError`. An HTTP request the API refuses throws a subclass for its status, with the API's reason as the message (`HTTP 404: Model not found`) and `statusCode`, `body` and `rawResponse`:
+An HTTP request the API refuses throws a subclass of `FishAudioError` for its status, with the API's reason as the message (`HTTP 404: Model not found`) and `statusCode`, `body` and `rawResponse`:
 
 | Status | Class |
 |---|---|
@@ -420,13 +420,18 @@ Every error the SDK throws for a request is a `FishAudioError`. An HTTP request 
 | 403 | `ForbiddenError` |
 | 404 | `NotFoundError` |
 | 422 | `UnprocessableEntityError` |
+| 425 | `TooEarlyError` |
 | 429 | `TooManyRequestsError` |
 | 500–599 | `ServerError` |
 | any other | `FishAudioError` |
 
-429 and 5xx are retried twice before they are thrown (`maxRetries`). A request that gets no response headers within its timeout (`timeoutInSeconds`, 240 s by default) throws `FishAudioTimeoutError` (`name` is `"TimeoutError"`); one stopped by your `abortSignal` throws `FishAudioAbortError` (`name` is `"AbortError"`, as for an aborted `fetch`; `cause` is the signal's reason).
+`body` is the JSON the API sent, the text when it is not JSON (such as a proxy's error page), or `undefined` when it could not be read (then `cause` is the read error). It is typed `unknown`: check it before reading a field such as `body.request_id`.
 
-A refused realtime speech-to-text connection throws the same classes, from the loop. A refused realtime text-to-speech connection does not yet: it emits a plain `Error` without them. When you contact support, include the trace id and the error code. Either can be absent.
+An HTTP request answered with 408, 429 or 5xx is retried twice before the error is thrown (`maxRetries`). An HTTP request that gets no response headers within its timeout (`timeoutInSeconds`, 240 s by default) throws `FishAudioTimeoutError` (`name` is `"TimeoutError"`); one stopped by your `abortSignal` throws `FishAudioAbortError` (`name` is `"AbortError"`, as for an aborted `fetch`; `cause` is the signal's reason). A header function that throws rejects the call with a `FishAudioError` carrying its message.
+
+Not every error is a `FishAudioError`. An invalid argument the SDK checks itself, such as a `keyterms` that is not an array, throws a plain `TypeError` before any request. The audio stream that `textToSpeech.convert()` returns is the response body: aborting it, or a connection lost while you read it, surfaces the error of the stream itself (for an abort, your signal's reason).
+
+A refused realtime speech-to-text connection throws the same classes, from the loop; it is tried once, not retried. A refused realtime text-to-speech connection does not yet: it emits a plain `Error` without them. When you contact support, include the trace id and the error code. Either can be absent.
 
 ```ts
 import { FishAudioError, NotFoundError } from "fish-audio";

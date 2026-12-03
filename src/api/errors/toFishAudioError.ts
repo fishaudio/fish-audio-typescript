@@ -1,6 +1,6 @@
 import * as errors from "../../errors/index.js";
 import * as core from "../../core/index.js";
-import { httpErrorMessage } from "../../errors/httpErrorMessage.js";
+import { httpErrorMessage, withResponse } from "../../errors/httpErrorMessage.js";
 import { BadRequestError, type BadRequestErrorBody } from "./BadRequestError.js";
 import { UnauthorizedError } from "./UnauthorizedError.js";
 import { PaymentRequiredError } from "./PaymentRequiredError.js";
@@ -15,7 +15,21 @@ import { ServerError } from "./ServerError.js";
  * The error for an HTTP status the API answered with: a subclass of
  * `FishAudioError` per status, `FishAudioError` itself for any other.
  */
-export function statusError(statusCode: number, body: unknown, rawResponse?: core.RawResponse): errors.FishAudioError {
+export function statusError(
+    statusCode: number,
+    body: unknown,
+    rawResponse?: core.RawResponse,
+    cause?: unknown,
+): errors.FishAudioError {
+    const error = classFor(statusCode, body, rawResponse);
+    if (cause !== undefined) {
+        // The body could not be read; the status and headers are still known.
+        error.cause = cause;
+    }
+    return error;
+}
+
+function classFor(statusCode: number, body: unknown, rawResponse?: core.RawResponse): errors.FishAudioError {
     switch (statusCode) {
         case 400:
             return new BadRequestError(body as BadRequestErrorBody, rawResponse);
@@ -37,13 +51,8 @@ export function statusError(statusCode: number, body: unknown, rawResponse?: cor
     if (statusCode >= 500 && statusCode <= 599) {
         return new ServerError(statusCode, body, rawResponse);
     }
-    const error = new errors.FishAudioError({
-        statusCode,
-        body,
-        ...(rawResponse != null ? { rawResponse } : {}),
-    });
-    error.message = httpErrorMessage(statusCode, body, rawResponse?.statusText);
-    return error;
+    const error = new errors.FishAudioError({ message: httpErrorMessage(statusCode, body, rawResponse?.statusText) });
+    return withResponse(error, statusCode, body, rawResponse);
 }
 
 /**
@@ -59,7 +68,7 @@ export function toFishAudioError(
 ): errors.FishAudioError {
     switch (error.reason) {
         case "status-code":
-            return statusError(error.statusCode, error.body, rawResponse);
+            return statusError(error.statusCode, error.body, rawResponse, error.cause);
         case "non-json":
             return statusError(error.statusCode, error.rawBody, rawResponse);
         case "timeout":

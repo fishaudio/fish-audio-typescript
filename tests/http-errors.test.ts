@@ -15,7 +15,9 @@ import {
     TooManyRequestsError,
     UnauthorizedError,
     UnprocessableEntityError,
+    TooEarlyError,
 } from "../src/index.js";
+import { gzipSync } from "node:zlib";
 
 type Handler = (request: IncomingMessage, response: ServerResponse) => void;
 
@@ -220,3 +222,134 @@ describe("timeouts and aborts", () => {
         expect((error.cause as DOMException).name).toBe("TimeoutError");
     });
 });
+
+describe("what the SDK classifies itself", () => {
+    it("reports a header function's own TimeoutError as that error, not as a request timeout", async () => {
+        let requests = 0;
+        const fish = await serve((request, response) => {
+            requests++;
+            answer(200, "{}")(request, response);
+        });
+        const error = await failure(
+            fish.voices.get("abc", {
+                headers: {
+                    "X-Token": () => {
+                        throw new DOMException("The token service timed out.", "TimeoutError");
+                    },
+                },
+            }),
+        );
+        expect(error).not.toBeInstanceOf(FishAudioTimeoutError);
+        expect(error).toBeInstanceOf(FishAudioError);
+        expect(error.message).toBe("The token service timed out.");
+        expect(requests).toBe(0);
+    });
+
+    it("reports a header function's error as that error even when the caller's signal has fired", async () => {
+        const fish = await serve(answer(200, "{}"));
+        const controller = new AbortController();
+        const error = await failure(
+            fish.voices.get("abc", {
+                abortSignal: controller.signal,
+                headers: {
+                    "X-Token": () => {
+                        controller.abort();
+                        throw new Error("no token");
+                    },
+                },
+            }),
+        );
+        expect(error).not.toBeInstanceOf(FishAudioAbortError);
+        expect(error.message).toBe("no token");
+    });
+
+    it("treats a caller abort while a JSON body is read as an abort", async () => {
+        const controller = new AbortController();
+        const fish = await serve((_request, response) => {
+            response.writeHead(200, { "Content-Type": "application/json" });
+            response.write('{"items": [');
+            setTimeout(() => controller.abort(), 20);
+        });
+        const error = await failure(fish.voices.search({}, { abortSignal: controller.signal }));
+        expect(error).toBeInstanceOf(FishAudioAbortError);
+    });
+});
+
+describe("error bodies", () => {
+    it("keeps the status, headers and read error when the body cannot be read", async () => {
+        const fish = await serve((_request, response) => {
+            response.writeHead(502, { "Content-Type": "application/json", "Content-Encoding": "gzip", "X-Fish-Trace-Id": "trace-1" });
+            // Valid gzip header, then garbage.
+            response.end(Buffer.concat([gzipSync("{}").subarray(0, 10), Buffer.from("not gzip at all")]));
+        });
+        const error = await failure(fish.voices.get("abc", NO_RETRY));
+        expect(error).toBeInstanceOf(ServerError);
+        expect(error.statusCode).toBe(502);
+        expect(error.body).toBeUndefined();
+        expect(error.cause).toBeInstanceOf(Error);
+        expect(error.message).toBe("HTTP 502: Bad Gateway");
+        expect(error.rawResponse?.headers.get("x-fish-trace-id")).toBe("trace-1");
+    });
+
+    it("reads an unlabelled text body as text", async () => {
+        const fish = await serve((_request, response) => {
+            response.writeHead(502);
+            response.end("Bad gateway");
+        });
+        const error = await failure(fish.voices.get("abc", NO_RETRY));
+        expect(error).toBeInstanceOf(ServerError);
+        expect(error.body).toBe("Bad gateway");
+        expect(error.message).toBe("HTTP 502: Bad gateway");
+    });
+
+    it("reads an unlabelled JSON body as JSON", async () => {
+        const fish = await serve((_request, response) => {
+            response.writeHead(404);
+            response.end('{"message":"Model not found"}');
+        });
+        const error = await failure(fish.voices.get("abc"));
+        expect(error.body).toEqual({ message: "Model not found" });
+        expect(error.message).toBe("HTTP 404: Model not found");
+    });
+
+    it("throws TooEarlyError for 425", async () => {
+        const fish = await serve(answer(425, JSON.stringify({ message: "Too early" })));
+        const error = await failure(fish.voices.get("abc"));
+        expect(error).toBeInstanceOf(TooEarlyError);
+        expect(error.message).toBe("HTTP 425: Too early");
+    });
+});
+
+describe("error classes", () => {
+    it("can be subclassed", () => {
+        class AppQuota extends TooManyRequestsError {}
+        class AppError extends FishAudioError {}
+        class AppTimeout extends FishAudioTimeoutError {}
+        class AppAbort extends FishAudioAbortError {}
+        class AppServer extends ServerError {}
+
+        const quota = new AppQuota({ message: "slow down" });
+        expect(quota).toBeInstanceOf(AppQuota);
+        expect(quota).toBeInstanceOf(TooManyRequestsError);
+        expect(quota).toBeInstanceOf(FishAudioError);
+        expect(quota.message).toBe("HTTP 429: slow down");
+        expect(new AppError({ message: "x" })).toBeInstanceOf(AppError);
+        expect(new AppTimeout("x")).toBeInstanceOf(AppTimeout);
+        expect(new AppAbort()).toBeInstanceOf(AppAbort);
+        expect(new AppServer(503)).toBeInstanceOf(AppServer);
+    });
+
+    it("builds the message from the reason without serializing the body", () => {
+        const body = {
+            message: "Model not found",
+            toJSON(): never {
+                throw new Error("the body was serialized");
+            },
+        };
+        const error = new NotFoundError(body);
+        expect(error.message).toBe("HTTP 404: Model not found");
+        expect(error.body).toBe(body);
+        expect(error.statusCode).toBe(404);
+    });
+});
+
