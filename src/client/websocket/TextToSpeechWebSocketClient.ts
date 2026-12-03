@@ -65,19 +65,7 @@ export class TextToSpeechWebSocket extends TextToSpeech {
         backend: Backends = "s3-pro",
         requestOptions: Pick<TextToSpeech.RequestOptions, "headers"> = {},
     ): Promise<RealtimeConnection> {
-        let apiKey = this._options.apiKey;
-        if (!apiKey) {
-            throw new Error("API key is required");
-        }
-
-        // Resolve API key if it's a function or promise
-        if (typeof apiKey === "function") {
-            apiKey = apiKey();
-        }
-        if (apiKey instanceof Promise) {
-            apiKey = await apiKey;
-        }
-
+        const apiKey = await core.Supplier.get(this._options.apiKey);
         if (!apiKey) {
             throw new Error("API key is required");
         }
@@ -89,7 +77,7 @@ export class TextToSpeechWebSocket extends TextToSpeech {
         // them is appended to the SDK's own.
         const headers = withUserAgent(
             await handshakeHeaders(this._options.headers, requestOptions.headers, {
-                Authorization: `Bearer ${apiKey as string}`,
+                Authorization: `Bearer ${apiKey}`,
                 model: backend,
             }),
         );
@@ -106,7 +94,9 @@ export class TextToSpeechWebSocket extends TextToSpeech {
             // Resolve immediately with connection so users can attach listeners
             resolve(connection);
 
-            websocket.on("open", () => {
+            const sendStart = () => {
+                // A caller's OPEN listener may already have closed the connection.
+                if (websocket.readyState !== WebSocket.OPEN) return;
                 // The text belongs to this stream only. Once the stream is over,
                 // nothing more of it is sent: the caller may have started
                 // another stream on the connection.
@@ -115,24 +105,41 @@ export class TextToSpeechWebSocket extends TextToSpeech {
                     over = true;
                 });
 
-                connection.send(new StartEvent(request));
+                // The request is read and encoded here, when the socket opens,
+                // as before; a failure to encode or send it fails this stream
+                // instead of escaping as an uncaught exception.
+                try {
+                    connection.send(new StartEvent(request));
+                } catch (error) {
+                    connection.failStream(error);
+                    return;
+                }
                 (async () => {
                     try {
                         for await (const chunk of textStream) {
-                            if (over) break;
+                            if (over) return;
                             connection.send(new TextEvent(chunk));
                         }
-                    } catch {
-                        // swallow sender errors; receiver side will emit ERROR on finish=error
-                    } finally {
-                        if (!over) {
-                            try {
-                                connection.send(new CloseEvent());
-                            } catch {}
+                    } catch (error) {
+                        // The text source threw, or a chunk could not be sent.
+                        // A socket that is no longer open ends the stream
+                        // itself, through its close event; anything else is
+                        // this stream's failure.
+                        if (!over && websocket.readyState === WebSocket.OPEN) {
+                            connection.failStream(error);
+                        }
+                        return;
+                    }
+                    if (!over) {
+                        try {
+                            connection.send(new CloseEvent());
+                        } catch {
+                            // The socket closed meanwhile; its close event ends the stream.
                         }
                     }
                 })();
-            });
+            };
+            websocket.once("open", sendStart);
         });
     }
 }
