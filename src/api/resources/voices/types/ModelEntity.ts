@@ -19,15 +19,20 @@ export interface ModelEntity {
         avatar: string;
     };
     train_mode?: "fast" | "full";
-    samples?: {
-        title: string;
-        text: string;
-        task_id: string;
-        audio: string;
-    }
+    /** Sample clips of the voice; empty for a voice just created. */
+    samples?: ModelSample[];
     languages?: string[];
     lock_visibility?: boolean;
     unliked?: boolean;
     liked?: boolean;
     marked?: boolean;
+}
+
+/** One sample clip of a voice. */
+export interface ModelSample {
+    title: string;
+    text: string;
+    task_id: string;
+    /** URL of the audio. */
+    audio: string;
 }
