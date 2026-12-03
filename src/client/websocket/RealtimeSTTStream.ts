@@ -2,7 +2,7 @@ import WebSocket from "ws";
 import { decode, encode } from "@msgpack/msgpack";
 import type { ClientRequest, IncomingMessage } from "node:http";
 import { types } from "node:util";
-import { statusError } from "../../api/errors/toFishAudioError.js";
+import * as apiErrors from "../../api/errors/index.js";
 import { Headers } from "../../core/fetcher/Headers.js";
 import type { RawResponse } from "../../core/fetcher/RawResponse.js";
 import { FishAudioError } from "../../errors/FishAudioError.js";
@@ -357,7 +357,6 @@ export class RealtimeSTTStream implements AsyncIterableIterator<RealtimeSTTEvent
         // parameters, connecting, and the WebSocket handshake. Without it, a
         // peer that accepts the connection and never answers the upgrade (or a
         // supplier that never resolves) would leave the stream waiting forever.
-        const openDeadline = Date.now() + this.#connectTimeoutMs;
         this.#openTimer = setTimeout(() => {
             this.#end(
                 new RealtimeSTTError({
@@ -423,20 +422,13 @@ export class RealtimeSTTStream implements AsyncIterableIterator<RealtimeSTTEvent
                 this.#rawResponse = upgradeResponse(params.url, response);
             }),
         );
-        // Set once the server has answered the handshake with a refusal: from
-        // then on that response decides the error, and a body that fails,
-        // stalls or is cut is only its `cause`.
-        let refused = false;
         websocket.on(
             "unexpected-response",
             this.#guarded((request: ClientRequest, response: IncomingMessage) => {
-                refused = true;
-                // The body is read until the opening deadline, at most.
-                clearTimeout(this.#openTimer);
-                void readRefusalBody(response, Math.max(0, openDeadline - Date.now())).then(
-                    this.#guarded(({ body, cause }: { body: unknown; cause?: Error }) => {
+                void readRefusalBody(response).then(
+                    this.#guarded((body: unknown) => {
                         request.destroy();
-                        this.#end(handshakeError(params.url, response, body, cause));
+                        this.#end(handshakeError(params.url, response, body));
                     }),
                 );
             }),
@@ -444,11 +436,6 @@ export class RealtimeSTTStream implements AsyncIterableIterator<RealtimeSTTEvent
         websocket.on(
             "error",
             this.#guarded((error: Error) => {
-                if (refused) {
-                    // The connection failed while the refusal's body was read:
-                    // the read reports it as the refusal's cause.
-                    return;
-                }
                 this.#end(connectionError("The realtime connection failed", error));
             }),
         );
@@ -456,10 +443,6 @@ export class RealtimeSTTStream implements AsyncIterableIterator<RealtimeSTTEvent
             "close",
             this.#guarded((code: number, reason: Buffer) => {
                 clearTimeout(this.#closeTimer);
-                if (refused) {
-                    // As for an error: the refusal ends the session once its body is read.
-                    return;
-                }
                 this.#onClose(code, reason.toString());
             }),
         );
@@ -787,7 +770,7 @@ function connectionError(prefix: string, cause: Error): RealtimeSTTError {
 }
 
 /** The error for a WebSocket handshake the server answered with an HTTP response instead of an upgrade. */
-function handshakeError(url: string, response: IncomingMessage, body: unknown, cause?: Error): FishAudioError {
+function handshakeError(url: string, response: IncomingMessage, body: unknown): FishAudioError {
     const headers = new Headers();
     for (const [name, value] of Object.entries(response.headers)) {
         for (const item of Array.isArray(value) ? value : value === undefined ? [] : [value]) {
@@ -803,13 +786,23 @@ function handshakeError(url: string, response: IncomingMessage, body: unknown, c
         type: "basic",
         url,
     };
-    // The same class per status as HTTP requests.
-    const error = statusError(statusCode, body, rawResponse, cause);
-    if (statusCode < 400) {
-        // Such as a proxy's redirect: not an API error, but no upgrade either.
-        error.message = `The realtime connection was refused: ${error.message}`;
+    switch (statusCode) {
+        case 400:
+            return new apiErrors.BadRequestError(body as apiErrors.BadRequestErrorBody, rawResponse);
+        case 401:
+            return new apiErrors.UnauthorizedError(body, rawResponse);
+        case 403:
+            return new apiErrors.ForbiddenError(body, rawResponse);
+        case 404:
+            return new apiErrors.NotFoundError(body, rawResponse);
+        default:
+            return new FishAudioError({
+                message: "The realtime connection was refused.",
+                statusCode,
+                body,
+                rawResponse,
+            });
     }
-    return error;
 }
 
 /** The handshake response in the shape HTTP calls report theirs. */
@@ -830,74 +823,33 @@ function upgradeResponse(url: string, response: IncomingMessage): RawResponse {
     };
 }
 
-/**
- * The body of a refused handshake: JSON, or text, or `undefined` when it is
- * not plain readable text (a `Content-Encoding` such as gzip, which is not
- * decoded here, or bytes that are not UTF-8). `cause` says why it could not be
- * read when it could not (an error, or the response ended early).
- */
-/**
- * Reads a refusal's body for at most `timeLeftMs` (and never more than
- * `CLOSE_TIMEOUT_MS`). A body not received in that time is left out, with the
- * timeout as `cause`.
- */
-function readRefusalBody(response: IncomingMessage, timeLeftMs: number): Promise<{ body: unknown; cause?: Error }> {
+function readRefusalBody(response: IncomingMessage): Promise<unknown> {
     return new Promise((resolve) => {
         const chunks: Buffer[] = [];
         let size = 0;
-        let settled = false;
-        const finish = (cause?: Error, keepBody = true): void => {
-            if (settled) return;
-            settled = true;
+        const finish = (): void => {
             clearTimeout(timer);
-            if (!keepBody) {
-                resolve(cause ? { body: undefined, cause } : { body: undefined });
+            const text = Buffer.concat(chunks).toString("utf8");
+            if (text === "") {
+                resolve(undefined);
                 return;
             }
-            const encoding = response.headers["content-encoding"];
-            if (encoding !== undefined && encoding.trim().toLowerCase() !== "identity") {
-                resolve(cause ? { body: undefined, cause } : { body: undefined });
-                return;
-            }
-            let text: string;
             try {
-                // A body cut at the size limit may end inside a character, which
-                // `stream` leaves out; a complete body must be valid UTF-8 to
-                // its last byte, so it is decoded whole.
-                text = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks), {
-                    stream: size > MAX_REFUSAL_BODY_BYTES,
-                });
+                resolve(JSON.parse(text));
             } catch {
-                resolve(cause ? { body: undefined, cause } : { body: undefined });
-                return;
+                resolve(text);
             }
-            let body: unknown = undefined;
-            if (text !== "") {
-                try {
-                    body = JSON.parse(text);
-                } catch {
-                    body = text;
-                }
-            }
-            resolve(cause ? { body, cause } : { body });
         };
-        const timer = setTimeout(
-            () => finish(new Error("The refusal body was not received in time."), false),
-            Math.min(timeLeftMs, CLOSE_TIMEOUT_MS),
-        );
+        const timer = setTimeout(finish, CLOSE_TIMEOUT_MS);
         response.on("data", (chunk: Buffer) => {
-            // Up to the size limit is kept; the rest is read and dropped.
-            const room = MAX_REFUSAL_BODY_BYTES - size;
-            if (room > 0) {
-                chunks.push(room < chunk.length ? chunk.subarray(0, room) : chunk);
-            }
             size += chunk.length;
+            if (size <= MAX_REFUSAL_BODY_BYTES) {
+                chunks.push(chunk);
+            }
         });
-        response.once("end", () => finish());
-        response.once("error", (error: Error) => finish(error));
-        response.once("close", () =>
-            finish(response.complete ? undefined : new Error("The refusal body ended before it was complete.")),
-        );
+        response.once("end", finish);
+        response.once("error", finish);
+        response.once("close", finish);
     });
 }
 

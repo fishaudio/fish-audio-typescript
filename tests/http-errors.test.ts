@@ -443,6 +443,7 @@ describe("a failed response stays a failed response", () => {
         const error = await failure(fish.voices.get("abc", { abortSignal: controller.signal, ...NO_RETRY }));
         expect(error).toBeInstanceOf(ServerError);
         expect(error.statusCode).toBe(502);
-        expect(error.cause).toBeDefined();
+        // The abort is the cause.
+        expect(error.cause).toBe(controller.signal.reason);
     });
 });

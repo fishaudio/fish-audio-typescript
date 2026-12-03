@@ -332,7 +332,7 @@ await stream.keepalive(); // a session closes after 30 seconds without any clien
 Errors are thrown from the loop:
 
 - `RealtimeSTTError` when the server ends the session or the connection is lost. It carries `errorType` (such as `unsupported_audio`), `statusCode`, `requestId` and the WebSocket `closeCode`.
-- The class for the HTTP status when the connection is refused, such as `UnauthorizedError` or `PaymentRequiredError` (see [Errors](#errors)).
+- `UnauthorizedError`, or `FishAudioError` with a `statusCode` such as 402 or 429, when the connection is refused.
 - The audio source's own error when the audio source throws.
 
 An error the session survives arrives as an `error` event with `recoverable: true` instead.
@@ -427,11 +427,13 @@ An HTTP request the API refuses throws a subclass of `FishAudioError` for its st
 
 `body` is the JSON the API sent, the text when it is not JSON (such as a proxy's error page), or `undefined` when it could not be read (then `cause` is the read error). It is typed `unknown`: check it before reading a field such as `body.request_id`.
 
-An HTTP request answered with 408, 429 or 5xx is retried twice before the error is thrown (`maxRetries`). An HTTP request that gets no response headers within its timeout (`timeoutInSeconds`, 240 s by default) throws `FishAudioTimeoutError` (`name` is `"TimeoutError"`). The timeout applies to each attempt and starts once the header functions have resolved. A request stopped by your `abortSignal` throws a `FishAudioError` with the message `The user aborted a request`. An error thrown by a header function rejects the call as that error (wrapped in a `FishAudioError`), not as a timeout or a status error.
+An HTTP request answered with 408, 429 or 5xx is retried twice before the error is thrown (`maxRetries`). An HTTP request that gets no response headers within its timeout (`timeoutInSeconds`, 240 s by default) throws `FishAudioTimeoutError` (`name` is `"TimeoutError"`). The timeout applies to each attempt and starts once the header functions have resolved. A request stopped by your `abortSignal` before a status arrives throws a `FishAudioError` with the message `The user aborted a request`; once a status has been received, the status error wins over a later abort, with the abort as `cause`. An error thrown by a header function is wrapped in a `FishAudioError` carrying its message.
 
 Not every error is a `FishAudioError`. An invalid argument the SDK checks itself, such as a `keyterms` that is not an array, throws a plain `TypeError` before any request. The audio stream that `textToSpeech.convert()` returns is the response body: aborting it, or a connection lost while you read it, surfaces the error of the stream itself, which the runtime decides (for an abort, the runtime's own abort error).
 
-A refused realtime speech-to-text connection throws the same classes, from the loop; it is tried once, not retried. A refusal body that is compressed or not UTF-8 is not decoded: the message then uses the status text. A refusal body that ends early, stalls or loses its connection still gives the refusal's class, status and trace id, with the read failure as `cause`, within the opening timeout. A refused realtime text-to-speech connection does not yet: it emits a plain `Error` without them. When you contact support, include the trace id and the error code. Either can be absent.
+`instanceof` does not hold between the package's CommonJS and ES module builds: an error thrown by one build (for example through a CommonJS dependency) is not an instance of the class imported from the other. `statusCode` is the check that works across that boundary.
+
+A refused realtime speech-to-text connection throws a `FishAudioError` with `statusCode`, `body` and `rawResponse`, from the loop (`BadRequestError`, `UnauthorizedError`, `ForbiddenError` or `NotFoundError` for 400, 401, 403 and 404). A refused realtime text-to-speech connection does not yet: it emits a plain `Error` without them. When you contact support, include the trace id and the error code. Either can be absent.
 
 ```ts
 import { FishAudioError, NotFoundError } from "fish-audio";
