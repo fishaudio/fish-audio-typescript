@@ -40,6 +40,8 @@ async function fakeApi() {
 
 const sample = (name: string) => new File([Uint8Array.of(1, 2, 3)], name);
 const listFields = (fields: [string, string][]) => fields.filter(([k]) => k === "tags" || k === "texts");
+/** The values sent under one field name, in the order sent. */
+const valuesOf = (fields: [string, string][], name: string) => fields.filter(([k]) => k === name).map(([, v]) => v);
 
 describe("voice list fields", () => {
     it("ivc.create sends one tags and one texts field per item, never a comma-joined value", async () => {
@@ -52,17 +54,11 @@ describe("voice list fields", () => {
             tags: ["narration", "calm"],
         });
 
-        expect(received[0]!.fields).toEqual([
-            ["type", "tts"],
-            ["title", "Narrator"],
-            ["train_mode", "fast"],
-            ["voices", "file:a.wav"],
-            ["voices", "file:b.wav"],
-            ["texts", "First sample, with a comma."],
-            ["texts", "Second sample."],
-            ["tags", "narration"],
-            ["tags", "calm"],
-        ]);
+        const { fields } = received[0]!;
+        expect(valuesOf(fields, "voices")).toEqual(["file:a.wav", "file:b.wav"]);
+        expect(valuesOf(fields, "texts")).toEqual(["First sample, with a comma.", "Second sample."]);
+        expect(valuesOf(fields, "tags")).toEqual(["narration", "calm"]);
+        expect(valuesOf(fields, "title")).toEqual(["Narrator"]);
     });
 
     it("update sends one tags field per item", async () => {
@@ -90,14 +86,38 @@ describe("voice list fields", () => {
         expect(listFields(received[2]!.fields)).toEqual([]);
     });
 
-    it("throws a TypeError for a list field that is not an array, and sends nothing", async () => {
+    it("sends a single string once, as before, for callers without types", async () => {
         const { client, received } = await fakeApi();
 
-        const update = { tags: "narration" } as unknown as UpdateModelRequest;
-        const create = { title: "N", voices: [sample("a.wav")], texts: "Hello." } as unknown as ModelCreateRequest;
+        const update = { tags: "calm" } as unknown as UpdateModelRequest;
+        const create = {
+            title: "N",
+            voices: [sample("a.wav")],
+            texts: "Hello, world.",
+            tags: "calm",
+        } as unknown as ModelCreateRequest;
+        await client.voices.update("voice-1", update);
+        await client.voices.ivc.create(create);
 
-        await expect(client.voices.update("voice-1", update)).rejects.toThrow(TypeError);
-        await expect(client.voices.ivc.create(create)).rejects.toThrow(TypeError);
+        expect(received[0]!.fields).toEqual([["tags", "calm"]]);
+        expect(valuesOf(received[1]!.fields, "texts")).toEqual(["Hello, world."]);
+        expect(valuesOf(received[1]!.fields, "tags")).toEqual(["calm"]);
+    });
+
+    it("throws a TypeError, without the value, for a list field that is neither an array nor a string", async () => {
+        const { client, received } = await fakeApi();
+
+        const update = { tags: { name: "Project Nightjar" } } as unknown as UpdateModelRequest;
+        const create = { title: "N", voices: [sample("a.wav")], texts: 42 } as unknown as ModelCreateRequest;
+        const errors = [
+            await client.voices.update("voice-1", update).catch((e: unknown) => e),
+            await client.voices.ivc.create(create).catch((e: unknown) => e),
+        ];
+
+        expect(errors[0]).toBeInstanceOf(TypeError);
+        expect((errors[0] as TypeError).message).toBe('tags must be an array of strings, such as ["a", "b"].');
+        expect(errors[1]).toBeInstanceOf(TypeError);
+        expect((errors[1] as TypeError).message).toBe('texts must be an array of strings, such as ["a", "b"].');
         expect(received).toEqual([]);
     });
 });

@@ -4,10 +4,15 @@ type FormData = Awaited<ReturnType<typeof core.newFormData>>;
 
 /**
  * Appends a list as one form field per item, which the API reads as a list.
- * `append` alone would send `String(list)`, a single comma-joined value. A
- * string from untyped code would be split into characters, so it is refused.
+ * A single string, which the API takes as a one-item list, is appended once,
+ * as before. Anything else is refused: the message names the field, never
+ * the value.
  */
-export function appendList(form: FormData, name: string, values: readonly string[]): void {
+export function appendList(form: FormData, name: string, values: readonly string[] | string): void {
+    if (typeof values === "string") {
+        form.append(name, values);
+        return;
+    }
     if (!Array.isArray(values)) {
         throw new TypeError(`${name} must be an array of strings, such as ["a", "b"].`);
     }

@@ -12,7 +12,7 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ### Fixes
 
-- **Voice `tags` and `texts` are sent as lists.** `voices.ivc.create()` and `voices.update()` sent each list as one comma-joined form value. So `tags: ["narration", "calm"]` was stored as the single tag `"narration,calm"`, and a voice with two samples and two `texts` was refused with 400 "The number of voices and texts must be the same". Each item is now its own form field, which the API reads as a list. An empty list sends nothing: before, it was stored as the tag `""`. A value that is not an array, such as a string from untyped code, throws a `TypeError`.
+- **Voice `tags` and `texts` are sent as lists.** `voices.ivc.create()` and `voices.update()` sent each list as one comma-joined form value. So `tags: ["narration", "calm"]` was stored as the single tag `"narration,calm"`, and a voice with two samples and two `texts` was refused with 400 "The number of voices and texts must be the same". Each item is now its own form field, which the API reads as a list. An empty list sends nothing: before, it was stored as the tag `""`. A single string, from code without types, is still sent once, as a one-item list; any other value that is not an array throws a `TypeError`.
 
 ### Upgrade notes
 
