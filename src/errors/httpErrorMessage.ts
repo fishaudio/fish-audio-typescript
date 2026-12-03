@@ -103,16 +103,18 @@ function validationEntries(data: object): string {
     return "";
 }
 
-/** The text of a validation entry: `loc: msg`, `loc` or `msg`; `""` if it shows nothing or is not an entry. */
-function entryText(item: unknown): string {
+/** Whether a validation entry shows something: a location or a `msg` that is not blank. Formats nothing. */
+function entryShows(item: unknown): boolean {
     if (item == null || typeof item !== "object" || Array.isArray(item)) {
-        return "";
+        return false;
     }
-    const has = (key: string): boolean => Object.prototype.hasOwnProperty.call(item, key);
-    if (!has("loc") && !has("msg")) {
-        return "";
-    }
-    const loc = locationLine(field(item, "loc"));
+    const msg = field(item, "msg");
+    return locationShows(field(item, "loc")) || (typeof msg === "string" && firstNonSpace(msg) !== -1);
+}
+
+/** The text of a validation entry that shows something: `loc: msg`, `loc` or `msg`. */
+function entryText(item: unknown): string {
+    const loc = locationShows(field(item, "loc")) ? locationLine(field(item, "loc") as unknown[]) : "";
     const msg = shownPart(field(item, "msg"));
     if (loc !== "" && msg !== undefined) {
         return `${loc}: ${msg}`;
@@ -120,15 +122,10 @@ function entryText(item: unknown): string {
     return loc !== "" ? loc : (msg ?? "");
 }
 
-/**
- * A location: its parts, strings and numbers, joined with `.` and escaped; if
- * that is over 100 characters, `…` and its last characters, as the end names
- * the field. `""` unless it is a non-empty list of strings and numbers, not
- * all blank.
- */
-function locationLine(loc: unknown): string {
+/** Whether `loc` is a non-empty list of strings and numbers, not all blank. */
+function locationShows(loc: unknown): loc is unknown[] {
     if (!Array.isArray(loc) || loc.length === 0) {
-        return "";
+        return false;
     }
     let shows = false;
     for (const part of loc) {
@@ -137,28 +134,54 @@ function locationLine(loc: unknown): string {
         } else if (typeof part === "string") {
             shows ||= firstNonSpace(part) !== -1;
         } else {
-            return "";
+            return false;
         }
     }
-    if (!shows) {
-        return "";
+    return shows;
+}
+
+/**
+ * A location that shows something: its parts joined with `.` and escaped; if
+ * that is over 100 characters, `…` and its last characters, as the end names
+ * the field. Parts are read from the end, and reading stops once the tail is
+ * over 100 characters, so a long location is never joined or escaped whole.
+ */
+function locationLine(loc: unknown[]): string {
+    const reversed: string[] = [];
+    let used = 0;
+    for (let p = loc.length - 1; p >= 0 && used <= LOCATION_LIMIT; p--) {
+        const part = String(loc[p]);
+        for (let i = part.length; i > 0 && used <= LOCATION_LIMIT; ) {
+            const low = part.charCodeAt(i - 1);
+            const pair = i > 1 && low >= 0xdc00 && low <= 0xdfff && isHighSurrogate(part.charCodeAt(i - 2));
+            const char = part.slice(pair ? i - 2 : i - 1, i);
+            i -= char.length;
+            const piece = escapeChar(char);
+            reversed.push(piece);
+            used += pieceWidth(piece);
+        }
+        if (p > 0 && used <= LOCATION_LIMIT) {
+            reversed.push(".");
+            used += 1;
+        }
     }
-    const joined = loc.map((part) => String(part)).join(".");
-    const pieces = escapedPieces(joined);
-    if (width(pieces) <= LOCATION_LIMIT) {
-        return pieces.join("");
+    if (used <= LOCATION_LIMIT) {
+        return reversed.reverse().join("");
     }
     const tail: string[] = [];
     let room = LOCATION_LIMIT - 1;
-    for (let i = pieces.length - 1; i >= 0; i--) {
-        const piece = pieces[i]!;
+    for (const piece of reversed) {
         if (pieceWidth(piece) > room) {
             break;
         }
-        tail.unshift(piece);
+        tail.push(piece);
         room -= pieceWidth(piece);
     }
-    return `…${tail.join("")}`;
+    return `…${tail.reverse().join("")}`;
+}
+
+function isHighSurrogate(code: number): boolean {
+    return code >= 0xd800 && code <= 0xdbff;
 }
 
 /**
@@ -174,15 +197,16 @@ function entriesLine(list: unknown[]): string {
     let total = 0;
     let full = false;
     for (const item of list) {
-        const text = entryText(item);
-        if (text === "") {
+        if (!entryShows(item)) {
             continue;
         }
         total++;
-        first ??= text;
         if (full) {
+            // The line is full: the rest are only counted.
             continue;
         }
+        const text = entryText(item);
+        first ??= text;
         const sep = shown.length > 0 ? 2 : 0;
         const pieces = escapedPieces(text);
         const size = width(pieces);
@@ -263,7 +287,15 @@ const STATUS_PHRASES: Record<number, string> = {
 /** The reason the server sent, else the standard one for the status, else `Error`: fitted like any message. */
 function statusPhrase(statusCode: number, statusText: string | undefined): string {
     const sent = typeof statusText === "string" ? shownPart(statusText) : undefined;
-    return fit(sent ?? STATUS_PHRASES[statusCode] ?? "Error", MESSAGE_LIMIT);
+    return fit(sent ?? STATUS_PHRASES[statusCode] ?? nodeStatusPhrase(statusCode) ?? "Error", MESSAGE_LIMIT);
+}
+
+/** Node's own phrase for a status the table lacks, such as 200 `OK`; `undefined` in other runtimes. */
+function nodeStatusPhrase(statusCode: number): string | undefined {
+    const http = (globalThis as { process?: { getBuiltinModule?: (id: string) => unknown } }).process?.getBuiltinModule?.(
+        "node:http",
+    ) as { STATUS_CODES?: Record<number, string | undefined> } | undefined;
+    return http?.STATUS_CODES?.[statusCode];
 }
 
 // --- Whitespace, escaping, fitting --------------------------------------------
@@ -294,20 +326,28 @@ function firstNonSpace(text: string): number {
     return -1;
 }
 
-/** A string, trimmed (`isSpace`); `undefined` if it is not a string or is blank. */
+/**
+ * A string, trimmed (`isSpace`); `undefined` if it is not a string or is
+ * blank. At most 301 characters are kept, one more than a message shows, so
+ * a longer text is still cut with `…` and is never copied or escaped whole.
+ */
 function shownPart(value: unknown): string | undefined {
     if (typeof value !== "string") {
         return undefined;
     }
-    let start = 0;
-    let end = value.length;
-    while (start < end && isSpace(value.charCodeAt(start))) {
-        start++;
+    const start = firstNonSpace(value);
+    if (start === -1) {
+        return undefined;
     }
-    while (end > start && isSpace(value.charCodeAt(end - 1))) {
+    let end = value.length;
+    while (isSpace(value.charCodeAt(end - 1))) {
         end--;
     }
-    return end > start ? value.slice(start, end) : undefined;
+    let cut = start;
+    for (let kept = 0; cut < end && kept <= MESSAGE_LIMIT; kept++) {
+        cut += isHighSurrogate(value.charCodeAt(cut)) && cut + 1 < end ? 2 : 1;
+    }
+    return value.slice(start, cut);
 }
 
 /** The escape for a character that would break a logged line or fail to encode as UTF-8, or the character. */

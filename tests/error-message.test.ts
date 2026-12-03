@@ -678,25 +678,28 @@ describe("a refused realtime transcription handshake", () => {
         expect(error.body).toEqual({ message: "partial" });
     });
 
+    // The base (fc1f9cd) decodes a refusal with Buffer, which keeps every
+    // byte order mark, then takes its JSON when it parses.
     it.each([
-        ["JSON", Buffer.from('{"message":"reason"}')],
-        ["one BOM", Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('{"message":"reason"}')])],
-        ["two BOMs", Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf, 0xef, 0xbb, 0xbf]), Buffer.from('{"message":"reason"}')])],
-        ["malformed JSON", Buffer.from("{broken")],
-        ["empty", Buffer.from("")],
-        ["invalid UTF-8", Buffer.concat([Buffer.from('{"message":"a'), Buffer.from([0xff]), Buffer.from('"}')])],
-        ["plain text", Buffer.from("Nothing matches the given URI")],
-    ])("keeps error.body as 0.5.0 gave it: %s", async (_name, bytes) => {
-        // 0.5.0: the text decoded by Buffer, `undefined` when empty, its JSON when it parses.
-        const text = bytes.toString("utf8");
-        let before: unknown = text === "" ? undefined : text;
-        try {
-            before = text === "" ? undefined : JSON.parse(text);
-        } catch {
-            // Kept as text.
-        }
+        ["JSON", Buffer.from('{"message":"reason"}'), { message: "reason" }],
+        ["one BOM", Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('{"message":"reason"}')]), '\ufeff{"message":"reason"}'],
+        [
+            "two BOMs",
+            Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf, 0xef, 0xbb, 0xbf]), Buffer.from('{"message":"reason"}')]),
+            '\ufeff\ufeff{"message":"reason"}',
+        ],
+        ["malformed JSON", Buffer.from("{broken"), "{broken"],
+        ["empty", Buffer.from(""), undefined],
+        ["invalid UTF-8", Buffer.concat([Buffer.from('{"message":"a'), Buffer.from([0xff]), Buffer.from('"}')]), { message: "a\ufffd" }],
+        ["plain text", Buffer.from("Nothing matches the given URI"), "Nothing matches the given URI"],
+    ])("keeps error.body as the base gives it: %s", async (_name, bytes, expected) => {
         const error = await refused({ status: 403, reason: "Forbidden", headers: [["Content-Type", "application/json"]], body: bytes });
-        expect(error.body).toEqual(before);
+        expect(error.body).toEqual(expected);
+    });
+
+    it("says the connection was refused for a 200 with no reason phrase, with the standard one", async () => {
+        const error = await refused({ status: 200, reason: "", headers: [], body: "" });
+        expect(error.message).toBe("The realtime connection was refused. HTTP 200: OK");
     });
 
     it("says the connection was refused for a 200 page, without the page", async () => {
@@ -757,58 +760,58 @@ describe("a fetch whose response is not the global Response", () => {
     });
 });
 
-describe("error.body is what 0.5.0 gave for the same bytes", () => {
+// The baseline is origin/main at fc1f9cd, the base of this change, with the
+// runtime's own fetch: `body` there is the expected value in each row. (The
+// v0.5.0 tag differs: it threw malformed JSON without a status or body.)
+describe("error.body is what the base (fc1f9cd) gives for the same bytes", () => {
     const BOM = Buffer.from([0xef, 0xbb, 0xbf]);
-    const cases: [string, Buffer, string | undefined][] = [
-        ["JSON", Buffer.from('{"message":"reason"}'), "application/json"],
-        ["one BOM", Buffer.concat([BOM, Buffer.from('{"message":"reason"}')]), "application/json"],
-        ["two BOMs", Buffer.concat([BOM, BOM, Buffer.from('{"message":"reason"}')]), "application/json"],
-        ["malformed JSON", Buffer.from("{broken"), "application/json"],
-        ["empty JSON", Buffer.from(""), "application/json"],
-        ["JSON string", Buffer.from('"Queue full"'), "application/json"],
-        ["invalid UTF-8", Buffer.concat([Buffer.from('{"message":"a'), Buffer.from([0xff]), Buffer.from('"}')]), "application/json"],
-        ["plain text", Buffer.from("Nothing matches the given URI"), "text/plain"],
-        ["JSON as text", Buffer.from('{"message":"reason"}'), "text/plain"],
-        ["empty text", Buffer.from(""), "text/plain"],
-        ["no type", Buffer.from('{"message":"reason"}'), undefined],
-        ["over 64 KiB", Buffer.from(`{"message":"m"}${" ".repeat(70_000)}`), "application/json"],
+    const cases: [string, number, Buffer, string | undefined, unknown][] = [
+        ["JSON", 403, Buffer.from('{"message":"reason"}'), "application/json", { message: "reason" }],
+        ["one BOM", 403, Buffer.concat([BOM, Buffer.from('{"message":"reason"}')]), "application/json", { message: "reason" }],
+        ["malformed JSON", 403, Buffer.from("{broken"), "application/json", "{broken"],
+        ["malformed JSON, 422", 422, Buffer.from("{broken"), "application/json", "{broken"],
+        ["empty JSON", 403, Buffer.from(""), "application/json", undefined],
+        ["JSON string", 403, Buffer.from('"Queue full"'), "application/json", "Queue full"],
+        [
+            "invalid UTF-8",
+            403,
+            Buffer.concat([Buffer.from('{"message":"a'), Buffer.from([0xff]), Buffer.from('"}')]),
+            "application/json",
+            { message: "a\ufffd" },
+        ],
+        ["plain text", 403, Buffer.from("Nothing matches the given URI"), "text/plain", "Nothing matches the given URI"],
+        ["JSON as text", 403, Buffer.from('{"message":"reason"}'), "text/plain", '{"message":"reason"}'],
+        ["empty text", 403, Buffer.from(""), "text/plain", ""],
+        ["no type", 403, Buffer.from('{"message":"reason"}'), undefined, { message: "reason" }],
+        ["over 64 KiB", 403, Buffer.from(`{"message":"m"}${" ".repeat(70_000)}`), "application/json", { message: "m" }],
     ];
 
-    // 0.5.0's getErrorResponseBody: `response.text()`, then JSON for a JSON
-    // type or none (empty is `undefined`, a failed parse the text), else the text.
-    async function httpBodyBefore(bytes: Buffer, contentType: string | undefined): Promise<unknown> {
-        const text = await new Response(new Uint8Array(bytes)).text();
-        if (contentType !== undefined && !contentType.includes("json")) {
-            return text;
-        }
-        if (text.length === 0) {
-            return undefined;
-        }
-        try {
-            return JSON.parse(text);
-        } catch {
-            return text;
-        }
-    }
-
-    it.each(cases)("over HTTP: %s", async (_name, bytes, contentType) => {
+    it.each(cases)("over HTTP: %s", async (_name, status, bytes, contentType, expected) => {
         const error = await errorFor({
-            status: 403,
+            status,
             body: bytes,
             headers: contentType === undefined ? {} : { "Content-Type": contentType },
         });
-        expect(error.body).toEqual(await httpBodyBefore(bytes, contentType));
+        expect(error.statusCode).toBe(status);
+        expect(error.body).toEqual(expected);
     });
 
-    it("keeps the body of two BOMs parsed, and reads it for the message", async () => {
+    it("builds the message from whatever body the decoder gave two BOMs", async () => {
+        // Decoders differ here: Node's fetch drops both marks, node-fetch one.
+        // The message follows `body` either way.
         const error = await errorFor({
             status: 403,
             reason: "Forbidden",
             body: Buffer.concat([BOM, BOM, Buffer.from('{"message":"reason"}')]),
             headers: { "Content-Type": "application/json" },
         });
-        expect(error.body).toEqual({ message: "reason" });
-        expect(error.message).toBe("HTTP 403: reason");
+        if (typeof error.body === "string") {
+            expect(error.body).toBe('\ufeff{"message":"reason"}');
+            expect(error.message).toBe("HTTP 403: Forbidden");
+        } else {
+            expect(error.body).toEqual({ message: "reason" });
+            expect(error.message).toBe("HTTP 403: reason");
+        }
     });
 });
 
