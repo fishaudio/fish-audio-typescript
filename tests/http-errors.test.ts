@@ -1,0 +1,449 @@
+/// <reference types="node" />
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+    BadRequestError,
+    FishAudioClient,
+    FishAudioError,
+    FishAudioTimeoutError,
+    ForbiddenError,
+    NotFoundError,
+    PaymentRequiredError,
+    ServerError,
+    TooManyRequestsError,
+    UnauthorizedError,
+    UnprocessableEntityError,
+    TooEarlyError,
+} from "../src/index.js";
+import { gzipSync } from "node:zlib";
+
+type Handler = (request: IncomingMessage, response: ServerResponse) => void;
+
+const servers: Server[] = [];
+
+afterEach(async () => {
+    for (const server of servers.splice(0)) {
+        server.closeAllConnections();
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+});
+
+async function serve(handler: Handler): Promise<FishAudioClient> {
+    const server = createServer((request, response) => {
+        // Read the request body first, so the client never sees a reset.
+        request.resume();
+        request.on("end", () => handler(request, response));
+    });
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as AddressInfo;
+    return new FishAudioClient({ apiKey: "key", baseUrl: `http://127.0.0.1:${port}` });
+}
+
+function answer(status: number, body: string, contentType = "application/json"): Handler {
+    return (_request, response) => {
+        response.writeHead(status, { "Content-Type": contentType, "X-Fish-Trace-Id": "trace-1" });
+        response.end(body);
+    };
+}
+
+/** The error a request rejects with. */
+async function failure(promise: Promise<unknown>): Promise<FishAudioError> {
+    try {
+        await promise;
+    } catch (error) {
+        return error as FishAudioError;
+    }
+    throw new Error("the request did not fail");
+}
+
+const NO_RETRY = { maxRetries: 0 };
+
+describe("HTTP status errors", () => {
+    it.each([
+        [400, BadRequestError, { message: "Reference not found", status: 400 }, "HTTP 400: Reference not found"],
+        [401, UnauthorizedError, { status: 401, message: "Invalid token" }, "HTTP 401: Invalid token"],
+        [402, PaymentRequiredError, { status: 402, message: "Insufficient API credit" }, "HTTP 402: Insufficient API credit"],
+        [403, ForbiddenError, { status: 403, message: "Forbidden" }, "HTTP 403: Forbidden"],
+        [404, NotFoundError, { status: 404, message: "Model not found" }, "HTTP 404: Model not found"],
+        [
+            422,
+            UnprocessableEntityError,
+            {
+                status: 422,
+                message: "page_size: Must be at least 1",
+                errors: [{ field: "page_size", in: "query", code: "out_of_range", message: "Must be at least 1" }],
+            },
+            "HTTP 422: page_size: Must be at least 1",
+        ],
+        [429, TooManyRequestsError, { status: 429, message: "Too many requests" }, "HTTP 429: Too many requests"],
+        [500, ServerError, { message: "Internal error" }, "HTTP 500: Internal error"],
+        [503, ServerError, { message: "Unavailable" }, "HTTP 503: Unavailable"],
+    ] as const)("%i is a %O with the API's reason", async (status, cls, body, message) => {
+        const fish = await serve(answer(status, JSON.stringify(body)));
+        const error = await failure(fish.voices.get("abc", NO_RETRY));
+
+        expect(error).toBeInstanceOf(cls);
+        expect(error).toBeInstanceOf(FishAudioError);
+        expect(error.message).toBe(message);
+        expect(error.name).toBe(cls.name);
+        expect(error.statusCode).toBe(status);
+        expect(error.body).toEqual(body);
+        expect(error.rawResponse?.status).toBe(status);
+        expect(error.rawResponse?.headers.get("x-fish-trace-id")).toBe("trace-1");
+    });
+
+    it("uses `detail` when the body has no `message`", async () => {
+        const fish = await serve(answer(400, JSON.stringify({ detail: "Bad text" })));
+        expect((await failure(fish.voices.get("abc"))).message).toBe("HTTP 400: Bad text");
+    });
+
+    it("lists a validation `detail` list by field", async () => {
+        const body = { detail: [{ loc: ["body", "voices"], msg: "Field required", type: "missing" }, { loc: [], msg: "Other" }] };
+        const fish = await serve(answer(422, JSON.stringify(body)));
+        const error = await failure(fish.voices.get("abc"));
+        expect(error).toBeInstanceOf(UnprocessableEntityError);
+        expect(error.message).toBe("HTTP 422: body.voices: Field required; Other");
+    });
+
+    it("prefers `message` to `detail`", async () => {
+        const fish = await serve(answer(400, JSON.stringify({ message: "From message", detail: "From detail" })));
+        expect((await failure(fish.voices.get("abc"))).message).toBe("HTTP 400: From message");
+    });
+
+    it("gives a JSON body without a reason as JSON", async () => {
+        const fish = await serve(answer(400, JSON.stringify({ error: "x" })));
+        expect((await failure(fish.voices.get("abc"))).message).toBe('HTTP 400: {"error":"x"}');
+    });
+
+    it("gives a text body as the reason, and another status as FishAudioError", async () => {
+        const fish = await serve(answer(415, "Entity body in unsupported format", "text/plain; charset=utf-8"));
+        const error = await failure(fish.voices.get("abc"));
+        expect(error.constructor).toBe(FishAudioError);
+        expect(error.message).toBe("HTTP 415: Entity body in unsupported format");
+        expect(error.statusCode).toBe(415);
+        expect(error.body).toBe("Entity body in unsupported format");
+    });
+
+    it("gives the status text for an empty body", async () => {
+        const fish = await serve(answer(500, ""));
+        const error = await failure(fish.voices.get("abc", NO_RETRY));
+        expect(error).toBeInstanceOf(ServerError);
+        expect(error.message).toBe("HTTP 500: Internal Server Error");
+    });
+
+    it("keeps the status of a JSON response whose body does not parse", async () => {
+        const fish = await serve(answer(502, "<html>Bad gateway</html>"));
+        const error = await failure(fish.voices.get("abc", NO_RETRY));
+        expect(error).toBeInstanceOf(ServerError);
+        expect(error.statusCode).toBe(502);
+        expect(error.body).toBe("<html>Bad gateway</html>");
+        expect(error.message).toBe("HTTP 502: <html>Bad gateway</html>");
+    });
+
+    it("maps every HTTP method the same way", async () => {
+        const fish = await serve(answer(404, JSON.stringify({ status: 404, message: "Model not found" })));
+        const audio = new File([new Uint8Array(1)], "a.wav");
+        const calls: Array<[string, () => Promise<unknown>]> = [
+            ["voices.search", () => fish.voices.search({})],
+            ["voices.get", () => fish.voices.get("abc")],
+            ["voices.delete", () => fish.voices.delete("abc")],
+            ["voices.update", () => fish.voices.update("abc", { title: "x" })],
+            ["voices.ivc.create", () => fish.voices.ivc.create({ title: "x", voices: [audio] })],
+            ["textToSpeech.convert", () => fish.textToSpeech.convert({ text: "hi" }, "s2.1-pro")],
+            ["speechToText.convert", () => fish.speechToText.convert({ audio, model: "transcribe-2-pro" })],
+            ["user.get_api_credit", () => fish.user.get_api_credit()],
+            ["user.get_package", () => fish.user.get_package()],
+        ];
+        for (const [name, call] of calls) {
+            const error = await failure(call());
+            expect([name, error instanceof NotFoundError, error.message]).toEqual([name, true, "HTTP 404: Model not found"]);
+        }
+    });
+
+    it("still retries 429 and 5xx twice by default", async () => {
+        let requests = 0;
+        const fish = await serve((request, response) => {
+            requests++;
+            answer(503, JSON.stringify({ message: "Unavailable" }))(request, response);
+        });
+        const error = await failure(fish.voices.get("abc"));
+        expect(error).toBeInstanceOf(ServerError);
+        expect(requests).toBe(3);
+    }, 15_000);
+});
+
+describe("timeouts", () => {
+    /** A server that accepts requests and never answers. */
+    const silent: Handler = () => {};
+
+    it("throws FishAudioTimeoutError on a timeout", async () => {
+        const fish = await serve(silent);
+        const error = await failure(fish.voices.search({}, { timeoutInSeconds: 0.2, maxRetries: 0 }));
+        expect(error).toBeInstanceOf(FishAudioTimeoutError);
+        expect(error).toBeInstanceOf(FishAudioError);
+        expect(error.name).toBe("TimeoutError");
+        expect(error.message).toBe("Timeout exceeded when calling GET /model.");
+        // The fetcher's placeholder for a request without a response.
+        expect(error.rawResponse?.status).toBe(499);
+    });
+});
+
+describe("what the SDK classifies itself", () => {
+    it("reports a header function's own TimeoutError as that error, not as a request timeout", async () => {
+        let requests = 0;
+        const fish = await serve((request, response) => {
+            requests++;
+            answer(200, "{}")(request, response);
+        });
+        const error = await failure(
+            fish.voices.get("abc", {
+                headers: {
+                    "X-Token": () => {
+                        throw new DOMException("The token service timed out.", "TimeoutError");
+                    },
+                },
+            }),
+        );
+        expect(error).not.toBeInstanceOf(FishAudioTimeoutError);
+        expect(error).toBeInstanceOf(FishAudioError);
+        expect(error.message).toBe("The token service timed out.");
+        expect(requests).toBe(0);
+    });
+});
+
+describe("error bodies", () => {
+    it("keeps the status, headers and read error when the body cannot be read", async () => {
+        const fish = await serve((_request, response) => {
+            response.writeHead(502, { "Content-Type": "application/json", "Content-Encoding": "gzip", "X-Fish-Trace-Id": "trace-1" });
+            // Valid gzip header, then garbage.
+            response.end(Buffer.concat([gzipSync("{}").subarray(0, 10), Buffer.from("not gzip at all")]));
+        });
+        const error = await failure(fish.voices.get("abc", NO_RETRY));
+        expect(error).toBeInstanceOf(ServerError);
+        expect(error.statusCode).toBe(502);
+        expect(error.body).toBeUndefined();
+        expect(error.cause).toBeInstanceOf(Error);
+        expect(error.message).toBe("HTTP 502: Bad Gateway");
+        expect(error.rawResponse?.headers.get("x-fish-trace-id")).toBe("trace-1");
+    });
+
+    it("reads an unlabelled text body as text", async () => {
+        const fish = await serve((_request, response) => {
+            response.writeHead(502);
+            response.end("Bad gateway");
+        });
+        const error = await failure(fish.voices.get("abc", NO_RETRY));
+        expect(error).toBeInstanceOf(ServerError);
+        expect(error.body).toBe("Bad gateway");
+        expect(error.message).toBe("HTTP 502: Bad gateway");
+    });
+
+    it("reads an unlabelled JSON body as JSON", async () => {
+        const fish = await serve((_request, response) => {
+            response.writeHead(404);
+            response.end('{"message":"Model not found"}');
+        });
+        const error = await failure(fish.voices.get("abc"));
+        expect(error.body).toEqual({ message: "Model not found" });
+        expect(error.message).toBe("HTTP 404: Model not found");
+    });
+
+    it.each(["application/custom+json", "application/vnd.fish+json", "application/problem+json"])(
+        "reads a %s body as JSON",
+        async (contentType) => {
+            const fish = await serve(answer(400, JSON.stringify({ message: "reason" }), contentType));
+            const error = await failure(fish.voices.get("abc"));
+            expect(error.body).toEqual({ message: "reason" });
+            expect(error.message).toBe("HTTP 400: reason");
+        },
+    );
+
+    it("keeps a +json body that does not parse as text", async () => {
+        const fish = await serve(answer(502, "<html>down</html>", "application/custom+json"));
+        const error = await failure(fish.voices.get("abc", NO_RETRY));
+        expect(error).toBeInstanceOf(ServerError);
+        expect(error.body).toBe("<html>down</html>");
+    });
+
+    it("throws TooEarlyError for 425", async () => {
+        const fish = await serve(answer(425, JSON.stringify({ message: "Too early" })));
+        const error = await failure(fish.voices.get("abc"));
+        expect(error).toBeInstanceOf(TooEarlyError);
+        expect(error.message).toBe("HTTP 425: Too early");
+    });
+});
+
+describe("error classes", () => {
+    it("can be subclassed", () => {
+        class AppQuota extends TooManyRequestsError {}
+        class AppError extends FishAudioError {}
+        class AppTimeout extends FishAudioTimeoutError {}
+        class AppServer extends ServerError {}
+
+        const quota = new AppQuota({ message: "slow down" });
+        expect(quota).toBeInstanceOf(AppQuota);
+        expect(quota).toBeInstanceOf(TooManyRequestsError);
+        expect(quota).toBeInstanceOf(FishAudioError);
+        expect(quota.message).toBe("HTTP 429: slow down");
+        expect(new AppError({ message: "x" })).toBeInstanceOf(AppError);
+        expect(new AppTimeout("x")).toBeInstanceOf(AppTimeout);
+        expect(new AppServer(503)).toBeInstanceOf(AppServer);
+    });
+
+    it("builds the message from the reason without serializing the body", () => {
+        const body = {
+            message: "Model not found",
+            toJSON(): never {
+                throw new Error("the body was serialized");
+            },
+        };
+        const error = new NotFoundError(body);
+        expect(error.message).toBe("HTTP 404: Model not found");
+        expect(error.body).toBe(body);
+        expect(error.statusCode).toBe(404);
+    });
+});
+
+describe("odd bodies never cost the error", () => {
+    it.each([
+        ["an object in loc", { detail: [{ loc: ["body", { x: 1 }], msg: "Field required" }] }, "HTTP 422: Field required"],
+        ["errors that is not an array", { status: 422, message: "Bad page", errors: "nope" }, "HTTP 422: Bad page"],
+        ["message that is an object", { message: { text: "x" } }, 'HTTP 422: {"message":{"text":"x"}}'],
+        ["detail of mixed items", { detail: [null, 3, "plain", { msg: 5 }] }, 'HTTP 422: null; 3; plain; {"msg":5}'],
+    ])("keeps the 422 class, status and trace header with %s", async (_name, body, message) => {
+        const fish = await serve(answer(422, JSON.stringify(body)));
+        const error = await failure(fish.voices.get("abc"));
+        expect(error).toBeInstanceOf(UnprocessableEntityError);
+        expect(error.statusCode).toBe(422);
+        expect(error.message).toBe(message);
+        expect(error.rawResponse?.headers.get("x-fish-trace-id")).toBe("trace-1");
+    });
+});
+
+describe("retries", () => {
+    it("waits and retries after a 429", async () => {
+        let requests = 0;
+        const fish = await serve((_request, response) => {
+            requests++;
+            response.writeHead(requests === 1 ? 429 : 200, { "Content-Type": "application/json", "Retry-After": "1" });
+            response.end(JSON.stringify(requests === 1 ? { message: "slow down" } : { _id: "abc" }));
+        });
+        const started = Date.now();
+        const voice = await fish.voices.get("abc", { abortSignal: new AbortController().signal });
+        expect(voice._id).toBe("abc");
+        expect(requests).toBe(2);
+        expect(Date.now() - started).toBeGreaterThanOrEqual(950);
+    });
+});
+
+describe("a caller's abort, reported as before", () => {
+    /** The error every caller's abort has always given: a plain FishAudioError with the fetcher's placeholder response. */
+    function expectUserAbort(error: FishAudioError): void {
+        expect(error.constructor).toBe(FishAudioError);
+        expect(error.name).toBe("Error");
+        expect(error.message).toBe("The user aborted a request");
+        expect(error.statusCode).toBeUndefined();
+        expect(error.rawResponse?.status).toBe(499);
+    }
+
+    it("while waiting for the response", async () => {
+        const fish = await serve(() => {});
+        const controller = new AbortController();
+        setTimeout(() => controller.abort(), 50);
+        expectUserAbort(await failure(fish.voices.get("abc", { abortSignal: controller.signal, ...NO_RETRY })));
+    });
+
+    it("while a success body is read", async () => {
+        const controller = new AbortController();
+        const fish = await serve((_request, response) => {
+            response.writeHead(200, { "Content-Type": "application/json" });
+            response.write('{"items": [');
+            setTimeout(() => controller.abort(), 20);
+        });
+        expectUserAbort(await failure(fish.voices.search({}, { abortSignal: controller.signal })));
+    });
+
+    it.each([
+        ["a frozen Error", () => Object.freeze(new Error("user left"))],
+        ["NaN", () => NaN],
+        ["no reason", () => undefined],
+    ])("with %s as the reason", async (_name, reason) => {
+        const fish = await serve(answer(200, "{}"));
+        const signal = AbortSignal.abort(reason());
+        expectUserAbort(await failure(fish.voices.get("abc", { abortSignal: signal })));
+    });
+
+    it("from the caller's own AbortSignal.timeout, which is not the SDK's timeout", async () => {
+        const fish = await serve(() => {});
+        const error = await failure(fish.voices.get("abc", { abortSignal: AbortSignal.timeout(50), ...NO_RETRY }));
+        expect(error).not.toBeInstanceOf(FishAudioTimeoutError);
+        expectUserAbort(error);
+    });
+
+    it("when a header function aborts and then throws", async () => {
+        const fish = await serve(answer(200, "{}"));
+        const controller = new AbortController();
+        const error = await failure(
+            fish.voices.get("abc", {
+                abortSignal: controller.signal,
+                headers: {
+                    "X-Token": () => {
+                        controller.abort();
+                        throw new Error("no token");
+                    },
+                },
+            }),
+        );
+        expectUserAbort(error);
+    });
+
+    it("during a retry wait, after the wait", async () => {
+        let requests = 0;
+        const fish = await serve((_request, response) => {
+            requests++;
+            response.writeHead(429, { "Content-Type": "application/json", "Retry-After": "1" });
+            response.end(JSON.stringify({ message: "slow down" }));
+        });
+        const controller = new AbortController();
+        setTimeout(() => controller.abort(), 100);
+        expectUserAbort(await failure(fish.voices.get("abc", { abortSignal: controller.signal })));
+        expect(requests).toBe(1);
+    });
+});
+
+describe("a failed response stays a failed response", () => {
+    it("keeps the 502 when the caller aborts after its body broke", async () => {
+        const controller = new AbortController();
+        const fish = await serve((_request, response) => {
+            response.writeHead(502, { "Content-Type": "application/json", "Content-Length": "100", "X-Fish-Trace-Id": "trace-1" });
+            response.write('{"mess');
+            setTimeout(() => {
+                response.socket?.destroy();
+                setImmediate(() => controller.abort());
+            }, 20);
+        });
+        const error = await failure(fish.voices.get("abc", { abortSignal: controller.signal, ...NO_RETRY }));
+        expect(error).toBeInstanceOf(ServerError);
+        expect(error.statusCode).toBe(502);
+        expect(error.message).toBe("HTTP 502: Bad Gateway");
+        expect(error.body).toBeUndefined();
+        expect(error.cause).toBeDefined();
+        expect(error.rawResponse?.headers.get("x-fish-trace-id")).toBe("trace-1");
+    });
+
+    it("keeps the 502 when the caller aborts while its body arrives", async () => {
+        const controller = new AbortController();
+        const fish = await serve((_request, response) => {
+            response.writeHead(502, { "Content-Type": "application/json", "Content-Length": "100" });
+            response.write('{"mess');
+            setTimeout(() => controller.abort(), 20);
+        });
+        const error = await failure(fish.voices.get("abc", { abortSignal: controller.signal, ...NO_RETRY }));
+        expect(error).toBeInstanceOf(ServerError);
+        expect(error.statusCode).toBe(502);
+        // The abort is the cause.
+        expect(error.cause).toBe(controller.signal.reason);
+    });
+});

@@ -410,16 +410,41 @@ fishAudio.user.get_package()
 
 ### Errors
 
-An HTTP request the API refuses throws a `FishAudioError` with `statusCode`, `body` and `rawResponse`. So does a refused realtime speech-to-text connection, thrown from the loop. A refused realtime text-to-speech connection does not yet: it emits a plain `Error` without them. When you contact support, include the trace id and the error code. Either can be absent.
+An HTTP request the API refuses throws a subclass of `FishAudioError` for its status, with the API's reason as the message (`HTTP 404: Model not found`) and `statusCode`, `body` and `rawResponse`:
+
+| Status | Class |
+|---|---|
+| 400 | `BadRequestError` |
+| 401 | `UnauthorizedError` |
+| 402 | `PaymentRequiredError` |
+| 403 | `ForbiddenError` |
+| 404 | `NotFoundError` |
+| 422 | `UnprocessableEntityError` |
+| 425 | `TooEarlyError` |
+| 429 | `TooManyRequestsError` |
+| 500–599 | `ServerError` |
+| any other | `FishAudioError` |
+
+`body` is the JSON the API sent, the text when it is not JSON (such as a proxy's error page), or `undefined` when it could not be read (then `cause` is the read error). It is typed `unknown`: check it before reading a field such as `body.request_id`.
+
+An HTTP request answered with 408, 429 or 5xx is retried twice before the error is thrown (`maxRetries`). An HTTP request that gets no response headers within its timeout (`timeoutInSeconds`, 240 s by default) throws `FishAudioTimeoutError` (`name` is `"TimeoutError"`). The timeout applies to each attempt and starts once the header functions have resolved. A request stopped by your `abortSignal` before a status arrives throws a `FishAudioError` with the message `The user aborted a request`; once a status has been received, the status error wins over a later abort, with the abort as `cause`. An error thrown by a header function is wrapped in a `FishAudioError` carrying its message.
+
+Not every error is a `FishAudioError`. An invalid argument the SDK checks itself, such as a `keyterms` that is not an array, throws a plain `TypeError` before any request. The audio stream that `textToSpeech.convert()` returns is the response body: aborting it, or a connection lost while you read it, surfaces the error of the stream itself, which the runtime decides (for an abort, the runtime's own abort error).
+
+`instanceof` does not hold between the package's CommonJS and ES module builds: an error thrown by one build (for example through a CommonJS dependency) is not an instance of the class imported from the other. `statusCode` is the check that works across that boundary.
+
+A refused realtime speech-to-text connection throws a `FishAudioError` with `statusCode`, `body` and `rawResponse`, from the loop (`BadRequestError`, `UnauthorizedError`, `ForbiddenError` or `NotFoundError` for 400, 401, 403 and 404). A refused realtime text-to-speech connection does not yet: it emits a plain `Error` without them. When you contact support, include the trace id and the error code. Either can be absent.
 
 ```ts
-import { FishAudioError } from "fish-audio";
+import { FishAudioError, NotFoundError } from "fish-audio";
 
 try {
-    await client.textToSpeech.convert({ text: "Hello" });
+    await client.voices.get("voice-id");
 } catch (err) {
-    if (err instanceof FishAudioError) {
-        console.error(err.rawResponse?.headers.get("x-fish-trace-id"), err.rawResponse?.headers.get("x-fish-error-code"));
+    if (err instanceof NotFoundError) {
+        // the voice does not exist
+    } else if (err instanceof FishAudioError) {
+        console.error(err.message, err.rawResponse?.headers.get("x-fish-trace-id"), err.rawResponse?.headers.get("x-fish-error-code"));
     }
 }
 ```

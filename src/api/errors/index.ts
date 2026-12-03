@@ -4,3 +4,6 @@ export * from "./ForbiddenError.js";
 export * from "./NotFoundError.js";
 export * from "./TooEarlyError.js";
 export * from "./UnauthorizedError.js";
+export * from "./PaymentRequiredError.js";
+export * from "./TooManyRequestsError.js";
+export * from "./ServerError.js";
