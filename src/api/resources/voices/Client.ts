@@ -10,6 +10,7 @@ import { UpdateModelRequest } from "./requests/UpdateModelRequest.js";
 import { ModelListResponse } from "./types/ModelListResponse.js";
 import { DeleteVoiceResponse } from "./types/DeleteVoiceResponse.js";
 import { UpdateVoiceResponse } from "./types/UpdateVoiceResponse.js";
+import { appendList } from "./appendList.js";
 
 export declare namespace Voices {
     export interface Options {
@@ -378,7 +379,7 @@ export class Voices {
         }
 
         if (request.tags != null) {
-            _request.append("tags", request.tags);
+            appendList(_request, "tags", request.tags);
         }
 
         const _maybeEncodedRequest = await _request.getRequest();
