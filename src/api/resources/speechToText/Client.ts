@@ -103,7 +103,11 @@ export class SpeechToText {
         }
 
         // One form field per term: the API reads a comma-joined string as a
-        // single term and refuses it.
+        // single term and refuses it. A string from untyped code would be
+        // iterated character by character, so it is refused here.
+        if (request.keyterms != null && !Array.isArray(request.keyterms)) {
+            throw new TypeError("keyterms must be an array of strings, such as [\"Acme\"].");
+        }
         for (const term of request.keyterms ?? []) {
             _request.append("keyterms", term);
         }
