@@ -119,6 +119,7 @@ export async function fetcherImpl<R = unknown>(args: Fetcher.Args): Promise<APIR
                     args.duplex,
                 ),
             args.maxRetries,
+            args.abortSignal,
         );
     } catch (error) {
         if (error instanceof RequestAborted) {

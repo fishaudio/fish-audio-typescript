@@ -6,7 +6,6 @@ import { httpErrorMessage, withResponse } from "../../errors/httpErrorMessage.js
 export class TooManyRequestsError extends errors.FishAudioError {
     constructor(body?: unknown, rawResponse?: core.RawResponse) {
         super({ message: httpErrorMessage(429, body, rawResponse?.statusText) });
-        Object.setPrototypeOf(this, new.target.prototype);
         this.name = "TooManyRequestsError";
         withResponse(this, 429, body, rawResponse);
     }

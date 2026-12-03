@@ -426,9 +426,9 @@ export class RealtimeSTTStream implements AsyncIterableIterator<RealtimeSTTEvent
             "unexpected-response",
             this.#guarded((request: ClientRequest, response: IncomingMessage) => {
                 void readRefusalBody(response).then(
-                    this.#guarded((body: unknown) => {
+                    this.#guarded(({ body, cause }: { body: unknown; cause?: Error }) => {
                         request.destroy();
-                        this.#end(handshakeError(params.url, response, body));
+                        this.#end(handshakeError(params.url, response, body, cause));
                     }),
                 );
             }),
@@ -770,7 +770,7 @@ function connectionError(prefix: string, cause: Error): RealtimeSTTError {
 }
 
 /** The error for a WebSocket handshake the server answered with an HTTP response instead of an upgrade. */
-function handshakeError(url: string, response: IncomingMessage, body: unknown): FishAudioError {
+function handshakeError(url: string, response: IncomingMessage, body: unknown, cause?: Error): FishAudioError {
     const headers = new Headers();
     for (const [name, value] of Object.entries(response.headers)) {
         for (const item of Array.isArray(value) ? value : value === undefined ? [] : [value]) {
@@ -787,7 +787,7 @@ function handshakeError(url: string, response: IncomingMessage, body: unknown): 
         url,
     };
     // The same class per status as HTTP requests.
-    const error = statusError(statusCode, body, rawResponse);
+    const error = statusError(statusCode, body, rawResponse, cause);
     if (statusCode < 400) {
         // Such as a proxy's redirect: not an API error, but no upgrade either.
         error.message = `The realtime connection was refused: ${error.message}`;
@@ -813,33 +813,60 @@ function upgradeResponse(url: string, response: IncomingMessage): RawResponse {
     };
 }
 
-function readRefusalBody(response: IncomingMessage): Promise<unknown> {
+/**
+ * The body of a refused handshake: JSON, or text, or `undefined` when it is
+ * not plain readable text (a `Content-Encoding` such as gzip, which is not
+ * decoded here, or bytes that are not UTF-8). `cause` says why it could not be
+ * read when it could not (an error, or the response ended early).
+ */
+function readRefusalBody(response: IncomingMessage): Promise<{ body: unknown; cause?: Error }> {
     return new Promise((resolve) => {
         const chunks: Buffer[] = [];
         let size = 0;
-        const finish = (): void => {
+        let settled = false;
+        const finish = (cause?: Error): void => {
+            if (settled) return;
+            settled = true;
             clearTimeout(timer);
-            const text = Buffer.concat(chunks).toString("utf8");
-            if (text === "") {
-                resolve(undefined);
+            const encoding = response.headers["content-encoding"];
+            if (encoding !== undefined && encoding.trim().toLowerCase() !== "identity") {
+                resolve(cause ? { body: undefined, cause } : { body: undefined });
                 return;
             }
+            let text: string;
             try {
-                resolve(JSON.parse(text));
+                // `stream` leaves out a character cut at the size limit instead
+                // of failing on it; any other invalid byte still fails.
+                text = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks), { stream: true });
             } catch {
-                resolve(text);
+                resolve(cause ? { body: undefined, cause } : { body: undefined });
+                return;
             }
+            let body: unknown = undefined;
+            if (text !== "") {
+                try {
+                    body = JSON.parse(text);
+                } catch {
+                    body = text;
+                }
+            }
+            resolve(cause ? { body, cause } : { body });
         };
-        const timer = setTimeout(finish, CLOSE_TIMEOUT_MS);
+        const timer = setTimeout(
+            () => finish(new Error("The refusal body was not received in time.")),
+            CLOSE_TIMEOUT_MS,
+        );
         response.on("data", (chunk: Buffer) => {
             size += chunk.length;
             if (size <= MAX_REFUSAL_BODY_BYTES) {
                 chunks.push(chunk);
             }
         });
-        response.once("end", finish);
-        response.once("error", finish);
-        response.once("close", finish);
+        response.once("end", () => finish());
+        response.once("error", (error: Error) => finish(error));
+        response.once("close", () =>
+            finish(response.complete ? undefined : new Error("The refusal body ended before it was complete.")),
+        );
     });
 }
 

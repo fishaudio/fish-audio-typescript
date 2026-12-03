@@ -9,7 +9,6 @@ import { FishAudioError } from "./FishAudioError.js";
 export class FishAudioAbortError extends FishAudioError {
     constructor(cause?: unknown, rawResponse?: core.RawResponse) {
         super({ message: "The user aborted a request", ...(rawResponse != null ? { rawResponse } : {}) });
-        Object.setPrototypeOf(this, new.target.prototype);
         this.name = "AbortError";
         if (cause !== undefined) {
             this.cause = cause;

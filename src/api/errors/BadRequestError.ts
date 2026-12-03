@@ -17,7 +17,6 @@ export interface BadRequestErrorBody {
 export class BadRequestError extends errors.FishAudioError {
     constructor(body: BadRequestErrorBody, rawResponse?: core.RawResponse) {
         super({ message: httpErrorMessage(400, body, rawResponse?.statusText) });
-        Object.setPrototypeOf(this, new.target.prototype);
         this.name = "BadRequestError";
         withResponse(this, 400, body, rawResponse);
     }

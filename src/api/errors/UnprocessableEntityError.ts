@@ -31,7 +31,6 @@ export interface HttpValidationError {
 export class UnprocessableEntityError extends errors.FishAudioError {
     constructor(body: HttpValidationError, rawResponse?: core.RawResponse) {
         super({ message: httpErrorMessage(422, body, rawResponse?.statusText) });
-        Object.setPrototypeOf(this, new.target.prototype);
         this.name = "UnprocessableEntityError";
         withResponse(this, 422, body, rawResponse);
     }

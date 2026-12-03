@@ -21,7 +21,15 @@ export function withResponse<E extends FishAudioError>(
  * else the status text, as the Python SDK prints it.
  */
 export function httpErrorMessage(statusCode: number, body: unknown, statusText?: string): string {
-    return `HTTP ${statusCode}: ${reasonOf(body) ?? (statusText || "Request failed")}`;
+    let reason: string | undefined;
+    try {
+        reason = reasonOf(body);
+    } catch {
+        // A body of a shape not foreseen here never costs the caller the error:
+        // fall back to the status text.
+        reason = undefined;
+    }
+    return `HTTP ${statusCode}: ${reason || statusText || "Request failed"}`;
 }
 
 function reasonOf(body: unknown): string | undefined {
@@ -51,7 +59,11 @@ function describeDetail(item: unknown): string {
     if (item != null && typeof item === "object") {
         const { loc, msg } = item as { loc?: unknown; msg?: unknown };
         if (typeof msg === "string") {
-            return Array.isArray(loc) && loc.length > 0 ? `${loc.join(".")}: ${msg}` : msg;
+            const path =
+                Array.isArray(loc) && loc.length > 0 && loc.every((part) => typeof part === "string" || typeof part === "number")
+                    ? loc.join(".")
+                    : undefined;
+            return path ? `${path}: ${msg}` : msg;
         }
     }
     return typeof item === "string" ? item : toJson(item);

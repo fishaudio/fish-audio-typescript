@@ -9,7 +9,6 @@ import { httpErrorMessage, withResponse } from "../../errors/httpErrorMessage.js
 export class ServerError extends errors.FishAudioError {
     constructor(statusCode: number, body?: unknown, rawResponse?: core.RawResponse) {
         super({ message: httpErrorMessage(statusCode, body, rawResponse?.statusText) });
-        Object.setPrototypeOf(this, new.target.prototype);
         this.name = "ServerError";
         withResponse(this, statusCode, body, rawResponse);
     }

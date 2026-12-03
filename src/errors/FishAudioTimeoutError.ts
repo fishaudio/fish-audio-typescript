@@ -9,7 +9,6 @@ import { FishAudioError } from "./FishAudioError.js";
 export class FishAudioTimeoutError extends FishAudioError {
     constructor(message: string, rawResponse?: core.RawResponse) {
         super({ message, ...(rawResponse != null ? { rawResponse } : {}) });
-        Object.setPrototypeOf(this, new.target.prototype);
         this.name = "TimeoutError";
     }
 }

@@ -6,7 +6,6 @@ import { httpErrorMessage, withResponse } from "../../errors/httpErrorMessage.js
 export class ForbiddenError extends errors.FishAudioError {
     constructor(body?: unknown, rawResponse?: core.RawResponse) {
         super({ message: httpErrorMessage(403, body, rawResponse?.statusText) });
-        Object.setPrototypeOf(this, new.target.prototype);
         this.name = "ForbiddenError";
         withResponse(this, 403, body, rawResponse);
     }

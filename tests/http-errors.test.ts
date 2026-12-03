@@ -353,3 +353,72 @@ describe("error classes", () => {
     });
 });
 
+describe("odd bodies never cost the error", () => {
+    it.each([
+        ["an object in loc", { detail: [{ loc: ["body", { x: 1 }], msg: "Field required" }] }, "HTTP 422: Field required"],
+        ["errors that is not an array", { status: 422, message: "Bad page", errors: "nope" }, "HTTP 422: Bad page"],
+        ["message that is an object", { message: { text: "x" } }, 'HTTP 422: {"message":{"text":"x"}}'],
+        ["detail of mixed items", { detail: [null, 3, "plain", { msg: 5 }] }, 'HTTP 422: null; 3; plain; {"msg":5}'],
+    ])("keeps the 422 class, status and trace header with %s", async (_name, body, message) => {
+        const fish = await serve(answer(422, JSON.stringify(body)));
+        const error = await failure(fish.voices.get("abc"));
+        expect(error).toBeInstanceOf(UnprocessableEntityError);
+        expect(error.statusCode).toBe(422);
+        expect(error.message).toBe(message);
+        expect(error.rawResponse?.headers.get("x-fish-trace-id")).toBe("trace-1");
+    });
+});
+
+describe("cancelling", () => {
+    it("ends a retry wait at once, before any header function runs again", async () => {
+        let headerCalls = 0;
+        const fish = await serve((_request, response) => {
+            response.writeHead(429, { "Content-Type": "application/json", "Retry-After": "1" });
+            response.end(JSON.stringify({ message: "slow down" }));
+        });
+        const controller = new AbortController();
+        const started = Date.now();
+        const pending = failure(
+            fish.voices.get("abc", {
+                abortSignal: controller.signal,
+                headers: {
+                    "X-Token": () => {
+                        if (++headerCalls > 1) throw new Error("no token");
+                        return "token";
+                    },
+                },
+            }),
+        );
+        setTimeout(() => controller.abort(), 100);
+        const error = await pending;
+        expect(error).toBeInstanceOf(FishAudioAbortError);
+        expect(error.cause).toBe(controller.signal.reason);
+        expect(Date.now() - started).toBeLessThan(800);
+        expect(headerCalls).toBe(1);
+    });
+
+    it("still waits and retries as before when nobody cancels", async () => {
+        let requests = 0;
+        const fish = await serve((_request, response) => {
+            requests++;
+            response.writeHead(requests === 1 ? 429 : 200, { "Content-Type": "application/json", "Retry-After": "1" });
+            response.end(JSON.stringify(requests === 1 ? { message: "slow down" } : { _id: "abc" }));
+        });
+        const started = Date.now();
+        const voice = await fish.voices.get("abc", { abortSignal: new AbortController().signal });
+        expect(voice._id).toBe("abc");
+        expect(requests).toBe(2);
+        expect(Date.now() - started).toBeGreaterThanOrEqual(950);
+    });
+
+    it("reports a request error as itself even when the caller's signal has already fired", async () => {
+        const fish = await serve(answer(200, "{}"));
+        const controller = new AbortController();
+        controller.abort();
+        const error = await failure(fish.voices.get("abc", { abortSignal: controller.signal, headers: { "bad header": "x" } }));
+        expect(error).not.toBeInstanceOf(FishAudioAbortError);
+        expect(error.constructor).toBe(FishAudioError);
+        expect(error.message).toMatch(/header/i);
+    });
+});
+
