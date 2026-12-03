@@ -4,6 +4,7 @@ import { mergeHeaders, mergeOnlyDefinedHeaders } from "../../../core/headers.js"
 import * as errors from "../../../errors/index.js";
 import * as apiErrors from "../../../api/errors/index.js";
 import { STTRequest } from "./requests/STTRequest.js";
+import { checkingModel } from "../deprecatedModels.js";
 import { STTResponse } from "./types/STTResponse.js";
 
 export declare namespace SpeechToText {
@@ -95,6 +96,7 @@ export class SpeechToText {
         if (request.model != null) {
             _headers = withModelHeader(_headers, request.model);
         }
+        _headers = checkingModel("asr", _headers);
         const _response = await core.fetcher({
             url: core.url.join(
                 (await core.Supplier.get(this._options.baseUrl)) ??

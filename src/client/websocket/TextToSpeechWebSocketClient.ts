@@ -8,6 +8,7 @@ import { withUserAgent } from "../../core/userAgent.js";
 import { TTSRequest } from "../../api/resources/textToSpeech/requests/TTSRequest.js";
 import { Backends } from "../../api/resources/textToSpeech/Client.js";
 import { handshakeHeaders } from "./handshakeHeaders.js";
+import { warnIfDeprecatedModel } from "../../api/resources/deprecatedModels.js";
 
 /**
  * Text-to-Speech WebSocket client.
@@ -93,6 +94,8 @@ export class TextToSpeechWebSocket extends TextToSpeech {
             }),
         );
 
+        // The handshake always sends `backend` as the model.
+        warnIfDeprecatedModel("tts", backend);
         return new Promise((resolve) => {
             const websocket = new WebSocket(uri, { headers });
 
