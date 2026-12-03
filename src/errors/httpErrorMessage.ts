@@ -1,0 +1,43 @@
+import { toJson } from "../core/json.js";
+
+/**
+ * The message of an error for an HTTP status: `HTTP 404: Model not found`.
+ * The reason is the body's `message`, else its `detail`, else the body itself,
+ * else the status text, as the Python SDK prints it.
+ */
+export function httpErrorMessage(statusCode: number, body: unknown, statusText?: string): string {
+    return `HTTP ${statusCode}: ${reasonOf(body) ?? (statusText || "Request failed")}`;
+}
+
+function reasonOf(body: unknown): string | undefined {
+    if (body == null) {
+        return undefined;
+    }
+    if (typeof body === "string") {
+        return body.trim() || undefined;
+    }
+    if (typeof body === "object" && !Array.isArray(body)) {
+        const { message, detail } = body as { message?: unknown; detail?: unknown };
+        if (typeof message === "string" && message.length > 0) {
+            return message;
+        }
+        if (typeof detail === "string" && detail.length > 0) {
+            return detail;
+        }
+        if (Array.isArray(detail) && detail.length > 0) {
+            // A validation error list: `body.voices: Field required; title: …`.
+            return detail.map(describeDetail).join("; ");
+        }
+    }
+    return toJson(body);
+}
+
+function describeDetail(item: unknown): string {
+    if (item != null && typeof item === "object") {
+        const { loc, msg } = item as { loc?: unknown; msg?: unknown };
+        if (typeof msg === "string") {
+            return Array.isArray(loc) && loc.length > 0 ? `${loc.join(".")}: ${msg}` : msg;
+        }
+    }
+    return typeof item === "string" ? item : toJson(item);
+}

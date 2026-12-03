@@ -1,8 +1,10 @@
-const TIMEOUT = "timeout";
-
 export function getTimeoutSignal(timeoutMs: number): { signal: AbortSignal; abortId: NodeJS.Timeout } {
     const controller = new AbortController();
-    const abortId = setTimeout(() => controller.abort(TIMEOUT), timeoutMs);
+    // The reason `AbortSignal.timeout()` gives, so `fetch` rejects with an error named "TimeoutError".
+    const abortId = setTimeout(
+        () => controller.abort(new DOMException("The request timed out.", "TimeoutError")),
+        timeoutMs,
+    );
     return { signal: controller.signal, abortId };
 }
 

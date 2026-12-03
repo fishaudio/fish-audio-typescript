@@ -1,0 +1,219 @@
+/// <reference types="node" />
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+    BadRequestError,
+    FishAudioAbortError,
+    FishAudioClient,
+    FishAudioError,
+    FishAudioTimeoutError,
+    ForbiddenError,
+    NotFoundError,
+    PaymentRequiredError,
+    ServerError,
+    TooManyRequestsError,
+    UnauthorizedError,
+    UnprocessableEntityError,
+} from "../src/index.js";
+
+type Handler = (request: IncomingMessage, response: ServerResponse) => void;
+
+const servers: Server[] = [];
+
+afterEach(async () => {
+    for (const server of servers.splice(0)) {
+        server.closeAllConnections();
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+});
+
+async function serve(handler: Handler): Promise<FishAudioClient> {
+    const server = createServer((request, response) => {
+        // Read the request body first, so the client never sees a reset.
+        request.resume();
+        request.on("end", () => handler(request, response));
+    });
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as AddressInfo;
+    return new FishAudioClient({ apiKey: "key", baseUrl: `http://127.0.0.1:${port}` });
+}
+
+function answer(status: number, body: string, contentType = "application/json"): Handler {
+    return (_request, response) => {
+        response.writeHead(status, { "Content-Type": contentType, "X-Fish-Trace-Id": "trace-1" });
+        response.end(body);
+    };
+}
+
+/** The error a request rejects with. */
+async function failure(promise: Promise<unknown>): Promise<FishAudioError> {
+    try {
+        await promise;
+    } catch (error) {
+        return error as FishAudioError;
+    }
+    throw new Error("the request did not fail");
+}
+
+const NO_RETRY = { maxRetries: 0 };
+
+describe("HTTP status errors", () => {
+    it.each([
+        [400, BadRequestError, { message: "Reference not found", status: 400 }, "HTTP 400: Reference not found"],
+        [401, UnauthorizedError, { status: 401, message: "Invalid token" }, "HTTP 401: Invalid token"],
+        [402, PaymentRequiredError, { status: 402, message: "Insufficient API credit" }, "HTTP 402: Insufficient API credit"],
+        [403, ForbiddenError, { status: 403, message: "Forbidden" }, "HTTP 403: Forbidden"],
+        [404, NotFoundError, { status: 404, message: "Model not found" }, "HTTP 404: Model not found"],
+        [
+            422,
+            UnprocessableEntityError,
+            {
+                status: 422,
+                message: "page_size: Must be at least 1",
+                errors: [{ field: "page_size", in: "query", code: "out_of_range", message: "Must be at least 1" }],
+            },
+            "HTTP 422: page_size: Must be at least 1",
+        ],
+        [429, TooManyRequestsError, { status: 429, message: "Too many requests" }, "HTTP 429: Too many requests"],
+        [500, ServerError, { message: "Internal error" }, "HTTP 500: Internal error"],
+        [503, ServerError, { message: "Unavailable" }, "HTTP 503: Unavailable"],
+    ] as const)("%i is a %O with the API's reason", async (status, cls, body, message) => {
+        const fish = await serve(answer(status, JSON.stringify(body)));
+        const error = await failure(fish.voices.get("abc", NO_RETRY));
+
+        expect(error).toBeInstanceOf(cls);
+        expect(error).toBeInstanceOf(FishAudioError);
+        expect(error.message).toBe(message);
+        expect(error.name).toBe(cls.name);
+        expect(error.statusCode).toBe(status);
+        expect(error.body).toEqual(body);
+        expect(error.rawResponse?.status).toBe(status);
+        expect(error.rawResponse?.headers.get("x-fish-trace-id")).toBe("trace-1");
+    });
+
+    it("uses `detail` when the body has no `message`", async () => {
+        const fish = await serve(answer(400, JSON.stringify({ detail: "Bad text" })));
+        expect((await failure(fish.voices.get("abc"))).message).toBe("HTTP 400: Bad text");
+    });
+
+    it("lists a validation `detail` list by field", async () => {
+        const body = { detail: [{ loc: ["body", "voices"], msg: "Field required", type: "missing" }, { loc: [], msg: "Other" }] };
+        const fish = await serve(answer(422, JSON.stringify(body)));
+        const error = await failure(fish.voices.get("abc"));
+        expect(error).toBeInstanceOf(UnprocessableEntityError);
+        expect(error.message).toBe("HTTP 422: body.voices: Field required; Other");
+    });
+
+    it("prefers `message` to `detail`", async () => {
+        const fish = await serve(answer(400, JSON.stringify({ message: "From message", detail: "From detail" })));
+        expect((await failure(fish.voices.get("abc"))).message).toBe("HTTP 400: From message");
+    });
+
+    it("gives a JSON body without a reason as JSON", async () => {
+        const fish = await serve(answer(400, JSON.stringify({ error: "x" })));
+        expect((await failure(fish.voices.get("abc"))).message).toBe('HTTP 400: {"error":"x"}');
+    });
+
+    it("gives a text body as the reason, and another status as FishAudioError", async () => {
+        const fish = await serve(answer(415, "Entity body in unsupported format", "text/plain; charset=utf-8"));
+        const error = await failure(fish.voices.get("abc"));
+        expect(error.constructor).toBe(FishAudioError);
+        expect(error.message).toBe("HTTP 415: Entity body in unsupported format");
+        expect(error.statusCode).toBe(415);
+        expect(error.body).toBe("Entity body in unsupported format");
+    });
+
+    it("gives the status text for an empty body", async () => {
+        const fish = await serve(answer(500, ""));
+        const error = await failure(fish.voices.get("abc", NO_RETRY));
+        expect(error).toBeInstanceOf(ServerError);
+        expect(error.message).toBe("HTTP 500: Internal Server Error");
+    });
+
+    it("keeps the status of a JSON response whose body does not parse", async () => {
+        const fish = await serve(answer(502, "<html>Bad gateway</html>"));
+        const error = await failure(fish.voices.get("abc", NO_RETRY));
+        expect(error).toBeInstanceOf(ServerError);
+        expect(error.statusCode).toBe(502);
+        expect(error.body).toBe("<html>Bad gateway</html>");
+        expect(error.message).toBe("HTTP 502: <html>Bad gateway</html>");
+    });
+
+    it("maps every HTTP method the same way", async () => {
+        const fish = await serve(answer(404, JSON.stringify({ status: 404, message: "Model not found" })));
+        const audio = new File([new Uint8Array(1)], "a.wav");
+        const calls: Array<[string, () => Promise<unknown>]> = [
+            ["voices.search", () => fish.voices.search({})],
+            ["voices.get", () => fish.voices.get("abc")],
+            ["voices.delete", () => fish.voices.delete("abc")],
+            ["voices.update", () => fish.voices.update("abc", { title: "x" })],
+            ["voices.ivc.create", () => fish.voices.ivc.create({ title: "x", voices: [audio] })],
+            ["textToSpeech.convert", () => fish.textToSpeech.convert({ text: "hi" }, "s2.1-pro")],
+            ["speechToText.convert", () => fish.speechToText.convert({ audio, model: "transcribe-2-pro" })],
+            ["user.get_api_credit", () => fish.user.get_api_credit()],
+            ["user.get_package", () => fish.user.get_package()],
+        ];
+        for (const [name, call] of calls) {
+            const error = await failure(call());
+            expect([name, error instanceof NotFoundError, error.message]).toEqual([name, true, "HTTP 404: Model not found"]);
+        }
+    });
+
+    it("still retries 429 and 5xx twice by default", async () => {
+        let requests = 0;
+        const fish = await serve((request, response) => {
+            requests++;
+            answer(503, JSON.stringify({ message: "Unavailable" }))(request, response);
+        });
+        const error = await failure(fish.voices.get("abc"));
+        expect(error).toBeInstanceOf(ServerError);
+        expect(requests).toBe(3);
+    }, 15_000);
+});
+
+describe("timeouts and aborts", () => {
+    /** A server that accepts requests and never answers. */
+    const silent: Handler = () => {};
+
+    it("throws FishAudioTimeoutError on a timeout", async () => {
+        const fish = await serve(silent);
+        const error = await failure(fish.voices.search({}, { timeoutInSeconds: 0.2, maxRetries: 0 }));
+        expect(error).toBeInstanceOf(FishAudioTimeoutError);
+        expect(error).toBeInstanceOf(FishAudioError);
+        expect(error.name).toBe("TimeoutError");
+        expect(error.message).toBe("Timeout exceeded when calling GET /model.");
+    });
+
+    it("throws FishAudioAbortError, named AbortError, when the caller aborts", async () => {
+        const fish = await serve(silent);
+        const controller = new AbortController();
+        const pending = failure(fish.voices.get("abc", { abortSignal: controller.signal, maxRetries: 0 }));
+        setTimeout(() => controller.abort(), 50);
+        const error = await pending;
+        expect(error).toBeInstanceOf(FishAudioAbortError);
+        expect(error).toBeInstanceOf(FishAudioError);
+        expect(error.name).toBe("AbortError");
+        expect(error.message).toBe("The user aborted a request");
+        expect(error.cause).toBe(controller.signal.reason);
+    });
+
+    it("keeps the caller's abort reason as `cause`", async () => {
+        const fish = await serve(silent);
+        const controller = new AbortController();
+        const reason = new Error("user left");
+        controller.abort(reason);
+        const error = await failure(fish.voices.get("abc", { abortSignal: controller.signal }));
+        expect(error).toBeInstanceOf(FishAudioAbortError);
+        expect(error.cause).toBe(reason);
+    });
+
+    it("treats the caller's own timeout signal as an abort, not as the SDK's timeout", async () => {
+        const fish = await serve(silent);
+        const signal = AbortSignal.timeout(50);
+        const error = await failure(fish.voices.get("abc", { abortSignal: signal, maxRetries: 0 }));
+        expect(error).toBeInstanceOf(FishAudioAbortError);
+        expect((error.cause as DOMException).name).toBe("TimeoutError");
+    });
+});

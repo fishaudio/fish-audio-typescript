@@ -32,7 +32,7 @@ export declare namespace Fetcher {
         endpointMetadata?: EndpointMetadata;
     }
 
-    export type Error = FailedStatusCodeError | NonJsonError | TimeoutError | UnknownError;
+    export type Error = FailedStatusCodeError | NonJsonError | TimeoutError | AbortError | UnknownError;
 
     export interface FailedStatusCodeError {
         reason: "status-code";
@@ -48,6 +48,13 @@ export declare namespace Fetcher {
 
     export interface TimeoutError {
         reason: "timeout";
+    }
+
+    /** The caller's `abortSignal` stopped the request. */
+    export interface AbortError {
+        reason: "abort";
+        /** The signal's `reason`. */
+        cause: unknown;
     }
 
     export interface UnknownError {
@@ -133,12 +140,13 @@ export async function fetcherImpl<R = unknown>(args: Fetcher.Args): Promise<APIR
             return {
                 ok: false,
                 error: {
-                    reason: "unknown",
-                    errorMessage: "The user aborted a request",
+                    reason: "abort",
+                    cause: args.abortSignal.reason,
                 },
                 rawResponse: abortRawResponse,
             };
-        } else if (error instanceof Error && error.name === "AbortError") {
+        } else if (isNamed(error, "TimeoutError") || isNamed(error, "AbortError")) {
+            // The request timeout aborts with a "TimeoutError" (signals.ts).
             return {
                 ok: false,
                 error: {
@@ -166,6 +174,11 @@ export async function fetcherImpl<R = unknown>(args: Fetcher.Args): Promise<APIR
             rawResponse: unknownRawResponse,
         };
     }
+}
+
+/** An `Error` or a `DOMException` (not an `Error` subclass in every runtime) with this name. */
+function isNamed(error: unknown, name: string): boolean {
+    return error != null && typeof error === "object" && (error as { name?: unknown }).name === name;
 }
 
 export const fetcher: FetchFunction = fetcherImpl;

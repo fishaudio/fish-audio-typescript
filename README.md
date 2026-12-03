@@ -332,7 +332,7 @@ await stream.keepalive(); // a session closes after 30 seconds without any clien
 Errors are thrown from the loop:
 
 - `RealtimeSTTError` when the server ends the session or the connection is lost. It carries `errorType` (such as `unsupported_audio`), `statusCode`, `requestId` and the WebSocket `closeCode`.
-- `UnauthorizedError`, or `FishAudioError` with a `statusCode` such as 402 or 429, when the connection is refused.
+- The class for the HTTP status when the connection is refused, such as `UnauthorizedError` or `PaymentRequiredError` (see [Errors](#errors)).
 - The audio source's own error when the audio source throws.
 
 An error the session survives arrives as an `error` event with `recoverable: true` instead.
@@ -410,16 +410,34 @@ fishAudio.user.get_package()
 
 ### Errors
 
-An HTTP request the API refuses throws a `FishAudioError` with `statusCode`, `body` and `rawResponse`. So does a refused realtime speech-to-text connection, thrown from the loop. A refused realtime text-to-speech connection does not yet: it emits a plain `Error` without them. When you contact support, include the trace id and the error code. Either can be absent.
+Every error the SDK throws for a request is a `FishAudioError`. An HTTP request the API refuses throws a subclass for its status, with the API's reason as the message (`HTTP 404: Model not found`) and `statusCode`, `body` and `rawResponse`:
+
+| Status | Class |
+|---|---|
+| 400 | `BadRequestError` |
+| 401 | `UnauthorizedError` |
+| 402 | `PaymentRequiredError` |
+| 403 | `ForbiddenError` |
+| 404 | `NotFoundError` |
+| 422 | `UnprocessableEntityError` |
+| 429 | `TooManyRequestsError` |
+| 500–599 | `ServerError` |
+| any other | `FishAudioError` |
+
+429 and 5xx are retried twice before they are thrown (`maxRetries`). A request that gets no response headers within its timeout (`timeoutInSeconds`, 240 s by default) throws `FishAudioTimeoutError` (`name` is `"TimeoutError"`); one stopped by your `abortSignal` throws `FishAudioAbortError` (`name` is `"AbortError"`, as for an aborted `fetch`; `cause` is the signal's reason).
+
+A refused realtime speech-to-text connection throws the same classes, from the loop. A refused realtime text-to-speech connection does not yet: it emits a plain `Error` without them. When you contact support, include the trace id and the error code. Either can be absent.
 
 ```ts
-import { FishAudioError } from "fish-audio";
+import { FishAudioError, NotFoundError } from "fish-audio";
 
 try {
-    await client.textToSpeech.convert({ text: "Hello" });
+    await client.voices.get("voice-id");
 } catch (err) {
-    if (err instanceof FishAudioError) {
-        console.error(err.rawResponse?.headers.get("x-fish-trace-id"), err.rawResponse?.headers.get("x-fish-error-code"));
+    if (err instanceof NotFoundError) {
+        // the voice does not exist
+    } else if (err instanceof FishAudioError) {
+        console.error(err.message, err.rawResponse?.headers.get("x-fish-trace-id"), err.rawResponse?.headers.get("x-fish-error-code"));
     }
 }
 ```

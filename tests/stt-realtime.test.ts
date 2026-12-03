@@ -10,6 +10,9 @@ import {
     FishAudioError,
     RealtimeSTTError,
     UnauthorizedError,
+    PaymentRequiredError,
+    TooManyRequestsError,
+    ServerError,
     type RealtimeSTTAudioInput,
     type RealtimeSTTEvent,
     type RealtimeSTTRequest,
@@ -792,8 +795,9 @@ describe("realtime STT errors", () => {
 
     it.each([
         [401, UnauthorizedError],
-        [402, FishAudioError],
-        [429, FishAudioError],
+        [402, PaymentRequiredError],
+        [429, TooManyRequestsError],
+        [503, ServerError],
     ])("a handshake refused with %i throws the SDK's API error", async (status, errorClass) => {
         const server = await serve(() => {}, {
             refuse: { status, body: JSON.stringify({ status, message: "refused" }) },
@@ -808,7 +812,9 @@ describe("realtime STT errors", () => {
 
         expect(events).toEqual([]);
         expect(error).toBeInstanceOf(errorClass);
+        expect(error).toBeInstanceOf(FishAudioError);
         expect(error).not.toBeInstanceOf(RealtimeSTTError);
+        expect(error.message).toBe(`HTTP ${status}: refused`);
         expect(error.statusCode).toBe(status);
         expect(error.body).toEqual({ status, message: "refused" });
         expect(error.rawResponse.status).toBe(status);

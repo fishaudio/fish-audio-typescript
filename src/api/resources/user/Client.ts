@@ -5,6 +5,7 @@ import * as errors from "../../../errors/index.js";
 import * as apiErrors from "../../../api/errors/index.js";
 import { APICreditResponse } from "./types/APICreditResponse.js";
 import { PackageResponse } from "./types/PackageResponse.js";
+import { toFishAudioError } from "../../errors/toFishAudioError.js";
 
 export declare namespace User {
     export interface Options {
@@ -43,7 +44,8 @@ export class User {
     /**
      * Gets the user's API credit
      *
-     * @throws {@link apiErrors.UnprocessableEntityError}
+     * @throws {@link errors.FishAudioError} or a subclass: one per HTTP status (such as {@link apiErrors.NotFoundError}),
+     * {@link errors.FishAudioTimeoutError} on a timeout, {@link errors.FishAudioAbortError} when `abortSignal` aborts.
      *
      * @example
      *     await client.user.get_api_credit()
@@ -88,43 +90,14 @@ export class User {
             };
         }
 
-        if (_response.error.reason === "status-code") {
-            switch (_response.error.statusCode) {
-                case 422:
-                    throw new apiErrors.UnprocessableEntityError(
-                        _response.error.body as apiErrors.HttpValidationError,
-                        _response.rawResponse,
-                    );
-                default:
-                    throw new errors.FishAudioError({
-                        statusCode: _response.error.statusCode,
-                        body: _response.error.body,
-                        rawResponse: _response.rawResponse,
-                    });
-            }
-        }
-
-        switch (_response.error.reason) {
-            case "non-json":
-                throw new errors.FishAudioError({
-                    statusCode: _response.error.statusCode,
-                    body: _response.error.rawBody,
-                    rawResponse: _response.rawResponse,
-                });
-            case "timeout":
-                throw new errors.FishAudioTimeoutError("Timeout exceeded when calling GET /wallet/self/api-credit.");
-            case "unknown":
-                throw new errors.FishAudioError({
-                    message: _response.error.errorMessage,
-                    rawResponse: _response.rawResponse,
-                });
-        }
+        throw toFishAudioError(_response.error, _response.rawResponse, "GET /wallet/self/api-credit");
     }
 
     /**
      * Gets the user's package
      *
-     * @throws {@link apiErrors.UnprocessableEntityError}
+     * @throws {@link errors.FishAudioError} or a subclass: one per HTTP status (such as {@link apiErrors.NotFoundError}),
+     * {@link errors.FishAudioTimeoutError} on a timeout, {@link errors.FishAudioAbortError} when `abortSignal` aborts.
      *
      * @example
      *     await client.user.get_package()
@@ -169,36 +142,6 @@ export class User {
             };
         }
 
-        if (_response.error.reason === "status-code") {
-            switch (_response.error.statusCode) {
-                case 422:
-                    throw new apiErrors.UnprocessableEntityError(
-                        _response.error.body as apiErrors.HttpValidationError,
-                        _response.rawResponse,
-                    );
-                default:
-                    throw new errors.FishAudioError({
-                        statusCode: _response.error.statusCode,
-                        body: _response.error.body,
-                        rawResponse: _response.rawResponse,
-                    });
-            }
-        }
-
-        switch (_response.error.reason) {
-            case "non-json":
-                throw new errors.FishAudioError({
-                    statusCode: _response.error.statusCode,
-                    body: _response.error.rawBody,
-                    rawResponse: _response.rawResponse,
-                });
-            case "timeout":
-                throw new errors.FishAudioTimeoutError("Timeout exceeded when calling GET /wallet/self/package.");
-            case "unknown":
-                throw new errors.FishAudioError({
-                    message: _response.error.errorMessage,
-                    rawResponse: _response.rawResponse,
-                });
-        }
+        throw toFishAudioError(_response.error, _response.rawResponse, "GET /wallet/self/package");
     }
 }

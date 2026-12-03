@@ -11,6 +11,7 @@ import { ModelListResponse } from "./types/ModelListResponse.js";
 import { DeleteVoiceResponse } from "./types/DeleteVoiceResponse.js";
 import { UpdateVoiceResponse } from "./types/UpdateVoiceResponse.js";
 import { appendList } from "./appendList.js";
+import { toFishAudioError } from "../../errors/toFishAudioError.js";
 
 export declare namespace Voices {
     export interface Options {
@@ -60,7 +61,8 @@ export class Voices {
      * @param {ModelListRequest} request
      * @param {Voices.RequestOptions} requestOptions - Request-specific configuration.
      *
-     * @throws {@link apiErrors.UnprocessableEntityError}
+     * @throws {@link errors.FishAudioError} or a subclass: one per HTTP status (such as {@link apiErrors.NotFoundError}),
+     * {@link errors.FishAudioTimeoutError} on a timeout, {@link errors.FishAudioAbortError} when `abortSignal` aborts.
      *
      * @example
      *     await client.voices.search()
@@ -118,37 +120,7 @@ export class Voices {
             };
         }
 
-        if (_response.error.reason === "status-code") {
-            switch (_response.error.statusCode) {
-                case 422:
-                    throw new apiErrors.UnprocessableEntityError(
-                        _response.error.body as apiErrors.HttpValidationError,
-                        _response.rawResponse,
-                    );
-                default:
-                    throw new errors.FishAudioError({
-                        statusCode: _response.error.statusCode,
-                        body: _response.error.body,
-                        rawResponse: _response.rawResponse,
-                    });
-            }
-        }
-
-        switch (_response.error.reason) {
-            case "non-json":
-                throw new errors.FishAudioError({
-                    statusCode: _response.error.statusCode,
-                    body: _response.error.rawBody,
-                    rawResponse: _response.rawResponse,
-                });
-            case "timeout":
-                throw new errors.FishAudioTimeoutError("Timeout exceeded when calling GET /model.");
-            case "unknown":
-                throw new errors.FishAudioError({
-                    message: _response.error.errorMessage,
-                    rawResponse: _response.rawResponse,
-                });
-        }
+        throw toFishAudioError(_response.error, _response.rawResponse, "GET /model");
     }
     
     /**
@@ -157,7 +129,8 @@ export class Voices {
      * @param {string} voiceId - ID of the voice to be used.
      * @param {Voices.RequestOptions} requestOptions - Request-specific configuration.
      *
-     * @throws {@link apiErrors.UnprocessableEntityError}
+     * @throws {@link errors.FishAudioError} or a subclass: one per HTTP status (such as {@link apiErrors.NotFoundError}),
+     * {@link errors.FishAudioTimeoutError} on a timeout, {@link errors.FishAudioAbortError} when `abortSignal` aborts.
      *
      * @example
      *     await client.voices.get("21m00Tcm4TlvDq8ikWAM")
@@ -209,37 +182,7 @@ export class Voices {
             };
         }
 
-        if (_response.error.reason === "status-code") {
-            switch (_response.error.statusCode) {
-                case 422:
-                    throw new apiErrors.UnprocessableEntityError(
-                        _response.error.body as apiErrors.HttpValidationError,
-                        _response.rawResponse,
-                    );
-                default:
-                    throw new errors.FishAudioError({
-                        statusCode: _response.error.statusCode,
-                        body: _response.error.body,
-                        rawResponse: _response.rawResponse,
-                    });
-            }
-        }
-
-        switch (_response.error.reason) {
-            case "non-json":
-                throw new errors.FishAudioError({
-                    statusCode: _response.error.statusCode,
-                    body: _response.error.rawBody,
-                    rawResponse: _response.rawResponse,
-                });
-            case "timeout":
-                throw new errors.FishAudioTimeoutError("Timeout exceeded when calling GET /model/{voice_id}.");
-            case "unknown":
-                throw new errors.FishAudioError({
-                    message: _response.error.errorMessage,
-                    rawResponse: _response.rawResponse,
-                });
-        }
+        throw toFishAudioError(_response.error, _response.rawResponse, "GET /model/{voice_id}");
     }
 
     /**
@@ -248,7 +191,8 @@ export class Voices {
      * @param {string} voiceId - ID of the voice to be used.
      * @param {Voices.RequestOptions} requestOptions - Request-specific configuration.
      *
-     * @throws {@link apiErrors.UnprocessableEntityError}
+     * @throws {@link errors.FishAudioError} or a subclass: one per HTTP status (such as {@link apiErrors.NotFoundError}),
+     * {@link errors.FishAudioTimeoutError} on a timeout, {@link errors.FishAudioAbortError} when `abortSignal` aborts.
      *
      * @example
      *     await client.voices.delete("21m00Tcm4TlvDq8ikWAM")
@@ -300,37 +244,7 @@ export class Voices {
             };
         }
 
-        if (_response.error.reason === "status-code") {
-            switch (_response.error.statusCode) {
-                case 422:
-                    throw new apiErrors.UnprocessableEntityError(
-                        _response.error.body as apiErrors.HttpValidationError,
-                        _response.rawResponse,
-                    );
-                default:
-                    throw new errors.FishAudioError({
-                        statusCode: _response.error.statusCode,
-                        body: _response.error.body,
-                        rawResponse: _response.rawResponse,
-                    });
-            }
-        }
-
-        switch (_response.error.reason) {
-            case "non-json":
-                throw new errors.FishAudioError({
-                    statusCode: _response.error.statusCode,
-                    body: _response.error.rawBody,
-                    rawResponse: _response.rawResponse,
-                });
-            case "timeout":
-                throw new errors.FishAudioTimeoutError("Timeout exceeded when calling DELETE /model/{voice_id}.");
-            case "unknown":
-                throw new errors.FishAudioError({
-                    message: _response.error.errorMessage,
-                    rawResponse: _response.rawResponse,
-                });
-        }
+        throw toFishAudioError(_response.error, _response.rawResponse, "DELETE /model/{voice_id}");
     }
 
     /**
@@ -340,7 +254,8 @@ export class Voices {
      * @param {UpdateModelRequest} request
      * @param {Voices.RequestOptions} requestOptions - Request-specific configuration.
      *
-     * @throws {@link apiErrors.UnprocessableEntityError}
+     * @throws {@link errors.FishAudioError} or a subclass: one per HTTP status (such as {@link apiErrors.NotFoundError}),
+     * {@link errors.FishAudioTimeoutError} on a timeout, {@link errors.FishAudioAbortError} when `abortSignal` aborts.
      *
      * @example
      *     import { createReadStream } from "fs";
@@ -422,39 +337,7 @@ export class Voices {
             };
         }
 
-        if (_response.error.reason === "status-code") {
-            switch (_response.error.statusCode) {
-                case 422:
-                    throw new apiErrors.UnprocessableEntityError(
-                        _response.error.body as apiErrors.HttpValidationError,
-                        _response.rawResponse,
-                    );
-                default:
-                    throw new errors.FishAudioError({
-                        statusCode: _response.error.statusCode,
-                        body: _response.error.body,
-                        rawResponse: _response.rawResponse,
-                    });
-            }
-        }
-
-        switch (_response.error.reason) {
-            case "non-json":
-                throw new errors.FishAudioError({
-                    statusCode: _response.error.statusCode,
-                    body: _response.error.rawBody,
-                    rawResponse: _response.rawResponse,
-                });
-            case "timeout":
-                throw new errors.FishAudioTimeoutError(
-                    "Timeout exceeded when calling PATCH /model/{voice_id}.",
-                );
-            case "unknown":
-                throw new errors.FishAudioError({
-                    message: _response.error.errorMessage,
-                    rawResponse: _response.rawResponse,
-                });
-        }
+        throw toFishAudioError(_response.error, _response.rawResponse, "PATCH /model/{voice_id}");
     }
 
     // /**

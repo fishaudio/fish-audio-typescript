@@ -2,7 +2,7 @@ import WebSocket from "ws";
 import { decode, encode } from "@msgpack/msgpack";
 import type { ClientRequest, IncomingMessage } from "node:http";
 import { types } from "node:util";
-import * as apiErrors from "../../api/errors/index.js";
+import { statusError } from "../../api/errors/toFishAudioError.js";
 import { Headers } from "../../core/fetcher/Headers.js";
 import type { RawResponse } from "../../core/fetcher/RawResponse.js";
 import { FishAudioError } from "../../errors/FishAudioError.js";
@@ -786,23 +786,13 @@ function handshakeError(url: string, response: IncomingMessage, body: unknown): 
         type: "basic",
         url,
     };
-    switch (statusCode) {
-        case 400:
-            return new apiErrors.BadRequestError(body as apiErrors.BadRequestErrorBody, rawResponse);
-        case 401:
-            return new apiErrors.UnauthorizedError(body, rawResponse);
-        case 403:
-            return new apiErrors.ForbiddenError(body, rawResponse);
-        case 404:
-            return new apiErrors.NotFoundError(body, rawResponse);
-        default:
-            return new FishAudioError({
-                message: "The realtime connection was refused.",
-                statusCode,
-                body,
-                rawResponse,
-            });
+    // The same class per status as HTTP requests.
+    const error = statusError(statusCode, body, rawResponse);
+    if (statusCode < 400) {
+        // Such as a proxy's redirect: not an API error, but no upgrade either.
+        error.message = `The realtime connection was refused: ${error.message}`;
     }
+    return error;
 }
 
 /** The handshake response in the shape HTTP calls report theirs. */

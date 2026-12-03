@@ -17,16 +17,29 @@ export async function getErrorResponseBody(response: Response): Promise<unknown>
         case "application/problem+json":
         case "application/vnd.api+json":
         case "text/json":
-            const text = await response.text();
-            return text.length > 0 ? fromJson(text) : undefined;
+            return parseJsonOrText(await response.text());
         default:
             if (contentType.startsWith("application/vnd.") && contentType.endsWith("+json")) {
-                const text = await response.text();
-                return text.length > 0 ? fromJson(text) : undefined;
+                return parseJsonOrText(await response.text());
             }
 
             // Fallback to plain text if content type is not recognized
             // Even if no body is present, the response will be an empty string
             return await response.text();
+    }
+}
+
+/**
+ * A JSON error body, or the text when it does not parse (such as a proxy's HTML
+ * page sent as JSON), so the status is still reported.
+ */
+function parseJsonOrText(text: string): unknown {
+    if (text.length === 0) {
+        return undefined;
+    }
+    try {
+        return fromJson(text);
+    } catch {
+        return text;
     }
 }
