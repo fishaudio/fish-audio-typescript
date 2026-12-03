@@ -6,6 +6,7 @@ import * as apiErrors from "../../api/errors/index.js";
 import { Headers } from "../../core/fetcher/Headers.js";
 import type { RawResponse } from "../../core/fetcher/RawResponse.js";
 import { FishAudioError } from "../../errors/FishAudioError.js";
+import { httpErrorMessage, withResponse } from "../../errors/httpErrorMessage.js";
 import { RealtimeSTTError } from "../../errors/RealtimeSTTError.js";
 import type {
     RealtimeSTTAudioInput,
@@ -426,9 +427,9 @@ export class RealtimeSTTStream implements AsyncIterableIterator<RealtimeSTTEvent
             "unexpected-response",
             this.#guarded((request: ClientRequest, response: IncomingMessage) => {
                 void readRefusalBody(response).then(
-                    this.#guarded((body: unknown) => {
+                    this.#guarded(({ body, complete }: RefusalBody) => {
                         request.destroy();
-                        this.#end(handshakeError(params.url, response, body));
+                        this.#end(handshakeError(params.url, response, body, complete));
                     }),
                 );
             }),
@@ -769,8 +770,13 @@ function connectionError(prefix: string, cause: Error): RealtimeSTTError {
     return new RealtimeSTTError({ message: `${prefix}: ${cause.message}`, cause });
 }
 
-/** The error for a WebSocket handshake the server answered with an HTTP response instead of an upgrade. */
-function handshakeError(url: string, response: IncomingMessage, body: unknown): FishAudioError {
+/**
+ * The error for a WebSocket handshake the server answered with an HTTP
+ * response instead of an upgrade. An error status gets the message HTTP
+ * calls give, from the body only when it was received whole; any other
+ * response (a 200 page, a redirect) says the connection was refused.
+ */
+function handshakeError(url: string, response: IncomingMessage, body: unknown, complete: boolean): FishAudioError {
     const headers = new Headers();
     for (const [name, value] of Object.entries(response.headers)) {
         for (const item of Array.isArray(value) ? value : value === undefined ? [] : [value]) {
@@ -786,23 +792,30 @@ function handshakeError(url: string, response: IncomingMessage, body: unknown): 
         type: "basic",
         url,
     };
+    // The message reads only a body received whole; `body` keeps what arrived.
+    const shown = complete ? body : undefined;
+    let error: FishAudioError;
     switch (statusCode) {
         case 400:
-            return new apiErrors.BadRequestError(body as apiErrors.BadRequestErrorBody, rawResponse);
+            error = new apiErrors.BadRequestError(shown as apiErrors.BadRequestErrorBody, rawResponse);
+            break;
         case 401:
-            return new apiErrors.UnauthorizedError(body, rawResponse);
+            error = new apiErrors.UnauthorizedError(shown, rawResponse);
+            break;
         case 403:
-            return new apiErrors.ForbiddenError(body, rawResponse);
+            error = new apiErrors.ForbiddenError(shown, rawResponse);
+            break;
         case 404:
-            return new apiErrors.NotFoundError(body, rawResponse);
-        default:
-            return new FishAudioError({
-                message: "The realtime connection was refused.",
-                statusCode,
-                body,
-                rawResponse,
+            error = new apiErrors.NotFoundError(shown, rawResponse);
+            break;
+        default: {
+            const status = httpErrorMessage(statusCode, statusCode >= 400 ? shown : undefined, rawResponse.statusText);
+            error = new FishAudioError({
+                message: statusCode >= 400 ? status : `The realtime connection was refused. ${status}`,
             });
+        }
     }
+    return withResponse(error, statusCode, body, rawResponse);
 }
 
 /** The handshake response in the shape HTTP calls report theirs. */
@@ -823,33 +836,56 @@ function upgradeResponse(url: string, response: IncomingMessage): RawResponse {
     };
 }
 
-function readRefusalBody(response: IncomingMessage): Promise<unknown> {
+interface RefusalBody {
+    /** `error.body`: the parsed JSON, else the text, else `undefined` for an empty body. */
+    body: unknown;
+    /** Whether the body was received whole: the response ended, with all its declared `Content-Length`, within 64 KiB. */
+    complete: boolean;
+}
+
+/**
+ * Reads a refused handshake's body once, as `body` was always read. A body
+ * cut short by the timer, an early close, an error or the 64 KiB limit is
+ * not `complete`.
+ */
+function readRefusalBody(response: IncomingMessage): Promise<RefusalBody> {
     return new Promise((resolve) => {
         const chunks: Buffer[] = [];
         let size = 0;
-        const finish = (): void => {
-            clearTimeout(timer);
-            const text = Buffer.concat(chunks).toString("utf8");
-            if (text === "") {
-                resolve(undefined);
+        let done = false;
+        const finish = (ended: boolean): void => {
+            if (done) {
                 return;
             }
-            try {
-                resolve(JSON.parse(text));
-            } catch {
-                resolve(text);
+            done = true;
+            clearTimeout(timer);
+            const declared = response.headers["content-length"];
+            const complete =
+                ended &&
+                response.complete &&
+                size <= MAX_REFUSAL_BODY_BYTES &&
+                (declared === undefined || Number(declared) === size);
+            const text = Buffer.concat(chunks).toString("utf8");
+            let body: unknown = undefined;
+            if (text !== "") {
+                try {
+                    body = JSON.parse(text);
+                } catch {
+                    body = text;
+                }
             }
+            resolve({ body, complete });
         };
-        const timer = setTimeout(finish, CLOSE_TIMEOUT_MS);
+        const timer = setTimeout(() => finish(false), CLOSE_TIMEOUT_MS);
         response.on("data", (chunk: Buffer) => {
             size += chunk.length;
             if (size <= MAX_REFUSAL_BODY_BYTES) {
                 chunks.push(chunk);
             }
         });
-        response.once("end", finish);
-        response.once("error", finish);
-        response.once("close", finish);
+        response.once("end", () => finish(true));
+        response.once("error", () => finish(false));
+        response.once("close", () => finish(false));
     });
 }
 
