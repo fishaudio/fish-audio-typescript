@@ -57,7 +57,7 @@ function classFor(statusCode: number, body: unknown, rawResponse?: core.RawRespo
 
 /**
  * The error every HTTP method throws for a failed request, so they all map
- * statuses, timeouts and aborts the same way.
+ * statuses and timeouts the same way.
  *
  * @param endpoint - Method and path for the timeout message, such as `GET /model`.
  */
@@ -73,8 +73,6 @@ export function toFishAudioError(
             return statusError(error.statusCode, error.rawBody, rawResponse);
         case "timeout":
             return new errors.FishAudioTimeoutError(`Timeout exceeded when calling ${endpoint}.`, rawResponse);
-        case "abort":
-            return new errors.FishAudioAbortError(error.cause, rawResponse);
         case "unknown":
             return new errors.FishAudioError({ message: error.errorMessage, rawResponse });
     }

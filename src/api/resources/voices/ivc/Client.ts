@@ -49,7 +49,7 @@ export class Ivc {
      * @param {Ivc.RequestOptions} requestOptions - Request-specific configuration.
      *
      * @throws {@link errors.FishAudioError} or a subclass: one per HTTP status (such as {@link apiErrors.NotFoundError}),
-     * {@link errors.FishAudioTimeoutError} on a timeout, {@link errors.FishAudioAbortError} when `abortSignal` aborts.
+     * {@link errors.FishAudioTimeoutError} on a timeout.
      *
      * @example
      *     import { createReadStream } from "fs";

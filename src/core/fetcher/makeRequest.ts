@@ -1,4 +1,4 @@
-import { getTimeoutSignal, linkedSignal, RequestAborted, RequestTimedOut } from "./signals.js";
+import { getTimeoutSignal, linkedSignal, RequestTimedOut } from "./signals.js";
 
 export const makeRequest = async (
     fetchFn: (url: string, init: RequestInit) => Promise<Response>,
@@ -43,17 +43,11 @@ export const makeRequest = async (
         // the caller's signal, which may be reused for many requests. (After
         // a response the link stays, so the caller can still abort the body.)
         unlink();
-        // Classified here, where the SDK knows which signal fired. A rejection
-        // counts as an abort only if it is the abort: the signal's reason, as
-        // `fetch` rejects with, or an "AbortError". A fired signal alone is not
-        // proof (an invalid header rejects with a TypeError all the same).
-        if (timeoutSignal?.aborted && error === timeoutSignal.reason) {
-            throw new RequestTimedOut();
-        }
-        if (abortSignal?.aborted && (error === abortSignal.reason || isAbortError(error))) {
-            throw new RequestAborted(abortSignal.reason);
-        }
-        if (timeoutSignal?.aborted && isAbortError(error)) {
+        // A timeout is decided here, where the SDK owns the timer: the
+        // rejection is the timer's reason, as `fetch` rejects with, or an
+        // "AbortError" after the timer fired. A fired timer alone is not proof
+        // (an invalid header rejects with a TypeError all the same).
+        if (timeoutSignal?.aborted && (error === timeoutSignal.reason || isAbortError(error))) {
             throw new RequestTimedOut();
         }
         throw error;

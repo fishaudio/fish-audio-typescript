@@ -422,9 +422,16 @@ export class RealtimeSTTStream implements AsyncIterableIterator<RealtimeSTTEvent
                 this.#rawResponse = upgradeResponse(params.url, response);
             }),
         );
+        // Set once the server has answered the handshake with a refusal: from
+        // then on that response decides the error, and a body that fails,
+        // stalls or is cut is only its `cause`.
+        let refused = false;
         websocket.on(
             "unexpected-response",
             this.#guarded((request: ClientRequest, response: IncomingMessage) => {
+                refused = true;
+                // The body read has its own deadline.
+                clearTimeout(this.#openTimer);
                 void readRefusalBody(response).then(
                     this.#guarded(({ body, cause }: { body: unknown; cause?: Error }) => {
                         request.destroy();
@@ -436,6 +443,11 @@ export class RealtimeSTTStream implements AsyncIterableIterator<RealtimeSTTEvent
         websocket.on(
             "error",
             this.#guarded((error: Error) => {
+                if (refused) {
+                    // The connection failed while the refusal's body was read:
+                    // the read reports it as the refusal's cause.
+                    return;
+                }
                 this.#end(connectionError("The realtime connection failed", error));
             }),
         );
@@ -443,6 +455,10 @@ export class RealtimeSTTStream implements AsyncIterableIterator<RealtimeSTTEvent
             "close",
             this.#guarded((code: number, reason: Buffer) => {
                 clearTimeout(this.#closeTimer);
+                if (refused) {
+                    // As for an error: the refusal ends the session once its body is read.
+                    return;
+                }
                 this.#onClose(code, reason.toString());
             }),
         );
@@ -835,9 +851,12 @@ function readRefusalBody(response: IncomingMessage): Promise<{ body: unknown; ca
             }
             let text: string;
             try {
-                // `stream` leaves out a character cut at the size limit instead
-                // of failing on it; any other invalid byte still fails.
-                text = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks), { stream: true });
+                // A body cut at the size limit may end inside a character, which
+                // `stream` leaves out; a complete body must be valid UTF-8 to
+                // its last byte, so it is decoded whole.
+                text = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks), {
+                    stream: size > MAX_REFUSAL_BODY_BYTES,
+                });
             } catch {
                 resolve(cause ? { body: undefined, cause } : { body: undefined });
                 return;
@@ -857,10 +876,12 @@ function readRefusalBody(response: IncomingMessage): Promise<{ body: unknown; ca
             CLOSE_TIMEOUT_MS,
         );
         response.on("data", (chunk: Buffer) => {
-            size += chunk.length;
-            if (size <= MAX_REFUSAL_BODY_BYTES) {
-                chunks.push(chunk);
+            // Up to the size limit is kept; the rest is read and dropped.
+            const room = MAX_REFUSAL_BODY_BYTES - size;
+            if (room > 0) {
+                chunks.push(room < chunk.length ? chunk.subarray(0, room) : chunk);
             }
+            size += chunk.length;
         });
         response.once("end", () => finish());
         response.once("error", (error: Error) => finish(error));

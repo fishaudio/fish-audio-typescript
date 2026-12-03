@@ -18,7 +18,7 @@ afterEach(async () => {
 });
 
 /** Answers the handshake with `head` (status line and headers) and `body`, then ends or cuts the connection. */
-async function refuse(head: string, body: Buffer, end: "end" | "cut" = "end"): Promise<string> {
+async function refuse(head: string, body: Buffer, end: "end" | "cut" | "reset" | "stall" = "end"): Promise<string> {
     const server = createServer((socket) => {
         sockets.push(socket);
         socket.on("error", () => {});
@@ -26,7 +26,8 @@ async function refuse(head: string, body: Buffer, end: "end" | "cut" = "end"): P
             socket.write(`${head}\r\n\r\n`);
             socket.write(body);
             if (end === "end") socket.end();
-            else setTimeout(() => socket.destroy(), 20);
+            else if (end === "cut") setTimeout(() => socket.destroy(), 20);
+            else if (end === "reset") setTimeout(() => socket.resetAndDestroy(), 20);
         });
     });
     servers.push(server);
@@ -34,10 +35,10 @@ async function refuse(head: string, body: Buffer, end: "end" | "cut" = "end"): P
     return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }
 
-async function refusal(baseUrl: string): Promise<FishAudioError> {
+async function refusal(baseUrl: string, timeoutInSeconds?: number): Promise<FishAudioError> {
     const fish = new FishAudioClient({ apiKey: "test-key", baseUrl });
     try {
-        for await (const _event of fish.speechToText.convertRealtime({}, [new Uint8Array(1280)])) {
+        for await (const _event of fish.speechToText.convertRealtime({}, [new Uint8Array(1280)], timeoutInSeconds === undefined ? {} : { timeoutInSeconds })) {
             // drain
         }
     } catch (error) {
@@ -84,6 +85,54 @@ describe("refused realtime STT handshake with a body that is not plain text", ()
         expect(error).toBeInstanceOf(ServerError);
         expect(error.statusCode).toBe(503);
         expect(error.message).toBe("HTTP 503: Overloaded");
+        expect(error.cause).toBeInstanceOf(Error);
+    });
+
+    it("uses the status text for a complete body that ends inside a character", async () => {
+        // "a", then the first byte of a two-byte character, and nothing more.
+        const body = Buffer.from([0x61, 0xc3]);
+        const url = await refuse(
+            `HTTP/1.1 401 Unauthorized\r\nContent-Type: text/plain\r\nContent-Length: ${body.length}\r\nConnection: close`,
+            body,
+        );
+        const error = await refusal(url);
+        expect(error).toBeInstanceOf(UnauthorizedError);
+        expect(error.message).toBe("HTTP 401: Unauthorized");
+        expect(error.body).toBeUndefined();
+    });
+
+    it("keeps the text of a body cut at the size limit inside a character", async () => {
+        // 64 KiB, then "é" across the limit, then more.
+        const body = Buffer.concat([Buffer.alloc(64 * 1024 - 1, "a"), Buffer.from("é and more")]);
+        const url = await refuse(
+            `HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/plain\r\nContent-Length: ${body.length}\r\nConnection: close`,
+            body,
+        );
+        const error = await refusal(url);
+        expect(error).toBeInstanceOf(ServerError);
+        expect(error.body).toBe("a".repeat(64 * 1024 - 1));
+    });
+});
+
+describe("refused realtime STT handshake whose body does not arrive", () => {
+    const head = (status: string) =>
+        `HTTP/1.1 ${status}\r\nContent-Type: text/plain\r\nX-Fish-Trace-Id: trace-7\r\nContent-Length: 100\r\nConnection: close`;
+
+    it("keeps the refusal when the connection is reset during the body", async () => {
+        const url = await refuse(head("401 Unauthorized"), Buffer.from("Invalid"), "reset");
+        const error = await refusal(url);
+        expect(error).toBeInstanceOf(UnauthorizedError);
+        expect(error.statusCode).toBe(401);
+        expect(error.rawResponse?.headers.get("x-fish-trace-id")).toBe("trace-7");
+        expect(error.cause).toBeInstanceOf(Error);
+    });
+
+    it("keeps the refusal when the body stalls past the opening timeout", async () => {
+        const url = await refuse(head("401 Unauthorized"), Buffer.from("Invalid"), "stall");
+        const error = await refusal(url, 0.15);
+        expect(error).toBeInstanceOf(UnauthorizedError);
+        expect(error.statusCode).toBe(401);
+        expect(error.rawResponse?.headers.get("x-fish-trace-id")).toBe("trace-7");
         expect(error.cause).toBeInstanceOf(Error);
     });
 });

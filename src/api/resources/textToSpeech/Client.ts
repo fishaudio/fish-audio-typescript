@@ -70,7 +70,7 @@ export class TextToSpeech {
     /**
      * Converts text into speech using a voice of your choice and returns audio.
      * @throws {@link errors.FishAudioError} or a subclass: one per HTTP status (such as {@link apiErrors.NotFoundError}),
-     * {@link errors.FishAudioTimeoutError} on a timeout, {@link errors.FishAudioAbortError} when `abortSignal` aborts.
+     * {@link errors.FishAudioTimeoutError} on a timeout.
      */
     public convert(
         request: TTSRequest,

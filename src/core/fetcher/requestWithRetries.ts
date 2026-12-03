@@ -1,5 +1,3 @@
-import { RequestAborted } from "./signals.js";
-
 const INITIAL_RETRY_DELAY = 1000; // in milliseconds
 const MAX_RETRY_DELAY = 60000; // in milliseconds
 const DEFAULT_MAX_RETRIES = 2;
@@ -54,33 +52,9 @@ function getRetryDelayFromHeaders(response: Response, retryAttempt: number): num
     return addSymmetricJitter(Math.min(INITIAL_RETRY_DELAY * Math.pow(2, retryAttempt), MAX_RETRY_DELAY));
 }
 
-/**
- * Waits `ms`, or rejects with `RequestAborted` as soon as `signal` fires, so a
- * caller who cancels during a retry wait is answered at once and no request
- * work (such as a header function) runs again.
- */
-function wait(ms: number, signal: AbortSignal | undefined): Promise<void> {
-    return new Promise((resolve, reject) => {
-        if (signal?.aborted) {
-            reject(new RequestAborted(signal.reason));
-            return;
-        }
-        const onAbort = (): void => {
-            clearTimeout(timer);
-            reject(new RequestAborted(signal!.reason));
-        };
-        const timer = setTimeout(() => {
-            signal?.removeEventListener("abort", onAbort);
-            resolve();
-        }, ms);
-        signal?.addEventListener("abort", onAbort, { once: true });
-    });
-}
-
 export async function requestWithRetries(
     requestFn: () => Promise<Response>,
     maxRetries: number = DEFAULT_MAX_RETRIES,
-    abortSignal?: AbortSignal,
 ): Promise<Response> {
     let response: Response = await requestFn();
 
@@ -89,7 +63,7 @@ export async function requestWithRetries(
             // Get delay with appropriate jitter applied
             const delay = getRetryDelayFromHeaders(response, i);
 
-            await wait(delay, abortSignal);
+            await new Promise((resolve) => setTimeout(resolve, delay));
             response = await requestFn();
         } else {
             break;

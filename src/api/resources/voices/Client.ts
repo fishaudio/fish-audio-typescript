@@ -62,7 +62,7 @@ export class Voices {
      * @param {Voices.RequestOptions} requestOptions - Request-specific configuration.
      *
      * @throws {@link errors.FishAudioError} or a subclass: one per HTTP status (such as {@link apiErrors.NotFoundError}),
-     * {@link errors.FishAudioTimeoutError} on a timeout, {@link errors.FishAudioAbortError} when `abortSignal` aborts.
+     * {@link errors.FishAudioTimeoutError} on a timeout.
      *
      * @example
      *     await client.voices.search()
@@ -130,7 +130,7 @@ export class Voices {
      * @param {Voices.RequestOptions} requestOptions - Request-specific configuration.
      *
      * @throws {@link errors.FishAudioError} or a subclass: one per HTTP status (such as {@link apiErrors.NotFoundError}),
-     * {@link errors.FishAudioTimeoutError} on a timeout, {@link errors.FishAudioAbortError} when `abortSignal` aborts.
+     * {@link errors.FishAudioTimeoutError} on a timeout.
      *
      * @example
      *     await client.voices.get("21m00Tcm4TlvDq8ikWAM")
@@ -192,7 +192,7 @@ export class Voices {
      * @param {Voices.RequestOptions} requestOptions - Request-specific configuration.
      *
      * @throws {@link errors.FishAudioError} or a subclass: one per HTTP status (such as {@link apiErrors.NotFoundError}),
-     * {@link errors.FishAudioTimeoutError} on a timeout, {@link errors.FishAudioAbortError} when `abortSignal` aborts.
+     * {@link errors.FishAudioTimeoutError} on a timeout.
      *
      * @example
      *     await client.voices.delete("21m00Tcm4TlvDq8ikWAM")
@@ -255,7 +255,7 @@ export class Voices {
      * @param {Voices.RequestOptions} requestOptions - Request-specific configuration.
      *
      * @throws {@link errors.FishAudioError} or a subclass: one per HTTP status (such as {@link apiErrors.NotFoundError}),
-     * {@link errors.FishAudioTimeoutError} on a timeout, {@link errors.FishAudioAbortError} when `abortSignal` aborts.
+     * {@link errors.FishAudioTimeoutError} on a timeout.
      *
      * @example
      *     import { createReadStream } from "fs";

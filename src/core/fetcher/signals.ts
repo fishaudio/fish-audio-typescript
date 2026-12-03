@@ -1,11 +1,6 @@
 /** Thrown by `makeRequest` when the SDK's own request timeout stopped `fetch`. */
 export class RequestTimedOut {}
 
-/** Thrown by `makeRequest` when the caller's `abortSignal` stopped `fetch`. */
-export class RequestAborted {
-    constructor(readonly reason: unknown) {}
-}
-
 export function getTimeoutSignal(timeoutMs: number): { signal: AbortSignal; abortId: NodeJS.Timeout } {
     const controller = new AbortController();
     // The reason `AbortSignal.timeout()` gives, so `fetch` rejects with an error named "TimeoutError".

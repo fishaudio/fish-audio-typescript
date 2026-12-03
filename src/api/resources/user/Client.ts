@@ -45,7 +45,7 @@ export class User {
      * Gets the user's API credit
      *
      * @throws {@link errors.FishAudioError} or a subclass: one per HTTP status (such as {@link apiErrors.NotFoundError}),
-     * {@link errors.FishAudioTimeoutError} on a timeout, {@link errors.FishAudioAbortError} when `abortSignal` aborts.
+     * {@link errors.FishAudioTimeoutError} on a timeout.
      *
      * @example
      *     await client.user.get_api_credit()
@@ -97,7 +97,7 @@ export class User {
      * Gets the user's package
      *
      * @throws {@link errors.FishAudioError} or a subclass: one per HTTP status (such as {@link apiErrors.NotFoundError}),
-     * {@link errors.FishAudioTimeoutError} on a timeout, {@link errors.FishAudioAbortError} when `abortSignal` aborts.
+     * {@link errors.FishAudioTimeoutError} on a timeout.
      *
      * @example
      *     await client.user.get_package()

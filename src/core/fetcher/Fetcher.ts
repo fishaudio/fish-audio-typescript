@@ -11,7 +11,7 @@ import { getResponseBody } from "./getResponseBody.js";
 import { makeRequest } from "./makeRequest.js";
 import { abortRawResponse, toRawResponse, unknownRawResponse } from "./RawResponse.js";
 import { requestWithRetries } from "./requestWithRetries.js";
-import { RequestAborted, RequestTimedOut } from "./signals.js";
+import { RequestTimedOut } from "./signals.js";
 
 export type FetchFunction = <R = unknown>(args: Fetcher.Args) => Promise<APIResponse<R, Fetcher.Error>>;
 
@@ -33,7 +33,7 @@ export declare namespace Fetcher {
         endpointMetadata?: EndpointMetadata;
     }
 
-    export type Error = FailedStatusCodeError | NonJsonError | TimeoutError | AbortError | UnknownError;
+    export type Error = FailedStatusCodeError | NonJsonError | TimeoutError | UnknownError;
 
     export interface FailedStatusCodeError {
         reason: "status-code";
@@ -51,13 +51,6 @@ export declare namespace Fetcher {
 
     export interface TimeoutError {
         reason: "timeout";
-    }
-
-    /** The caller's `abortSignal` stopped the request. */
-    export interface AbortError {
-        reason: "abort";
-        /** The signal's `reason`. */
-        cause: unknown;
     }
 
     export interface UnknownError {
@@ -119,11 +112,10 @@ export async function fetcherImpl<R = unknown>(args: Fetcher.Args): Promise<APIR
                     args.duplex,
                 ),
             args.maxRetries,
-            args.abortSignal,
         );
     } catch (error) {
-        if (error instanceof RequestAborted) {
-            return { ok: false, error: { reason: "abort", cause: error.reason }, rawResponse: abortRawResponse };
+        if (args.abortSignal?.aborted) {
+            return userAborted();
         }
         if (error instanceof RequestTimedOut) {
             return { ok: false, error: { reason: "timeout" }, rawResponse: abortRawResponse };
@@ -145,7 +137,7 @@ export async function fetcherImpl<R = unknown>(args: Fetcher.Args): Promise<APIR
             };
         } catch (error) {
             if (args.abortSignal?.aborted) {
-                return { ok: false, error: { reason: "abort", cause: args.abortSignal.reason }, rawResponse };
+                return userAborted();
             }
             return unknownError(error);
         }
@@ -155,12 +147,19 @@ export async function fetcherImpl<R = unknown>(args: Fetcher.Args): Promise<APIR
     try {
         body = await getErrorResponseBody(response);
     } catch (cause) {
-        if (args.abortSignal?.aborted) {
-            return { ok: false, error: { reason: "abort", cause: args.abortSignal.reason }, rawResponse };
-        }
+        // The status is known, so it is reported, whatever stopped the read.
         return { ok: false, error: { reason: "status-code", statusCode: response.status, body: undefined, cause }, rawResponse };
     }
     return { ok: false, error: { reason: "status-code", statusCode: response.status, body }, rawResponse };
+}
+
+/** A caller's abort, reported as it always has been. */
+function userAborted(): APIResponse<never, Fetcher.Error> {
+    return {
+        ok: false,
+        error: { reason: "unknown", errorMessage: "The user aborted a request" },
+        rawResponse: abortRawResponse,
+    };
 }
 
 function unknownError(error: unknown): APIResponse<never, Fetcher.Error> {
