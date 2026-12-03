@@ -728,6 +728,33 @@ describe("realtime TTS: outside review round 1", () => {
         });
     });
 
+    it("reports a source that throws a revoked Proxy, which cannot even be inspected: ERROR, then CLOSE, and the socket is dropped", async () => {
+        const { proxy, revoke } = Proxy.revocable({}, {});
+        revoke();
+        const { source, release } = failingSource(proxy);
+        release();
+        const server = await serve(async (connection) => {
+            await connection.closed;
+        });
+
+        await collectingUnhandled(async (unhandled) => {
+            await collectingUncaught(async (uncaught) => {
+                const connection = await connect(server, source);
+                const seen = watch(connection);
+                await seen.closed();
+                await settle();
+
+                expect(unhandled).toEqual([]);
+                expect(uncaught).toEqual([]);
+                expect(seen.events).toEqual(["open", "error", "close"]);
+                expect(seen.errors[0]!.message).toBe("The text source threw a value that is not an Error");
+                expect(seen.errors[0]!.cause).toBeUndefined();
+                const socket = (connection as unknown as { websocket: { readyState: number } }).websocket;
+                expect(socket.readyState).toBe(3); // CLOSED: terminated
+            });
+        });
+    });
+
     it("passes on an Error from another realm as it is", async () => {
         const { runInNewContext } = await import("node:vm");
         const thrown = runInNewContext('new Error("from vm")') as Error;

@@ -12,7 +12,7 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ### Fixes
 
-- **An error thrown by the `textStream` of `textToSpeech.convertRealtime()` reaches the caller.** It is emitted as `RealtimeEvents.ERROR` (the same error object; a thrown value that is not an `Error` is wrapped, with the value as `cause`), then `CLOSE`, and the SDK closes the connection. Before, it was swallowed and a stop message was sent, so the server finished the partial text and the stream ended with `CLOSE` alone, as if it had succeeded.
+- **An error thrown by the `textStream` of `textToSpeech.convertRealtime()` reaches the caller.** It is emitted as `RealtimeEvents.ERROR` (the same error object; a thrown value that is not an `Error` is wrapped, with the value as `cause`, unless the value cannot even be inspected, such as a revoked `Proxy`), then `CLOSE`, and the SDK closes the connection. Before, it was swallowed and a stop message was sent, so the server finished the partial text and the stream ended with `CLOSE` alone, as if it had succeeded.
 - **A start message that cannot be encoded or sent fails the stream** with `ERROR`, then `CLOSE`, when the socket opens. Before, the exception was thrown outside every listener, as an uncaught exception. A `connection.close()` from an `OPEN` listener no longer throws `WebSocket is not connected` as an uncaught exception either.
 - **`connection.close()` before the connection is open emits `CLOSE` alone.** Before, `ERROR` with `WebSocket was closed before the connection was established` came first.
 - **An `apiKey` promise made in another realm (`node:vm`) is resolved for `textToSpeech.convertRealtime()`.** Before, the handshake sent `Bearer [object Promise]`.

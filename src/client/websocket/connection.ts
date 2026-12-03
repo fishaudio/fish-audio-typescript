@@ -331,10 +331,15 @@ export class RealtimeConnection {
  * The error a failure is reported with. An Error, also one from another realm
  * (`node:vm`), is passed on as it is; any other thrown value is wrapped, with
  * the value as `cause`. The message is fixed: converting an unknown value to
- * text can itself throw.
+ * text can itself throw. So can inspecting it (a revoked Proxy throws on
+ * `instanceof`): then the value is left out, so that this never throws.
  */
 function toError(error: unknown): Error {
-    return error instanceof Error || types.isNativeError(error)
-        ? (error as Error)
-        : new Error("The text source threw a value that is not an Error", { cause: error });
+    const message = "The text source threw a value that is not an Error";
+    try {
+        if (error instanceof Error || types.isNativeError(error)) return error as Error;
+    } catch {
+        return new Error(message);
+    }
+    return new Error(message, { cause: error });
 }
