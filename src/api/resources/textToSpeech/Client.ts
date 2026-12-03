@@ -5,6 +5,7 @@ import * as errors from "../../../errors/index.js";
 import * as apiErrors from "../../../api/errors/index.js";
 import { TTSRequest } from "./requests/TTSRequest.js";
 import { serializeTtsRequest } from "./serialize.js";
+import { checkingModel } from "../deprecatedModels.js";
 
 /**
  * TTS model, sent as the `model` request header.
@@ -16,7 +17,8 @@ import { serializeTtsRequest } from "./serialize.js";
  * - `drama-3`: expressive model directed in plain language.
  * - `s2-pro`: previous generation.
  * - `s1`: deprecated, retires on 2026-12-31; requests that specify it are then
- *   served by `s3-pro`. Use `s3-pro` instead.
+ *   served by `s3-pro`. Use `s3-pro` instead. Sending it emits a Node.js
+ *   `DeprecationWarning`, once.
  *
  * Any other string is accepted so newly released models work without an SDK update.
  */
@@ -97,6 +99,7 @@ export class TextToSpeech {
             requestOptions?.headers,
         );
 
+        _headers = checkingModel("tts", _headers);
         const body = await serializeTtsRequest(request);
 
         const _response = await core.fetcher<ReadableStream<Uint8Array>>({

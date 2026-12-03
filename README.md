@@ -161,10 +161,8 @@ const connection = await client.textToSpeech.convertRealtime(request, makeTextSt
 // Collect audio and write to a file when the stream ends
 const chunks: Buffer[] = [];
 connection.on(RealtimeEvents.OPEN, () => console.log("WebSocket opened"));
-connection.on(RealtimeEvents.AUDIO_CHUNK, (audio: unknown): void => {
-    if (audio instanceof Uint8Array || Buffer.isBuffer(audio)) {
-        chunks.push(Buffer.from(audio));
-    }
+connection.on(RealtimeEvents.AUDIO_CHUNK, (audio: Uint8Array) => {
+    chunks.push(Buffer.from(audio));
 });
 let failed = false;
 connection.on(RealtimeEvents.ERROR, (err) => {
@@ -182,7 +180,9 @@ connection.on(RealtimeEvents.CLOSE, async () => {
 });
 ```
 
-`CLOSE` marks the end of a stream. When the server fails a stream, or the connection closes during it, `ERROR` is emitted before `CLOSE`, so always attach an `ERROR` listener: like any Node.js `"error"` event, one with no listener is thrown. After a stream that the server ended, the connection stays open; call `connection.close()` when you no longer need it.
+`CLOSE` marks the end of a stream. When the server fails a stream, `textStream` throws, or the connection closes during it, `ERROR` is emitted before `CLOSE`, so always attach an `ERROR` listener: like any Node.js `"error"` event, one with no listener is thrown. Nothing of a stream is emitted after its `CLOSE`, or after you call `connection.close()`.
+
+After a stream that the server finished, the connection stays open: you can send another `StartEvent` on it, or call `connection.close()` when you no longer need it. After a stream that failed, the SDK closes the connection; call `convertRealtime()` again for the next one. The protocol has no stream id, so the SDK cannot tell a message of one stream that arrives late from a message of the next; messages that arrive while no stream is running are dropped.
 
 ### Speech to Text (ASR)
 
@@ -207,7 +207,7 @@ try {
 }
 ```
 
-Unless a `model` header is configured, `convert` runs on the API's default model, `transcribe-1`. `transcribe-1` is deprecated and retires on 2026-12-31; requests it serves are then served by `transcribe-2-pro`. Pass `model` to choose another one, such as the recommended `transcribe-2-pro`; it takes precedence over a `model` header:
+Unless a `model` header is configured, `convert` runs on the API's default model, `transcribe-1`. `transcribe-1` is deprecated and retires on 2026-12-31; requests it serves are then served by `transcribe-2-pro`. A request that names `transcribe-1` emits a Node.js `DeprecationWarning`; a request that sends no model gives none, as in the Python SDK, but runs on `transcribe-1` all the same, so it needs to move too. Pass `model` to choose another one, such as the recommended `transcribe-2-pro`; it takes precedence over a `model` header:
 
 ```typescript
 const result = await fishAudio.speechToText.convert({
