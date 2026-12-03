@@ -5,10 +5,19 @@ const wsConstructor = vi.hoisted(() => vi.fn());
 
 vi.mock("ws", () => ({
     default: class FakeWebSocket {
+        static OPEN = 1;
+        // CONNECTING: the socket never opens, so no start message is sent.
+        readyState = 0;
         constructor(url: string, options: unknown) {
             wsConstructor(url, options);
         }
         on(): this {
+            return this;
+        }
+        once(): this {
+            return this;
+        }
+        off(): this {
             return this;
         }
         send(): void {}
