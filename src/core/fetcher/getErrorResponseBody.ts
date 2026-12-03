@@ -19,7 +19,8 @@ export async function getErrorResponseBody(response: Response): Promise<unknown>
         case "text/json":
             return parseJsonOrText(await response.text());
         default:
-            if (contentType.startsWith("application/vnd.") && contentType.endsWith("+json")) {
+            // Any structured-syntax JSON type, such as `application/custom+json`.
+            if (contentType.endsWith("+json")) {
                 return parseJsonOrText(await response.text());
             }
 

@@ -250,6 +250,23 @@ describe("error bodies", () => {
         expect(error.message).toBe("HTTP 404: Model not found");
     });
 
+    it.each(["application/custom+json", "application/vnd.fish+json", "application/problem+json"])(
+        "reads a %s body as JSON",
+        async (contentType) => {
+            const fish = await serve(answer(400, JSON.stringify({ message: "reason" }), contentType));
+            const error = await failure(fish.voices.get("abc"));
+            expect(error.body).toEqual({ message: "reason" });
+            expect(error.message).toBe("HTTP 400: reason");
+        },
+    );
+
+    it("keeps a +json body that does not parse as text", async () => {
+        const fish = await serve(answer(502, "<html>down</html>", "application/custom+json"));
+        const error = await failure(fish.voices.get("abc", NO_RETRY));
+        expect(error).toBeInstanceOf(ServerError);
+        expect(error.body).toBe("<html>down</html>");
+    });
+
     it("throws TooEarlyError for 425", async () => {
         const fish = await serve(answer(425, JSON.stringify({ message: "Too early" })));
         const error = await failure(fish.voices.get("abc"));

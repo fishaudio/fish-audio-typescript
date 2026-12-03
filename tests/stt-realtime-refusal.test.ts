@@ -129,8 +129,12 @@ describe("refused realtime STT handshake whose body does not arrive", () => {
 
     it("keeps the refusal when the body stalls past the opening timeout", async () => {
         const url = await refuse(head("401 Unauthorized"), Buffer.from("Invalid"), "stall");
+        const started = Date.now();
         const error = await refusal(url, 0.15);
+        // Within the caller's opening timeout, not the body reader's own limit.
+        expect(Date.now() - started).toBeLessThan(400);
         expect(error).toBeInstanceOf(UnauthorizedError);
+        expect(error.body).toBeUndefined();
         expect(error.statusCode).toBe(401);
         expect(error.rawResponse?.headers.get("x-fish-trace-id")).toBe("trace-7");
         expect(error.cause).toBeInstanceOf(Error);

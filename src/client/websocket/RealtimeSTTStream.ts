@@ -357,6 +357,7 @@ export class RealtimeSTTStream implements AsyncIterableIterator<RealtimeSTTEvent
         // parameters, connecting, and the WebSocket handshake. Without it, a
         // peer that accepts the connection and never answers the upgrade (or a
         // supplier that never resolves) would leave the stream waiting forever.
+        const openDeadline = Date.now() + this.#connectTimeoutMs;
         this.#openTimer = setTimeout(() => {
             this.#end(
                 new RealtimeSTTError({
@@ -430,9 +431,9 @@ export class RealtimeSTTStream implements AsyncIterableIterator<RealtimeSTTEvent
             "unexpected-response",
             this.#guarded((request: ClientRequest, response: IncomingMessage) => {
                 refused = true;
-                // The body read has its own deadline.
+                // The body is read until the opening deadline, at most.
                 clearTimeout(this.#openTimer);
-                void readRefusalBody(response).then(
+                void readRefusalBody(response, Math.max(0, openDeadline - Date.now())).then(
                     this.#guarded(({ body, cause }: { body: unknown; cause?: Error }) => {
                         request.destroy();
                         this.#end(handshakeError(params.url, response, body, cause));
@@ -835,15 +836,24 @@ function upgradeResponse(url: string, response: IncomingMessage): RawResponse {
  * decoded here, or bytes that are not UTF-8). `cause` says why it could not be
  * read when it could not (an error, or the response ended early).
  */
-function readRefusalBody(response: IncomingMessage): Promise<{ body: unknown; cause?: Error }> {
+/**
+ * Reads a refusal's body for at most `timeLeftMs` (and never more than
+ * `CLOSE_TIMEOUT_MS`). A body not received in that time is left out, with the
+ * timeout as `cause`.
+ */
+function readRefusalBody(response: IncomingMessage, timeLeftMs: number): Promise<{ body: unknown; cause?: Error }> {
     return new Promise((resolve) => {
         const chunks: Buffer[] = [];
         let size = 0;
         let settled = false;
-        const finish = (cause?: Error): void => {
+        const finish = (cause?: Error, keepBody = true): void => {
             if (settled) return;
             settled = true;
             clearTimeout(timer);
+            if (!keepBody) {
+                resolve(cause ? { body: undefined, cause } : { body: undefined });
+                return;
+            }
             const encoding = response.headers["content-encoding"];
             if (encoding !== undefined && encoding.trim().toLowerCase() !== "identity") {
                 resolve(cause ? { body: undefined, cause } : { body: undefined });
@@ -872,8 +882,8 @@ function readRefusalBody(response: IncomingMessage): Promise<{ body: unknown; ca
             resolve(cause ? { body, cause } : { body });
         };
         const timer = setTimeout(
-            () => finish(new Error("The refusal body was not received in time.")),
-            CLOSE_TIMEOUT_MS,
+            () => finish(new Error("The refusal body was not received in time."), false),
+            Math.min(timeLeftMs, CLOSE_TIMEOUT_MS),
         );
         response.on("data", (chunk: Buffer) => {
             // Up to the size limit is kept; the rest is read and dropped.
