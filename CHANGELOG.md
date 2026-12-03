@@ -3,6 +3,12 @@
 All notable changes to the `fish-audio` npm package are listed here.
 This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a minor version may contain breaking changes; they are listed under "Upgrade notes".
 
+## [Unreleased]
+
+### Features
+
+- **A notice for a transcription sent without a model.** A `speechToText.convert()` request that sends no model (no `model` argument, and no `model` header, or one that gives `null` or `undefined`) runs on the API default, `transcribe-1`, which retires on 2026-12-31. After that date such requests are served and billed as `transcribe-2-pro`, and transcripts can include speaker markers and audio-event tags. Such a request now emits a Node.js `DeprecationWarning` (code `FISH_AUDIO_DEPRECATED_MODEL`) once per loaded copy of the SDK, apart from the notice for a request that names `transcribe-1`. Pass any model, as the argument or as a `model` header, to silence it. A model added outside the SDK, such as by a wrapper around the global `fetch`, is not seen. The request itself is unchanged, and a runtime without `process.emitWarning` gets no notice. Realtime transcription (`convertRealtime()`) is not affected: it sends `transcribe-stream-1` by default.
+
 ## [0.5.0] - 2026-12-03
 
 ### Features
