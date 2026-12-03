@@ -1,5 +1,4 @@
 import WebSocket from "ws";
-import { readErrorBody, type ErrorBodyJson } from "../../core/fetcher/readErrorBody.js";
 import { decode, encode } from "@msgpack/msgpack";
 import type { ClientRequest, IncomingMessage } from "node:http";
 import { types } from "node:util";
@@ -428,9 +427,9 @@ export class RealtimeSTTStream implements AsyncIterableIterator<RealtimeSTTEvent
             "unexpected-response",
             this.#guarded((request: ClientRequest, response: IncomingMessage) => {
                 void readRefusalBody(response).then(
-                    this.#guarded(({ body, json }: RefusalBody) => {
+                    this.#guarded(({ body, complete }: RefusalBody) => {
                         request.destroy();
-                        this.#end(handshakeError(params.url, response, body, json));
+                        this.#end(handshakeError(params.url, response, body, complete));
                     }),
                 );
             }),
@@ -771,8 +770,13 @@ function connectionError(prefix: string, cause: Error): RealtimeSTTError {
     return new RealtimeSTTError({ message: `${prefix}: ${cause.message}`, cause });
 }
 
-/** The error for a WebSocket handshake the server answered with an HTTP response instead of an upgrade. */
-function handshakeError(url: string, response: IncomingMessage, body: unknown, json: ErrorBodyJson): FishAudioError {
+/**
+ * The error for a WebSocket handshake the server answered with an HTTP
+ * response instead of an upgrade. An error status gets the message HTTP
+ * calls give, from the body only when it was received whole; any other
+ * response (a 200 page, a redirect) says the connection was refused.
+ */
+function handshakeError(url: string, response: IncomingMessage, body: unknown, complete: boolean): FishAudioError {
     const headers = new Headers();
     for (const [name, value] of Object.entries(response.headers)) {
         for (const item of Array.isArray(value) ? value : value === undefined ? [] : [value]) {
@@ -788,20 +792,30 @@ function handshakeError(url: string, response: IncomingMessage, body: unknown, j
         type: "basic",
         url,
     };
+    // The message reads only a body received whole; `body` keeps what arrived.
+    const shown = complete ? body : undefined;
+    let error: FishAudioError;
     switch (statusCode) {
         case 400:
-            return new apiErrors.BadRequestError(body as apiErrors.BadRequestErrorBody, rawResponse, json);
+            error = new apiErrors.BadRequestError(shown as apiErrors.BadRequestErrorBody, rawResponse);
+            break;
         case 401:
-            return new apiErrors.UnauthorizedError(body, rawResponse, json);
+            error = new apiErrors.UnauthorizedError(shown, rawResponse);
+            break;
         case 403:
-            return new apiErrors.ForbiddenError(body, rawResponse, json);
+            error = new apiErrors.ForbiddenError(shown, rawResponse);
+            break;
         case 404:
-            return new apiErrors.NotFoundError(body, rawResponse, json);
+            error = new apiErrors.NotFoundError(shown, rawResponse);
+            break;
         default: {
-            const error = new FishAudioError({ message: httpErrorMessage(statusCode, body, rawResponse, json) });
-            return withResponse(error, statusCode, body, rawResponse);
+            const status = httpErrorMessage(statusCode, statusCode >= 400 ? shown : undefined, rawResponse.statusText);
+            error = new FishAudioError({
+                message: statusCode >= 400 ? status : `The realtime connection was refused. ${status}`,
+            });
         }
     }
+    return withResponse(error, statusCode, body, rawResponse);
 }
 
 /** The handshake response in the shape HTTP calls report theirs. */
@@ -825,15 +839,14 @@ function upgradeResponse(url: string, response: IncomingMessage): RawResponse {
 interface RefusalBody {
     /** `error.body`: the parsed JSON, else the text, else `undefined` for an empty body. */
     body: unknown;
-    /** The JSON the message is built from. */
-    json: ErrorBodyJson;
+    /** Whether the body was received whole: the response ended, with all its declared `Content-Length`, within 64 KiB. */
+    complete: boolean;
 }
 
 /**
- * Reads a refused handshake's body once. Only a body received whole (the
- * response ended, with all its declared `Content-Length`, within 64 KiB) is
- * read for the message; one cut short by the timer, an early close or an
- * error gives the status phrase. `body` is kept as before.
+ * Reads a refused handshake's body once, as `body` was always read. A body
+ * cut short by the timer, an early close, an error or the 64 KiB limit is
+ * not `complete`.
  */
 function readRefusalBody(response: IncomingMessage): Promise<RefusalBody> {
     return new Promise((resolve) => {
@@ -852,8 +865,16 @@ function readRefusalBody(response: IncomingMessage): Promise<RefusalBody> {
                 response.complete &&
                 size <= MAX_REFUSAL_BODY_BYTES &&
                 (declared === undefined || Number(declared) === size);
-            const bytes = Buffer.concat(chunks);
-            resolve(readErrorBody(bytes, bytes.toString("utf8"), { complete, bodyParses: true }));
+            const text = Buffer.concat(chunks).toString("utf8");
+            let body: unknown = undefined;
+            if (text !== "") {
+                try {
+                    body = JSON.parse(text);
+                } catch {
+                    body = text;
+                }
+            }
+            resolve({ body, complete });
         };
         const timer = setTimeout(() => finish(false), CLOSE_TIMEOUT_MS);
         response.on("data", (chunk: Buffer) => {

@@ -5,7 +5,6 @@ import { createRequestUrl } from "./createRequestUrl.js";
 import { EndpointMetadata } from "./EndpointMetadata.js";
 import { EndpointSupplier } from "./EndpointSupplier.js";
 import { getErrorResponseBody } from "./getErrorResponseBody.js";
-import type { ErrorBodyJson } from "./readErrorBody.js";
 import { getFetchFn } from "./getFetchFn.js";
 import { getRequestBody } from "./getRequestBody.js";
 import { getResponseBody } from "./getResponseBody.js";
@@ -40,8 +39,6 @@ export declare namespace Fetcher {
         reason: "status-code";
         statusCode: number;
         body: unknown;
-        /** The JSON the error message is built from, when the body was read. */
-        json?: ErrorBodyJson;
         /** Why the body could not be read, when it could not; `body` is then `undefined`. */
         cause?: unknown;
     }
@@ -146,18 +143,14 @@ export async function fetcherImpl<R = unknown>(args: Fetcher.Args): Promise<APIR
         }
     }
 
-    let errorBody: Awaited<ReturnType<typeof getErrorResponseBody>>;
+    let body: unknown;
     try {
-        errorBody = await getErrorResponseBody(response);
+        body = await getErrorResponseBody(response);
     } catch (cause) {
         // The status is known, so it is reported, whatever stopped the read.
         return { ok: false, error: { reason: "status-code", statusCode: response.status, body: undefined, cause }, rawResponse };
     }
-    return {
-        ok: false,
-        error: { reason: "status-code", statusCode: response.status, body: errorBody.body, json: errorBody.json },
-        rawResponse,
-    };
+    return { ok: false, error: { reason: "status-code", statusCode: response.status, body }, rawResponse };
 }
 
 /** A caller's abort, reported as it always has been. */

@@ -1,7 +1,6 @@
 import * as errors from "../../errors/index.js";
 import * as core from "../../core/index.js";
 import { httpErrorMessage, withResponse } from "../../errors/httpErrorMessage.js";
-import type { ErrorBodyJson } from "../../core/fetcher/readErrorBody.js";
 import { BadRequestError, type BadRequestErrorBody } from "./BadRequestError.js";
 import { UnauthorizedError } from "./UnauthorizedError.js";
 import { PaymentRequiredError } from "./PaymentRequiredError.js";
@@ -21,9 +20,8 @@ export function statusError(
     body: unknown,
     rawResponse?: core.RawResponse,
     cause?: unknown,
-    json?: ErrorBodyJson,
 ): errors.FishAudioError {
-    const error = classFor(statusCode, body, rawResponse, json);
+    const error = classFor(statusCode, body, rawResponse);
     if (cause !== undefined) {
         // The body could not be read; the status and headers are still known.
         error.cause = cause;
@@ -31,34 +29,29 @@ export function statusError(
     return error;
 }
 
-function classFor(
-    statusCode: number,
-    body: unknown,
-    rawResponse: core.RawResponse | undefined,
-    json: ErrorBodyJson | undefined,
-): errors.FishAudioError {
+function classFor(statusCode: number, body: unknown, rawResponse?: core.RawResponse): errors.FishAudioError {
     switch (statusCode) {
         case 400:
-            return new BadRequestError(body as BadRequestErrorBody, rawResponse, json);
+            return new BadRequestError(body as BadRequestErrorBody, rawResponse);
         case 401:
-            return new UnauthorizedError(body, rawResponse, json);
+            return new UnauthorizedError(body, rawResponse);
         case 402:
-            return new PaymentRequiredError(body, rawResponse, json);
+            return new PaymentRequiredError(body, rawResponse);
         case 403:
-            return new ForbiddenError(body, rawResponse, json);
+            return new ForbiddenError(body, rawResponse);
         case 404:
-            return new NotFoundError(body, rawResponse, json);
+            return new NotFoundError(body, rawResponse);
         case 422:
-            return new UnprocessableEntityError(body as HttpValidationError, rawResponse, json);
+            return new UnprocessableEntityError(body as HttpValidationError, rawResponse);
         case 425:
-            return new TooEarlyError(body, rawResponse, json);
+            return new TooEarlyError(body, rawResponse);
         case 429:
-            return new TooManyRequestsError(body, rawResponse, json);
+            return new TooManyRequestsError(body, rawResponse);
     }
     if (statusCode >= 500 && statusCode <= 599) {
-        return new ServerError(statusCode, body, rawResponse, json);
+        return new ServerError(statusCode, body, rawResponse);
     }
-    const error = new errors.FishAudioError({ message: httpErrorMessage(statusCode, body, rawResponse, json) });
+    const error = new errors.FishAudioError({ message: httpErrorMessage(statusCode, body, rawResponse?.statusText) });
     return withResponse(error, statusCode, body, rawResponse);
 }
 
@@ -75,7 +68,7 @@ export function toFishAudioError(
 ): errors.FishAudioError {
     switch (error.reason) {
         case "status-code":
-            return statusError(error.statusCode, error.body, rawResponse, error.cause, error.json);
+            return statusError(error.statusCode, error.body, rawResponse, error.cause);
         case "non-json":
             return statusError(error.statusCode, error.rawBody, rawResponse);
         case "timeout":

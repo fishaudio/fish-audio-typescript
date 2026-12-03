@@ -1,11 +1,12 @@
-import { readErrorBody, type ErrorBodyJson } from "./readErrorBody.js";
+import { fromJson } from "../json.js";
 
-/** Whether `getErrorResponseBody` keeps a body with this Content-Type as JSON (no type included). */
-function keptAsJson(contentTypeHeader: string | null): boolean {
-    let contentType = contentTypeHeader?.toLowerCase();
+export async function getErrorResponseBody(response: Response): Promise<unknown> {
+    let contentType = response.headers.get("Content-Type")?.toLowerCase();
     if (contentType == null || contentType.length === 0) {
-        return true;
+        // Unlabelled: JSON when it parses, else the text, as for a body labelled JSON.
+        return parseJsonOrText(await response.text());
     }
+
     if (contentType.indexOf(";") !== -1) {
         contentType = contentType.split(";")[0]?.trim() ?? "";
     }
@@ -16,25 +17,30 @@ function keptAsJson(contentTypeHeader: string | null): boolean {
         case "application/problem+json":
         case "application/vnd.api+json":
         case "text/json":
-            return true;
+            return parseJsonOrText(await response.text());
         default:
             // Any structured-syntax JSON type, such as `application/custom+json`.
-            return contentType.endsWith("+json");
+            if (contentType.endsWith("+json")) {
+                return parseJsonOrText(await response.text());
+            }
+
+            // Fallback to plain text if content type is not recognized
+            // Even if no body is present, the response will be an empty string
+            return await response.text();
     }
 }
 
 /**
- * The body of an error response as `error.body` holds it, decoded as before,
- * and the JSON its message is built from (`readErrorBody`).
- *
- * `body` is the parsed JSON for a JSON type or no type, else the text: a JSON
- * body that does not parse (such as a proxy's HTML page sent as JSON) is kept
- * as text, so the status is still reported; an empty JSON body is
- * `undefined`; any other type is the text, even when empty.
+ * A JSON error body, or the text when it does not parse (such as a proxy's HTML
+ * page sent as JSON), so the status is still reported.
  */
-export async function getErrorResponseBody(response: Response): Promise<{ body: unknown; json: ErrorBodyJson }> {
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    // The runtime's own text decoding, as `response.text()` gave `body` before.
-    const bodyText = await new Response(bytes).text();
-    return readErrorBody(bytes, bodyText, { complete: true, bodyParses: keptAsJson(response.headers.get("Content-Type")) });
+function parseJsonOrText(text: string): unknown {
+    if (text.length === 0) {
+        return undefined;
+    }
+    try {
+        return fromJson(text);
+    } catch {
+        return text;
+    }
 }

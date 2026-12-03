@@ -1,5 +1,4 @@
 import type * as core from "../core/index.js";
-import type { ErrorBodyJson } from "../core/fetcher/readErrorBody.js";
 import type { FishAudioError } from "./FishAudioError.js";
 
 /**
@@ -23,8 +22,8 @@ const LOCATION_LIMIT = 100;
 /**
  * The message of an error for an HTTP status: `HTTP 404: Model not found`.
  *
- * The part after `HTTP 404: ` is the first of these, in a body that parsed
- * as JSON (`json.parsed`: received whole, valid UTF-8, at most 64 KiB), that is a string with
+ * The part after `HTTP 404: ` is the first of these, in a `body` that is an
+ * object or a list (the SDK parsed it as JSON), that is a string with
  * something besides whitespace, trimmed: `message`; `detail`; validation
  * entries (the body itself when it is a list, else the list in `message`,
  * `detail` or `errors`, the first that shows something); `detail.message`;
@@ -42,33 +41,20 @@ const LOCATION_LIMIT = 100;
  * U+2029 and lone surrogates are escaped, and a cut message ends with `…`.
  * Building it never throws: on any failure of its own it is the status phrase.
  *
- * @param json - The body's JSON as the SDK read it for the message. Without
- *   it (an error built by your own code), a `body` that is an object is read
- *   as parsed JSON.
+ * @param statusText - The reason phrase the server sent, if any.
  */
-export function httpErrorMessage(
-    statusCode: number,
-    body: unknown,
-    rawResponse?: core.RawResponse,
-    json?: ErrorBodyJson,
-): string {
-    return `HTTP ${statusCode}: ${reasonOf(statusCode, body, rawResponse, json)}`;
+export function httpErrorMessage(statusCode: number, body: unknown, statusText?: string): string {
+    return `HTTP ${statusCode}: ${reasonOf(statusCode, body, statusText)}`;
 }
 
-function reasonOf(
-    statusCode: number,
-    body: unknown,
-    rawResponse: core.RawResponse | undefined,
-    json: ErrorBodyJson | undefined,
-): string {
+function reasonOf(statusCode: number, body: unknown, statusText: string | undefined): string {
     try {
-        const data = json !== undefined ? (json.parsed ? json.json : undefined) : body;
-        const known = data != null && typeof data === "object" ? knownField(data) : "";
-        return known !== "" ? known : statusPhrase(statusCode, rawResponse);
+        const known = body != null && typeof body === "object" ? knownField(body) : "";
+        return known !== "" ? known : statusPhrase(statusCode, statusText);
     } catch {
-        // A body or response of a shape not foreseen here never costs the caller the error.
+        // A body of a shape not foreseen here never costs the caller the error.
         try {
-            return statusPhrase(statusCode, rawResponse);
+            return statusPhrase(statusCode, statusText);
         } catch {
             return "Error";
         }
@@ -225,6 +211,13 @@ function entriesLine(list: unknown[]): string {
 
 /** Standard reason phrases (RFC 9110 and the common extensions). */
 const STATUS_PHRASES: Record<number, string> = {
+    300: "Multiple Choices",
+    301: "Moved Permanently",
+    302: "Found",
+    303: "See Other",
+    304: "Not Modified",
+    307: "Temporary Redirect",
+    308: "Permanent Redirect",
     400: "Bad Request",
     401: "Unauthorized",
     402: "Payment Required",
@@ -268,8 +261,8 @@ const STATUS_PHRASES: Record<number, string> = {
 };
 
 /** The reason the server sent, else the standard one for the status, else `Error`: fitted like any message. */
-function statusPhrase(statusCode: number, rawResponse: core.RawResponse | undefined): string {
-    const sent = typeof rawResponse?.statusText === "string" ? shownPart(rawResponse.statusText) : undefined;
+function statusPhrase(statusCode: number, statusText: string | undefined): string {
+    const sent = typeof statusText === "string" ? shownPart(statusText) : undefined;
     return fit(sent ?? STATUS_PHRASES[statusCode] ?? "Error", MESSAGE_LIMIT);
 }
 

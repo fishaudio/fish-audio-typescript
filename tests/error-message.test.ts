@@ -3,7 +3,8 @@
 // Cases follow the Python SDK's tests/unit/test_error_message.py and the
 // "Error body shapes" inventory; every request goes through the client and a
 // local server, so headers and reason phrases are real. Unlike Python and Go,
-// the body's text is never shown (see httpErrorMessage.ts).
+// the body's text is never shown, and the message reads the `body` the SDK
+// parsed (see httpErrorMessage.ts).
 import { createServer, type OutgoingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Duplex } from "node:stream";
@@ -286,9 +287,7 @@ describe("known fields", () => {
 describe("validation entries", () => {
     it("bounds hundreds of entries and counts the rest", async () => {
         const one = "Input should be a valid integer, unable to parse string as an integer";
-        // 250 entries stay under the 64 KiB the message reads; see "size and failures".
         const entries = Array.from({ length: 250 }, (_, i) => ({ type: "int_parsing", loc: [i], msg: one, input: SECRET }));
-        expect(bytes({ detail: entries })).toBeLessThanOrEqual(65_536);
         const error = await json({ detail: entries });
         const shown = reason(error).split(" (and ")[0]!.split("; ");
         expect(shown[0]).toBe(`0: ${one}`);
@@ -325,7 +324,6 @@ describe("validation entries", () => {
         for (let i = 0; i < 300; i++) {
             entries.push({ loc: ["body", String(i)], msg: "Field required", input: SECRET });
         }
-        expect(bytes({ detail: entries })).toBeLessThanOrEqual(65_536);
         const error = await json({ detail: entries });
         expect(reason(error)).toBe("a: short (and 301 more)");
     });
@@ -480,10 +478,13 @@ describe("the body's text is never shown", () => {
         }
     });
 
-    it("reads JSON by its known fields whatever its declared type", async () => {
-        expect(reason(await raw(400, '{"message":"from text"}', "text/plain"))).toBe("from text");
-        expect(reason(await raw(400, '﻿{"message":"after a mark"}', "text/plain"))).toBe("after a mark");
+    it("reads the JSON the SDK parsed into body, and never a text body", async () => {
+        expect(reason(await raw(400, '﻿{"message":"after a mark"}', "application/json"))).toBe("after a mark");
         expect(reason(await raw(400, '{"message":"unlabelled"}'))).toBe("unlabelled");
+        // A text type keeps the body as text, so its JSON is not read.
+        const text = await raw(400, '{"message":"from text"}', "text/plain");
+        expect(text.body).toBe('{"message":"from text"}');
+        expect(reason(text)).toBe("Bad Request");
     });
 
     it.each(["\n", " \r\n\t", "\f", " ", "　", "﻿\f"])("never shows input after leading whitespace %j", async (lead) => {
@@ -513,34 +514,26 @@ describe("UTF-8 and size are judged on the bytes", () => {
         expect(reason(error)).toBe("Unsupported character � in text");
     });
 
-    it("gives the status phrase for JSON with an invalid UTF-8 byte", async () => {
+    it("reads JSON with an invalid UTF-8 byte as the runtime decoded it", async () => {
+        // Unlike Python and Go, which give the status phrase: the message
+        // follows `body`, which holds the replacement character as before.
         const bytesWithInvalid = Buffer.concat([Buffer.from('{"message":"Unsupported '), Buffer.from([0xff]), Buffer.from('"}')]);
         const error = await raw(400, bytesWithInvalid, "application/json");
-        expect(reason(error)).toBe("Bad Request");
-        // body is as before: the decoded text, parsed.
         expect(error.body).toEqual({ message: "Unsupported �" });
+        expect(reason(error)).toBe("Unsupported �");
     });
 
     it("gives the status phrase for a plain-text body with a literal replacement character", async () => {
         expect(reason(await raw(400, "Unsupported character � in text", "text/plain"))).toBe("Bad Request");
     });
 
-    it("measures the 64 KiB limit in bytes: a 69,029-byte Chinese body is not read", async () => {
+    it("reads a JSON body of any size, as the SDK parses it whole", async () => {
+        // Unlike Python and Go, which read at most 64 KiB for the message.
         const body = { message: "超出限额", pad: "你".repeat(22_998) };
-        expect(bytes(body)).toBeGreaterThan(65_536);
         expect(bytes(body)).toBe(69_029);
         const error = await json(body, 400);
-        expect(reason(error)).toBe("Bad Request");
+        expect(reason(error)).toBe("超出限额");
         expect(error.body).toEqual(body);
-    });
-
-    it("reads a body of exactly 64 KiB, and not one byte more", async () => {
-        const base = JSON.stringify({ message: "found", pad: "" });
-        const at = JSON.stringify({ message: "found", pad: "x".repeat(65_536 - base.length) });
-        expect(Buffer.byteLength(at)).toBe(65_536);
-        expect(reason(await raw(400, at, "application/json"))).toBe("found");
-        const over = JSON.stringify({ message: "found", pad: "x".repeat(65_537 - base.length) });
-        expect(reason(await raw(400, over, "application/json"))).toBe("Bad Request");
     });
 });
 
@@ -624,22 +617,22 @@ describe("a refused realtime transcription handshake", () => {
         expect(viaHttp.message).toBe("HTTP 401: Unauthorized");
     });
 
-    it("reads a JSON refusal by its known fields, and never past the byte limit", async () => {
+    it("reads a JSON refusal by its known fields, and not one the SDK cut at 64 KiB", async () => {
         const headers: [string, string][] = [["Content-Type", "application/json"]];
         const json = await refused({ status: 403, reason: "Forbidden", headers, body: '{"code":"account_pending_closure"}' });
         expect(json.message).toBe("HTTP 403: account_pending_closure");
-        // Kept bytes are cut at 64 KiB; the whole length decides, so a message
-        // followed by spaces past the limit is not read.
+        // The refusal reader keeps at most 64 KiB, so a longer body was not
+        // received whole and is not read, even when its start parses.
         const padded = `{"message":"never shown"}${" ".repeat(70_000)}`;
         const cut = await refused({ status: 403, reason: "Forbidden", headers, body: padded });
         expect(cut.message).toBe("HTTP 403: Forbidden");
     });
 
-    it("gives the status phrase for an invalid UTF-8 byte in JSON", async () => {
+    it("reads JSON with an invalid UTF-8 byte as HTTP does", async () => {
         const headers: [string, string][] = [["Content-Type", "application/json"]];
         const body = Buffer.concat([Buffer.from('{"message":"Unsupported '), Buffer.from([0xff]), Buffer.from('"}')]);
         const error = await refused({ status: 400, reason: "Bad Request", headers, body });
-        expect(error.message).toBe("HTTP 400: Bad Request");
+        expect(error.message).toBe("HTTP 400: Unsupported �");
     });
 
     const validation = JSON.stringify({
@@ -706,6 +699,23 @@ describe("a refused realtime transcription handshake", () => {
         expect(error.body).toEqual(before);
     });
 
+    it("says the connection was refused for a 200 page, without the page", async () => {
+        const page = "<!DOCTYPE html><html><body>Sign in</body></html>";
+        const error = await refused({ status: 200, reason: "OK", headers: [["Content-Type", "text/html"]], body: page });
+        expect(error.constructor).toBe(FishAudioError);
+        expect(error.message).toBe("The realtime connection was refused. HTTP 200: OK");
+        expect(error.statusCode).toBe(200);
+        expect(error.body).toBe(page);
+    });
+
+    it("says the connection was refused for a redirect, with its phrase when none was sent", async () => {
+        const headers: [string, string][] = [["Location", "https://example.com/login"]];
+        const error = await refused({ status: 302, reason: "", headers, body: '{"message":"never shown"}' });
+        expect(error.message).toBe("The realtime connection was refused. HTTP 302: Found");
+        expect(error.statusCode).toBe(302);
+        expect(error.rawResponse?.headers.get("location")).toBe("https://example.com/login");
+    });
+
     it("parses a refusal's body once", async () => {
         const headers: [string, string][] = [["Content-Type", "application/json"]];
         const body = '{"message":"parsed once"}';
@@ -724,6 +734,25 @@ describe("a refused realtime transcription handshake", () => {
             expect(parse.mock.calls.filter(([text]) => text === "{broken")).toHaveLength(1);
         } finally {
             parse.mockRestore();
+        }
+    });
+});
+
+describe("a fetch whose response is not the global Response", () => {
+    it("gives the body and the API's reason, with Response undefined (node-fetch)", async () => {
+        const nodeFetch = (await import("node-fetch")).default;
+        vi.stubGlobal("fetch", nodeFetch);
+        vi.stubGlobal("Response", undefined);
+        try {
+            const notFound = await errorFor({ status: 404, body: '{"message":"Voice unavailable"}' });
+            expect(notFound.message).toBe("HTTP 404: Voice unavailable");
+            expect(notFound.body).toEqual({ message: "Voice unavailable" });
+            expect(notFound.cause).toBeUndefined();
+            const text = await errorFor({ status: 404, reason: "Not Found", body: "Nothing matches", headers: { "Content-Type": "text/plain" } });
+            expect(text.message).toBe("HTTP 404: Not Found");
+            expect(text.body).toBe("Nothing matches");
+        } finally {
+            vi.unstubAllGlobals();
         }
     });
 });
@@ -771,7 +800,7 @@ describe("error.body is what 0.5.0 gave for the same bytes", () => {
         expect(error.body).toEqual(await httpBodyBefore(bytes, contentType));
     });
 
-    it("keeps the body of two BOMs parsed, while the message gives the status phrase", async () => {
+    it("keeps the body of two BOMs parsed, and reads it for the message", async () => {
         const error = await errorFor({
             status: 403,
             reason: "Forbidden",
@@ -779,20 +808,11 @@ describe("error.body is what 0.5.0 gave for the same bytes", () => {
             headers: { "Content-Type": "application/json" },
         });
         expect(error.body).toEqual({ message: "reason" });
-        expect(error.message).toBe("HTTP 403: Forbidden");
+        expect(error.message).toBe("HTTP 403: reason");
     });
 });
 
 describe("size and failures", () => {
-    it("does not read a JSON body above 64 KiB", async () => {
-        const body = { message: "found", pad: "x".repeat(70 * 1024) };
-        const error = await json(body, 400);
-        expect(reason(error)).toBe("Bad Request");
-        expect(error.body).toEqual(body);
-        const small = await json({ message: "found", pad: "x".repeat(60 * 1024) }, 400);
-        expect(reason(small)).toBe("found");
-    });
-
     it("never throws in place of the error", () => {
         const hostile = new Proxy(
             {},
@@ -811,17 +831,6 @@ describe("size and failures", () => {
         const error = new UnprocessableEntityError(hostile as never);
         expect(error.message).toBe("HTTP 422: Unprocessable Entity");
         expect(error.body).toBe(hostile);
-        const badHeaders = {
-            get headers(): Headers {
-                throw new Error("boom");
-            },
-            redirected: false,
-            status: 503,
-            statusText: "Unavailable",
-            type: "basic" as const,
-            url: "",
-        };
-        expect(httpErrorMessage(503, "x", badHeaders)).toBe("HTTP 503: Unavailable");
     });
 
     it("keeps the class, statusCode and body unchanged", async () => {
