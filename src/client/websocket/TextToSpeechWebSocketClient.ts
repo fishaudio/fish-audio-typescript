@@ -8,6 +8,7 @@ import { withUserAgent } from "../../core/userAgent.js";
 import { TTSRequest } from "../../api/resources/textToSpeech/requests/TTSRequest.js";
 import { Backends } from "../../api/resources/textToSpeech/Client.js";
 import { handshakeHeaders } from "./handshakeHeaders.js";
+import { realtimeUrl } from "./realtimeUrl.js";
 import { warnIfDeprecatedModel } from "../../api/resources/deprecatedModels.js";
 
 /**
@@ -28,9 +29,7 @@ export class TextToSpeechWebSocket extends TextToSpeech {
             (await core.Supplier.get(this._options.environment)) ??
             environments.FishAudioEnvironment.Production;
 
-        // HTTP(S) becomes WS(S). Joined as HTTP requests are, so a trailing slash
-        // or a path or query on baseUrl is kept, as for realtime transcription.
-        return core.url.join(baseUrl.replace(/^http/i, "ws"), "v1/tts/live");
+        return realtimeUrl(baseUrl, "v1/tts/live");
     }
 
     /**

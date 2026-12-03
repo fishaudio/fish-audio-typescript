@@ -13,6 +13,7 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 ### Fixes
 
 - **Realtime text to speech works with a `baseUrl` that ends in `/`.** `textToSpeech.convertRealtime()` built its address as `baseUrl + "/v1/tts/live"`, so `https://api.fish.audio/` gave `wss://api.fish.audio//v1/tts/live`, which the API refuses with 403. The address is now joined as HTTP requests and realtime transcription join it: a trailing slash is dropped, a path on `baseUrl` is kept, and a query on `baseUrl` goes after the path instead of before it.
+- **Realtime transcription refuses a `baseUrl` that starts with `http+unix:`**, as realtime text to speech does. Before, `speechToText.convertRealtime()` turned it into `ws+unix:` and connected to a local Unix socket. Both realtime clients now turn only `http://` into `ws://` and `https://` into `wss://`.
 
 ### Upgrade notes
 
