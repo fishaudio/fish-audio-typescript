@@ -5,6 +5,7 @@ import * as errors from "../../../../errors/index.js";
 import * as apiErrors from "../../../../api/errors/index.js";
 import { ModelEntity } from "../types/ModelEntity.js";
 import { ModelCreateRequest } from "./requests/ModelCreateRequest.js";
+import { appendList } from "../appendList.js";
 
 export declare namespace Ivc {
     export interface Options {
@@ -87,11 +88,11 @@ export class Ivc {
         }
 
         if (request.texts != null) {
-            _request.append("texts", request.texts);
+            appendList(_request, "texts", request.texts);
         }
 
         if (request.tags != null) {
-            _request.append("tags", request.tags);
+            appendList(_request, "tags", request.tags);
         }
 
         if (request.enhance_audio_quality != null) {
