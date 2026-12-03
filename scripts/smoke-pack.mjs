@@ -44,6 +44,19 @@ export async function main(): Promise<void> {
         if (error instanceof RealtimeSTTError) console.log(error.closeCode);
     }
     console.log(requestId, stream.rawResponse?.headers.get("x-fish-trace-id"));
+
+    // Realtime listeners typed per event.
+    const keyed = new FishAudioClient({ apiKey: async () => "key" });
+    const connection = await keyed.textToSpeech.convertRealtime({ text: "" }, ["Hi"]);
+    connection.on(RealtimeEvents.AUDIO_CHUNK, (chunk: Uint8Array) => console.log(chunk.length));
+    connection.on(RealtimeEvents.ERROR, (error: Error) => console.log(error.message));
+    connection.on(RealtimeEvents.CLOSE, () => connection.close());
+    // @ts-expect-error An audio chunk is bytes, not text.
+    connection.on(RealtimeEvents.AUDIO_CHUNK, (chunk: string) => console.log(chunk));
+    const credit: APICreditResponse = await client.user.get_api_credit();
+    const freeCredit: boolean | null | undefined = credit.has_free_credit;
+    const nullable: null extends APICreditResponse["has_free_credit"] ? true : never = true;
+    console.log(freeCredit, nullable);
 }
 `;
 
@@ -68,11 +81,11 @@ try {
     // skipLibCheck is off so that a type the package needs but does not ship fails here.
     writeFileSync(
         join(dir, "types.cts"),
-        `import fishAudio = require("fish-audio");\nimport type { RealtimeSTTEvent, TTSRequest } from "fish-audio";\nconst { FishAudioClient, RealtimeSTTError, play } = fishAudio;\n${usage}`,
+        `import fishAudio = require("fish-audio");\nimport type { APICreditResponse, RealtimeSTTEvent, TTSRequest } from "fish-audio";\nconst { FishAudioClient, RealtimeEvents, RealtimeSTTError, play } = fishAudio;\n${usage}`,
     );
     writeFileSync(
         join(dir, "types.mts"),
-        `import { FishAudioClient, RealtimeSTTError, play } from "fish-audio";\nimport type { RealtimeSTTEvent, TTSRequest } from "fish-audio";\n${usage}`,
+        `import { FishAudioClient, RealtimeEvents, RealtimeSTTError, play } from "fish-audio";\nimport type { APICreditResponse, RealtimeSTTEvent, TTSRequest } from "fish-audio";\n${usage}`,
     );
     writeFileSync(
         join(dir, "tsconfig.json"),
