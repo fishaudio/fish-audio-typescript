@@ -229,7 +229,7 @@ const { text } = await fishAudio.speechToText.convert({
 });
 ```
 
-The Pro models (`transcribe-1-pro`, `transcribe-2-pro`) also take `diarize: "auto"` (the default) or `true`, the speaker-count hints `num_speakers`, `min_speakers` and `max_speakers`, and, on `transcribe-2-pro` only, `text_format` (`"written"` or `"spoken"`), `verbatim` and `keyterms` (up to 128 terms to spell as listed). Other models ignore these fields. The API checks the values and answers an invalid one with a 400 that names the field. With `ignore_timestamps: false`, the result has `speaker_turns`, who spoke when:
+The Pro models (`transcribe-1-pro`, `transcribe-2-pro`) also take `diarize: "auto"` (the default) or `true`, the speaker-count hints `num_speakers`, `min_speakers` and `max_speakers`, and, on `transcribe-2-pro` only, `text_format` (`"written"` or `"spoken"`), `verbatim` and `keyterms` (up to 128 terms to spell as listed). Other models ignore these fields. The API checks the values and answers an invalid one with a 400 that names the field. With `ignore_timestamps: false` and `diarize` not `false`, the result has `speaker_turns`, who spoke when:
 
 ```typescript
 const result = await fishAudio.speechToText.convert({

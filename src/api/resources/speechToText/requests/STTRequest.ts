@@ -9,7 +9,7 @@ export type STTModel = "transcribe-1" | "transcribe-1-pro" | "transcribe-2-pro" 
  * Speaker identification, for the Pro models. `"auto"` (the API default) and
  * `true` mark speakers with `<|speaker:N|>` in the text and return
  * `speaker_turns` when timestamps are requested; `false` leaves both out.
- * Realtime transcription takes the same values.
+ * In a realtime request the same values go under `results.diarize`.
  */
 export type STTDiarize = boolean | "auto";
 
