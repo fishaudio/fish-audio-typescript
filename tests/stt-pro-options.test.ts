@@ -127,11 +127,15 @@ describe("speechToText.convert Pro-model options", () => {
         }
     });
 
-    it("throws a TypeError for a keyterms that is not an array, and sends nothing", async () => {
+    it("throws a TypeError for a keyterms that is not an array, without the value, and sends nothing", async () => {
         const { client, received } = await fakeAsr();
-        const untyped = { audio: audio(), keyterms: "Acme" } as unknown as FishAudioSTTRequest;
+        const untyped = { audio: audio(), keyterms: "Project Nightjar" } as unknown as FishAudioSTTRequest;
 
-        await expect(client.speechToText.convert(untyped)).rejects.toThrow(TypeError);
+        const error = await client.speechToText.convert(untyped).catch((e: unknown) => e);
+
+        expect(error).toBeInstanceOf(TypeError);
+        expect((error as TypeError).message).toBe('keyterms must be an array of strings, such as ["Acme"].');
+        expect((error as TypeError).message).not.toContain("Nightjar");
         expect(received).toEqual([]);
     });
 
