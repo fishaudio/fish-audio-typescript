@@ -2,7 +2,7 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
-import { FishAudioClient, type STTSpeakerTurn } from "../src/index.js";
+import { FishAudioClient, type STTRequest as FishAudioSTTRequest, type STTSpeakerTurn } from "../src/index.js";
 
 let server: Server | undefined;
 
@@ -15,8 +15,8 @@ afterEach(async () => {
 interface Received {
     /** The multipart fields in the order sent; the file as its name. */
     fields: [string, string][];
-    /** The raw body with the multipart boundary replaced by `BOUNDARY`. */
-    body: string;
+    /** The bytes of the uploaded audio file. */
+    audioBytes: Uint8Array;
 }
 
 /** Starts a fake `POST /v1/asr` that answers with `reply`, and records each request's form. */
@@ -33,10 +33,10 @@ async function fakeAsr(reply: object = { text: "hello", duration: 1, segments: [
                 headers: { "content-type": contentType },
                 body: raw,
             }).formData();
-            const boundary = /boundary=(.+)$/.exec(contentType)![1]!;
+            const file = form.get("audio") as File;
             received.push({
                 fields: [...form.entries()].map(([k, v]) => [k, typeof v === "string" ? v : `file:${v.name}`]),
-                body: raw.toString("latin1").split(boundary).join("BOUNDARY"),
+                audioBytes: new Uint8Array(await file.arrayBuffer()),
             });
             response.setHeader("Content-Type", "application/json");
             response.end(JSON.stringify(reply));
@@ -116,15 +116,23 @@ describe("speechToText.convert Pro-model options", () => {
         await client.speechToText.convert({ audio: audio() });
         await client.speechToText.convert({ audio: audio(), language: "en", ignore_timestamps: false });
 
-        const file =
-            '--BOUNDARY\r\nContent-Disposition: form-data; name="audio"; filename="audio.wav"\r\n' +
-            "Content-Type: application/octet-stream\r\n\r\n\x01\x02\x03\r\n";
-        const field = (name: string, value: string) =>
-            `--BOUNDARY\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`;
-        expect(received[0]!.body).toBe(file + "--BOUNDARY--\r\n");
-        expect(received[1]!.body).toBe(
-            file + field("language", "en") + field("ignore_timestamps", "false") + "--BOUNDARY--\r\n",
-        );
+        expect(received[0]!.fields).toEqual([["audio", "file:audio.wav"]]);
+        expect(received[1]!.fields).toEqual([
+            ["audio", "file:audio.wav"],
+            ["language", "en"],
+            ["ignore_timestamps", "false"],
+        ]);
+        for (const { audioBytes } of received) {
+            expect([...audioBytes]).toEqual([1, 2, 3]);
+        }
+    });
+
+    it("throws a TypeError for a keyterms that is not an array, and sends nothing", async () => {
+        const { client, received } = await fakeAsr();
+        const untyped = { audio: audio(), keyterms: "Acme" } as unknown as FishAudioSTTRequest;
+
+        await expect(client.speechToText.convert(untyped)).rejects.toThrow(TypeError);
+        expect(received).toEqual([]);
     });
 
     it("returns speaker_turns as the API sends them", async () => {
