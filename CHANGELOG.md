@@ -12,6 +12,8 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ### Fixes
 
+- **Realtime text to speech works with a `baseUrl` that ends in `/`.** `textToSpeech.convertRealtime()` built its address as `baseUrl + "/v1/tts/live"`, so `https://api.fish.audio/` gave `wss://api.fish.audio//v1/tts/live`, which the API refuses with 403. The address is now joined as HTTP requests and realtime transcription join it: a trailing slash is dropped, a path on `baseUrl` is kept, and a query on `baseUrl` goes after the path instead of before it.
+- **Realtime transcription refuses a `baseUrl` that starts with `http+unix:`**, as realtime text to speech does. Before, `speechToText.convertRealtime()` turned it into `ws+unix:` and connected to a local Unix socket. Both realtime clients now turn only `http://` into `ws://` and `https://` into `wss://`.
 - **Voice `tags` and `texts` are sent as lists.** `voices.ivc.create()` and `voices.update()` sent each list as one comma-joined form value. So `tags: ["narration", "calm"]` was stored as the single tag `"narration,calm"`, and a voice with two samples and two `texts` was refused with 400 "The number of voices and texts must be the same". Each item is now its own form field, which the API reads as a list. An empty list sends nothing: before, it was stored as the tag `""`. A single string, from code without types, is still sent once, as a one-item list; any other value that is not an array throws a `TypeError`.
 
 ### Upgrade notes

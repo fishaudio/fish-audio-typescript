@@ -8,6 +8,7 @@ import { withUserAgent } from "../../core/userAgent.js";
 import { TTSRequest } from "../../api/resources/textToSpeech/requests/TTSRequest.js";
 import { Backends } from "../../api/resources/textToSpeech/Client.js";
 import { handshakeHeaders } from "./handshakeHeaders.js";
+import { realtimeUrl } from "./realtimeUrl.js";
 import { warnIfDeprecatedModel } from "../../api/resources/deprecatedModels.js";
 
 /**
@@ -28,12 +29,7 @@ export class TextToSpeechWebSocket extends TextToSpeech {
             (await core.Supplier.get(this._options.environment)) ??
             environments.FishAudioEnvironment.Production;
 
-        // Convert HTTP(S) to WS(S)
-        const wsUrl = baseUrl.replace(/^https?:\/\//i, (match) =>
-            match.toLowerCase() === "https://" ? "wss://" : "ws://"
-        );
-
-        return `${wsUrl}/v1/tts/live`;
+        return realtimeUrl(baseUrl, "v1/tts/live");
     }
 
     /**
