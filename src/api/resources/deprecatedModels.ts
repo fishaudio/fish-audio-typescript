@@ -25,15 +25,16 @@ const DEPRECATED_MODELS = {
 
 /**
  * The notice for a speech-to-text request sent without a model: it runs on
- * the API default, `transcribe-1`, which retires too. The same words in every
- * Fish Audio SDK.
+ * the API's default model, `transcribe-1` until that retires. True on both
+ * sides of the retirement date, so no date is checked. The same words in
+ * every Fish Audio SDK.
  */
 const NO_MODEL_NOTICE =
-    "No speech-to-text model was specified, so this request runs on the API default, " +
-    "'transcribe-1'. 'transcribe-1' will be retired on December 31, 2026. After that " +
-    "date, requests without a model are served by 'transcribe-2-pro' and billed as " +
-    "'transcribe-2-pro', and transcripts can include speaker markers and audio-event " +
-    "tags. Specify a model to choose now, for example 'transcribe-2-pro'.";
+    "No speech-to-text model was specified, so this request runs on the API's default " +
+    "model. The default is 'transcribe-1' until it is retired on December 31, 2026. " +
+    "After that date, requests without a model are served by 'transcribe-2-pro' and " +
+    "billed as 'transcribe-2-pro', and transcripts can include speaker markers and " +
+    "audio-event tags. Specify a model to choose it yourself, for example 'transcribe-2-pro'.";
 
 /** Notices already given, by model name; the no-model notice has its own key. */
 const warned = new Set<string | symbol>();

@@ -15,9 +15,10 @@ export interface STTRequest {
      * are served by `transcribe-2-pro`, so such requests need to move too. Sending
      * `transcribe-1`, here or as a `model` header, emits a Node.js
      * `DeprecationWarning`, once. A request without a model emits one too,
-     * once, as it runs on `transcribe-1`; pass any model, here or as a `model`
-     * header, to silence it. A model added outside the SDK (a wrapper around
-     * the global `fetch`, a proxy) is not seen.
+     * once, as it runs on the API's default model (`transcribe-1` until
+     * 2026-12-31); pass any model, here or as a `model` header, to silence
+     * it. A model added outside the SDK (a wrapper around the global `fetch`,
+     * a proxy) is not seen.
      */
     model?: STTModel;
     language?: string;
