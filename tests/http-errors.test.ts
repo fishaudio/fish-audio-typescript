@@ -184,6 +184,8 @@ describe("timeouts and aborts", () => {
         expect(error).toBeInstanceOf(FishAudioError);
         expect(error.name).toBe("TimeoutError");
         expect(error.message).toBe("Timeout exceeded when calling GET /model.");
+        // The fetcher's placeholder for a request without a response.
+        expect(error.rawResponse?.status).toBe(499);
     });
 
     it("throws FishAudioAbortError, named AbortError, when the caller aborts", async () => {
@@ -197,6 +199,7 @@ describe("timeouts and aborts", () => {
         expect(error.name).toBe("AbortError");
         expect(error.message).toBe("The user aborted a request");
         expect(error.cause).toBe(controller.signal.reason);
+        expect(error.rawResponse?.status).toBe(499);
     });
 
     it("keeps the caller's abort reason as `cause`", async () => {

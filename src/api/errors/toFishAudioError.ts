@@ -63,9 +63,9 @@ export function toFishAudioError(
         case "non-json":
             return statusError(error.statusCode, error.rawBody, rawResponse);
         case "timeout":
-            return new errors.FishAudioTimeoutError(`Timeout exceeded when calling ${endpoint}.`);
+            return new errors.FishAudioTimeoutError(`Timeout exceeded when calling ${endpoint}.`, rawResponse);
         case "abort":
-            return new errors.FishAudioAbortError(error.cause);
+            return new errors.FishAudioAbortError(error.cause, rawResponse);
         case "unknown":
             return new errors.FishAudioError({ message: error.errorMessage, rawResponse });
     }

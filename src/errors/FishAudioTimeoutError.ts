@@ -1,3 +1,4 @@
+import * as core from "../core/index.js";
 import { FishAudioError } from "./FishAudioError.js";
 
 /**
@@ -6,8 +7,8 @@ import { FishAudioError } from "./FishAudioError.js";
  * from `AbortSignal.timeout()`.
  */
 export class FishAudioTimeoutError extends FishAudioError {
-    constructor(message: string) {
-        super({ message });
+    constructor(message: string, rawResponse?: core.RawResponse) {
+        super({ message, ...(rawResponse != null ? { rawResponse } : {}) });
         Object.setPrototypeOf(this, FishAudioTimeoutError.prototype);
         this.name = "TimeoutError";
     }
