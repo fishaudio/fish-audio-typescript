@@ -10,9 +10,12 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 
 let server: Server;
 let baseUrl: string;
+/** The `model` header of each request the server received, `null` when there was none. */
+const sentModels: Array<string | null> = [];
 
 beforeAll(async () => {
     server = createServer((request, response) => {
+        sentModels.push((request.headers.model as string | undefined) ?? null);
         request.resume();
         response.setHeader("Content-Type", "application/json");
         response.end("{}");
@@ -133,7 +136,6 @@ describe("deprecated models", () => {
             const client = new FishAudioClient({ apiKey: "key", baseUrl });
             await client.textToSpeech.convert({ text: "hi" });
             await client.textToSpeech.convert({ text: "hi" }, "s2.1-pro");
-            await client.speechToText.convert({ audio: new File([], "a.wav") });
             await client.speechToText.convert({ audio: new File([], "a.wav"), model: "transcribe-2-pro" });
             // Not an own key of the table.
             await client.textToSpeech.convert({ text: "hi" }, "toString");
@@ -200,6 +202,82 @@ describe("deprecated models", () => {
         expect(warnings).toEqual([]);
     });
 
+    it("warns once for a transcription sent without a model, with the default and what changes", async () => {
+        sentModels.length = 0;
+        const warnings = await warningsDuring(async ({ FishAudioClient }) => {
+            const client = new FishAudioClient({ apiKey: "key", baseUrl });
+            await client.speechToText.convert({ audio: new File([], "a.wav") });
+            await client.speechToText.convert({ audio: new File([], "a.wav") });
+        });
+
+        expect(warnings).toHaveLength(1);
+        expect(warnings[0]!.name).toBe("DeprecationWarning");
+        expect(warnings[0]!.message).toBe(
+            "No speech-to-text model was specified, so this request runs on the API's default model. " +
+                "The default is 'transcribe-1' until it is retired on December 31, 2026. After that date, " +
+                "requests without a model are served by 'transcribe-2-pro' and billed as 'transcribe-2-pro', " +
+                "and transcripts can include speaker markers and audio-event tags. Specify a model to choose it " +
+                "yourself, for example 'transcribe-2-pro'.",
+        );
+        // The request itself is unchanged: still no model.
+        expect(sentModels).toEqual([null, null]);
+    });
+
+    it("gives the no-model notice apart from the transcribe-1 notice", async () => {
+        const warnings = await warningsDuring(async ({ FishAudioClient }) => {
+            const client = new FishAudioClient({ apiKey: "key", baseUrl });
+            await client.speechToText.convert({ audio: new File([], "a.wav"), model: "transcribe-1" });
+            await client.speechToText.convert({ audio: new File([], "a.wav") });
+            await client.speechToText.convert({ audio: new File([], "a.wav") });
+        });
+
+        expect(warnings.map((warning) => warning.message)).toEqual([
+            expect.stringContaining("Model 'transcribe-1' is deprecated"),
+            expect.stringContaining("No speech-to-text model was specified"),
+        ]);
+    });
+
+    it.each([
+        ["the model argument", { model: "transcribe-2-pro" }, {}, undefined],
+        ["a client-level model header", {}, { model: "transcribe-2-pro" }, undefined],
+        ["a per-call model header", {}, {}, { model: "transcribe-2-pro" }],
+        ["a per-call model header given as a function", {}, {}, { model: () => "transcribe-2-pro" }],
+    ])("gives no no-model notice for a model given as %s", async (_name, request, clientHeaders, callHeaders) => {
+        const warnings = await warningsDuring(async ({ FishAudioClient }) => {
+            const client = new FishAudioClient({ apiKey: "key", baseUrl, headers: clientHeaders });
+            await client.speechToText.convert(
+                { audio: new File([], "a.wav"), ...request },
+                callHeaders ? { headers: callHeaders as Record<string, string> } : undefined,
+            );
+        });
+
+        expect(warnings).toEqual([]);
+    });
+
+    it.each([
+        ["undefined", () => undefined],
+        ["null", () => null],
+        ["a promise of undefined", () => Promise.resolve(undefined)],
+    ])("counts a model header that gives %s when the request is sent as no model: the fetcher leaves it out", async (_name, make) => {
+        sentModels.length = 0;
+        const warnings = await warningsDuring(async ({ FishAudioClient }) => {
+            const client = new FishAudioClient({ apiKey: "key", baseUrl });
+            await client.speechToText.convert({ audio: new File([], "a.wav") }, { headers: { model: make as unknown as string } });
+        });
+
+        expect(sentModels).toEqual([null]);
+        expect(warnings.map((warning) => warning.message)).toEqual([expect.stringContaining("No speech-to-text model was specified")]);
+    });
+
+    it("gives no no-model notice for text to speech, which always sends a model", async () => {
+        const warnings = await warningsDuring(async ({ FishAudioClient }) => {
+            const client = new FishAudioClient({ apiKey: "key", baseUrl });
+            await client.textToSpeech.convert({ text: "hi" }, "s3-pro", { headers: { model: () => undefined } as unknown as Record<string, string> });
+        });
+
+        expect(warnings).toEqual([]);
+    });
+
     it("sends the request where the runtime has no process.emitWarning (a browser, a worker)", async () => {
         const emitWarning = process.emitWarning;
         // @ts-expect-error a runtime without it
@@ -209,8 +287,9 @@ describe("deprecated models", () => {
             const client = new FishAudioClient({ apiKey: "key", baseUrl });
             await expect(client.textToSpeech.convert({ text: "hi" }, "s1")).resolves.toBeDefined();
             await expect(
-                client.speechToText.convert({ audio: new Blob(["a"]), model: "transcribe-1" }),
+                client.speechToText.convert({ audio: new File(["a"], "a.wav"), model: "transcribe-1" }),
             ).resolves.toBeDefined();
+            await expect(client.speechToText.convert({ audio: new File(["a"], "a.wav") })).resolves.toBeDefined();
         } finally {
             process.emitWarning = emitWarning;
         }
