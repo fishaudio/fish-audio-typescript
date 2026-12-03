@@ -1,3 +1,3 @@
 export {};
-export { type STTRequest, type STTModel } from "./requests/STTRequest.js";
-export { type STTResponse } from "./types/STTResponse.js";
+export { type STTRequest, type STTModel, type STTDiarize, type STTTextFormat } from "./requests/STTRequest.js";
+export { type STTResponse, type STTSpeakerTurn } from "./types/STTResponse.js";

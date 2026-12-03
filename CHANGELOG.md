@@ -3,6 +3,12 @@
 All notable changes to the `fish-audio` npm package are listed here.
 This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a minor version may contain breaking changes; they are listed under "Upgrade notes".
 
+## [Unreleased]
+
+### Features
+
+- **The Pro-model options on `speechToText.convert()`.** `tag_audio_events`, `diarize` (`"auto"`, `true` or `false`), `num_speakers`, `min_speakers`, `max_speakers`, and for `transcribe-2-pro` `text_format`, `verbatim` and `keyterms`. For a plain transcript on `transcribe-2-pro`, send `diarize: false` and `tag_audio_events: false`. Each term of `keyterms` is sent as its own form field, as the API requires. The result type has `speaker_turns`, which the API returns with `ignore_timestamps: false`. A request that sets none of the new fields is sent as before.
+
 ## [0.5.0] - 2026-12-03
 
 ### Features

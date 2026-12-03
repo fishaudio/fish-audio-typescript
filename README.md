@@ -216,6 +216,34 @@ const result = await fishAudio.speechToText.convert({
 });
 ```
 
+#### Pro-model options
+
+`transcribe-2-pro` marks speakers (`<|speaker:0|>`) and sound cues (`[laughter]`) in `text` by default. For a plain transcript, turn both off:
+
+```typescript
+const { text } = await fishAudio.speechToText.convert({
+    audio: audioFile,
+    model: "transcribe-2-pro",
+    diarize: false,
+    tag_audio_events: false,
+});
+```
+
+The Pro models (`transcribe-1-pro`, `transcribe-2-pro`) also take `diarize: "auto"` (the default) or `true`, the speaker-count hints `num_speakers`, `min_speakers` and `max_speakers`, and, on `transcribe-2-pro` only, `text_format` (`"written"` or `"spoken"`), `verbatim` and `keyterms` (up to 128 terms to spell as listed). Other models ignore these fields. The API checks the values and answers an invalid one with a 400 that names the field. With `ignore_timestamps: false`, the result has `speaker_turns`, who spoke when:
+
+```typescript
+const result = await fishAudio.speechToText.convert({
+    audio: audioFile,
+    model: "transcribe-2-pro",
+    ignore_timestamps: false,
+    num_speakers: 2,
+});
+
+for (const turn of result.speaker_turns ?? []) {
+    console.log(`[${turn.start.toFixed(2)}s] ${turn.speaker}: ${turn.text}`);
+}
+```
+
 #### Realtime (Preview)
 
 `convertRealtime` streams live audio to `transcribe-stream-1` over a WebSocket and returns the transcript turn by turn. Send 16-bit little-endian mono PCM in chunks of 20–40 ms as you capture it. The returned stream is an async iterable of events; narrow them by `type`.
