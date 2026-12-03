@@ -6,8 +6,9 @@
 // the body's text is never shown (see httpErrorMessage.ts).
 import { createServer, type OutgoingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { FishAudioClient, FishAudioError, UnprocessableEntityError, NotFoundError } from "../src/index.js";
+import type { Duplex } from "node:stream";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { FishAudioClient, FishAudioError, UnprocessableEntityError, NotFoundError, ForbiddenError } from "../src/index.js";
 import { httpErrorMessage } from "../src/errors/httpErrorMessage.js";
 
 const SECRET = "my private script text";
@@ -430,10 +431,8 @@ describe("the status phrase", () => {
 });
 
 describe("the body's text is never shown", () => {
-    // fetch combines repeated headers and Node keeps the first of a repeated
-    // Content-Type, so the SDK cannot tell whether a response declared exactly
-    // one media type: the rule Python and Go use to show text/plain or
-    // text/html bodies cannot be applied, and every text gives the status phrase.
+    // The TypeScript SDK's rule: the message comes from the API's JSON fields
+    // or is the status phrase; a non-JSON body is only in `error.body`.
     it.each([
         ["text/plain", "upstream unavailable"],
         ["text/plain; charset=utf-8", "Nothing matches the given URI"],
@@ -546,24 +545,39 @@ describe("UTF-8 and size are judged on the bytes", () => {
 });
 
 describe("a refused realtime transcription handshake", () => {
-    let refusal: { status: number; reason: string; headers: [string, string][]; body: Buffer | string };
+    let refusal: {
+        status: number;
+        reason: string;
+        headers: [string, string][];
+        body: Buffer | string;
+        /** A Content-Length other than the body's, for a body cut short. */
+        declared?: number;
+        /** Keep the connection open after the body, so only the SDK's timer ends the read. */
+        hold?: boolean;
+    };
     let refuser: Server;
     let realtime: FishAudioClient;
+    const held = new Set<Duplex>();
 
     beforeAll(async () => {
         refuser = createServer();
-        refuser.on("upgrade", (_request, socket) => {
+        refuser.on("upgrade", (_request, socket: Duplex) => {
             const body = Buffer.from(refusal.body);
-            socket.end(
-                Buffer.concat([
-                    Buffer.from(
-                        `HTTP/1.1 ${refusal.status} ${refusal.reason}\r\n` +
-                            refusal.headers.map(([name, value]) => `${name}: ${value}\r\n`).join("") +
-                            `Content-Length: ${body.length}\r\nConnection: close\r\n\r\n`,
-                    ),
-                    body,
-                ]),
-            );
+            const response = Buffer.concat([
+                Buffer.from(
+                    `HTTP/1.1 ${refusal.status} ${refusal.reason}\r\n` +
+                        refusal.headers.map(([name, value]) => `${name}: ${value}\r\n`).join("") +
+                        `Content-Length: ${refusal.declared ?? body.length}\r\nConnection: close\r\n\r\n`,
+                ),
+                body,
+            ]);
+            if (refusal.hold) {
+                held.add(socket);
+                socket.on("close", () => held.delete(socket));
+                socket.write(response);
+            } else {
+                socket.end(response);
+            }
         });
         await new Promise<void>((resolve) => refuser.listen(0, "127.0.0.1", resolve));
         const { port } = refuser.address() as AddressInfo;
@@ -571,6 +585,9 @@ describe("a refused realtime transcription handshake", () => {
     });
 
     afterAll(async () => {
+        for (const socket of held) {
+            socket.destroy();
+        }
         refuser.closeAllConnections();
         await new Promise<void>((resolve) => refuser.close(() => resolve()));
     });
@@ -623,6 +640,146 @@ describe("a refused realtime transcription handshake", () => {
         const body = Buffer.concat([Buffer.from('{"message":"Unsupported '), Buffer.from([0xff]), Buffer.from('"}')]);
         const error = await refused({ status: 400, reason: "Bad Request", headers, body });
         expect(error.message).toBe("HTTP 400: Bad Request");
+    });
+
+    const validation = JSON.stringify({
+        detail: [{ loc: ["body", "text"], msg: "Field required", input: SECRET, type: "missing" }],
+    });
+
+    it.each([
+        [422, "Unprocessable Entity"],
+        [429, "Too Many Requests"],
+    ])("gives %i the same one-line message as HTTP, without the input", async (status, phrase) => {
+        const headers: [string, string][] = [["Content-Type", "application/json"]];
+        const viaRealtime = await refused({ status, reason: phrase, headers, body: validation });
+        const viaHttp = await errorFor({ status, reason: phrase, body: validation, headers });
+        expect(viaRealtime.message).toBe(`HTTP ${status}: body.text: Field required`);
+        expect(viaHttp.message).toBe(viaRealtime.message);
+        expect(viaRealtime.message).not.toContain(SECRET);
+        // The class, status, body and response stay as they were.
+        expect(viaRealtime.constructor).toBe(FishAudioError);
+        expect(viaRealtime.statusCode).toBe(status);
+        expect(viaRealtime.body).toEqual(JSON.parse(validation));
+        expect(viaRealtime.rawResponse?.status).toBe(status);
+    });
+
+    it("gives the status phrase for a body closed before its Content-Length", async () => {
+        const headers: [string, string][] = [["Content-Type", "application/json"]];
+        const error = await refused({ status: 403, reason: "Forbidden", headers, body: '{"message":"partial"}', declared: 90_000 });
+        expect(error).toBeInstanceOf(ForbiddenError);
+        expect(error.message).toBe("HTTP 403: Forbidden");
+        expect(error.body).toEqual({ message: "partial" });
+    });
+
+    it("gives the status phrase for a body still open when the timer ends the read", async () => {
+        const headers: [string, string][] = [["Content-Type", "application/json"]];
+        const error = await refused({
+            status: 403,
+            reason: "Forbidden",
+            headers,
+            body: '{"message":"partial"}',
+            declared: 90_000,
+            hold: true,
+        });
+        expect(error.message).toBe("HTTP 403: Forbidden");
+        expect(error.body).toEqual({ message: "partial" });
+    });
+
+    it.each([
+        ["JSON", Buffer.from('{"message":"reason"}')],
+        ["one BOM", Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('{"message":"reason"}')])],
+        ["two BOMs", Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf, 0xef, 0xbb, 0xbf]), Buffer.from('{"message":"reason"}')])],
+        ["malformed JSON", Buffer.from("{broken")],
+        ["empty", Buffer.from("")],
+        ["invalid UTF-8", Buffer.concat([Buffer.from('{"message":"a'), Buffer.from([0xff]), Buffer.from('"}')])],
+        ["plain text", Buffer.from("Nothing matches the given URI")],
+    ])("keeps error.body as 0.5.0 gave it: %s", async (_name, bytes) => {
+        // 0.5.0: the text decoded by Buffer, `undefined` when empty, its JSON when it parses.
+        const text = bytes.toString("utf8");
+        let before: unknown = text === "" ? undefined : text;
+        try {
+            before = text === "" ? undefined : JSON.parse(text);
+        } catch {
+            // Kept as text.
+        }
+        const error = await refused({ status: 403, reason: "Forbidden", headers: [["Content-Type", "application/json"]], body: bytes });
+        expect(error.body).toEqual(before);
+    });
+
+    it("parses a refusal's body once", async () => {
+        const headers: [string, string][] = [["Content-Type", "application/json"]];
+        const body = '{"message":"parsed once"}';
+        const parse = vi.spyOn(JSON, "parse");
+        try {
+            const viaRealtime = await refused({ status: 403, reason: "Forbidden", headers, body });
+            expect(viaRealtime.message).toBe("HTTP 403: parsed once");
+            expect(parse.mock.calls.filter(([text]) => text === body)).toHaveLength(1);
+            parse.mockClear();
+            const viaHttp = await errorFor({ status: 403, reason: "Forbidden", body, headers });
+            expect(viaHttp.message).toBe("HTTP 403: parsed once");
+            expect(parse.mock.calls.filter(([text]) => text === body)).toHaveLength(1);
+            // A JSON body that does not parse is tried once too.
+            parse.mockClear();
+            await errorFor({ status: 403, reason: "Forbidden", body: "{broken", headers });
+            expect(parse.mock.calls.filter(([text]) => text === "{broken")).toHaveLength(1);
+        } finally {
+            parse.mockRestore();
+        }
+    });
+});
+
+describe("error.body is what 0.5.0 gave for the same bytes", () => {
+    const BOM = Buffer.from([0xef, 0xbb, 0xbf]);
+    const cases: [string, Buffer, string | undefined][] = [
+        ["JSON", Buffer.from('{"message":"reason"}'), "application/json"],
+        ["one BOM", Buffer.concat([BOM, Buffer.from('{"message":"reason"}')]), "application/json"],
+        ["two BOMs", Buffer.concat([BOM, BOM, Buffer.from('{"message":"reason"}')]), "application/json"],
+        ["malformed JSON", Buffer.from("{broken"), "application/json"],
+        ["empty JSON", Buffer.from(""), "application/json"],
+        ["JSON string", Buffer.from('"Queue full"'), "application/json"],
+        ["invalid UTF-8", Buffer.concat([Buffer.from('{"message":"a'), Buffer.from([0xff]), Buffer.from('"}')]), "application/json"],
+        ["plain text", Buffer.from("Nothing matches the given URI"), "text/plain"],
+        ["JSON as text", Buffer.from('{"message":"reason"}'), "text/plain"],
+        ["empty text", Buffer.from(""), "text/plain"],
+        ["no type", Buffer.from('{"message":"reason"}'), undefined],
+        ["over 64 KiB", Buffer.from(`{"message":"m"}${" ".repeat(70_000)}`), "application/json"],
+    ];
+
+    // 0.5.0's getErrorResponseBody: `response.text()`, then JSON for a JSON
+    // type or none (empty is `undefined`, a failed parse the text), else the text.
+    async function httpBodyBefore(bytes: Buffer, contentType: string | undefined): Promise<unknown> {
+        const text = await new Response(new Uint8Array(bytes)).text();
+        if (contentType !== undefined && !contentType.includes("json")) {
+            return text;
+        }
+        if (text.length === 0) {
+            return undefined;
+        }
+        try {
+            return JSON.parse(text);
+        } catch {
+            return text;
+        }
+    }
+
+    it.each(cases)("over HTTP: %s", async (_name, bytes, contentType) => {
+        const error = await errorFor({
+            status: 403,
+            body: bytes,
+            headers: contentType === undefined ? {} : { "Content-Type": contentType },
+        });
+        expect(error.body).toEqual(await httpBodyBefore(bytes, contentType));
+    });
+
+    it("keeps the body of two BOMs parsed, while the message gives the status phrase", async () => {
+        const error = await errorFor({
+            status: 403,
+            reason: "Forbidden",
+            body: Buffer.concat([BOM, BOM, Buffer.from('{"message":"reason"}')]),
+            headers: { "Content-Type": "application/json" },
+        });
+        expect(error.body).toEqual({ message: "reason" });
+        expect(error.message).toBe("HTTP 403: Forbidden");
     });
 });
 

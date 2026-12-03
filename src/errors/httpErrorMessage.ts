@@ -1,5 +1,5 @@
 import type * as core from "../core/index.js";
-import type { ErrorBodyRead } from "../core/fetcher/readErrorBody.js";
+import type { ErrorBodyJson } from "../core/fetcher/readErrorBody.js";
 import type { FishAudioError } from "./FishAudioError.js";
 
 /**
@@ -24,7 +24,7 @@ const LOCATION_LIMIT = 100;
  * The message of an error for an HTTP status: `HTTP 404: Model not found`.
  *
  * The part after `HTTP 404: ` is the first of these, in a body that parsed
- * as JSON (`read.parsed`: valid UTF-8, at most 64 KiB), that is a string with
+ * as JSON (`json.parsed`: received whole, valid UTF-8, at most 64 KiB), that is a string with
  * something besides whitespace, trimmed: `message`; `detail`; validation
  * entries (the body itself when it is a list, else the list in `message`,
  * `detail` or `errors`, the first that shows something); `detail.message`;
@@ -33,37 +33,37 @@ const LOCATION_LIMIT = 100;
  * never shown. Entries are shown while they fit, then counted: `(and N more)`.
  *
  * Otherwise it is the status phrase: the reason the server sent, else the
- * standard one for the status, else `Error`. The body's text is never shown:
- * `fetch` and Node do not let the SDK see whether a response declared exactly
- * one media type, so the rule the Python and Go SDKs use for showing a
- * `text/plain` or `text/html` body cannot be applied here.
+ * standard one for the status, else `Error`. This is the TypeScript SDK's
+ * rule: the message comes from the API's JSON fields or is the status
+ * phrase; a body that is not JSON, such as plain text, is in `error.body`
+ * and never in the message.
  *
  * It is one line of at most 300 characters: control characters, U+2028,
  * U+2029 and lone surrogates are escaped, and a cut message ends with `…`.
  * Building it never throws: on any failure of its own it is the status phrase.
  *
- * @param read - The facts of the body as the SDK read it. Without them (an
- *   error built by your own code), a `body` that is an object is read as
- *   parsed JSON.
+ * @param json - The body's JSON as the SDK read it for the message. Without
+ *   it (an error built by your own code), a `body` that is an object is read
+ *   as parsed JSON.
  */
 export function httpErrorMessage(
     statusCode: number,
     body: unknown,
     rawResponse?: core.RawResponse,
-    read?: ErrorBodyRead,
+    json?: ErrorBodyJson,
 ): string {
-    return `HTTP ${statusCode}: ${reasonOf(statusCode, body, rawResponse, read)}`;
+    return `HTTP ${statusCode}: ${reasonOf(statusCode, body, rawResponse, json)}`;
 }
 
 function reasonOf(
     statusCode: number,
     body: unknown,
     rawResponse: core.RawResponse | undefined,
-    read: ErrorBodyRead | undefined,
+    json: ErrorBodyJson | undefined,
 ): string {
     try {
-        const json = read !== undefined ? (read.parsed ? read.json : undefined) : body;
-        const known = json != null && typeof json === "object" ? knownField(json) : "";
+        const data = json !== undefined ? (json.parsed ? json.json : undefined) : body;
+        const known = data != null && typeof data === "object" ? knownField(data) : "";
         return known !== "" ? known : statusPhrase(statusCode, rawResponse);
     } catch {
         // A body or response of a shape not foreseen here never costs the caller the error.

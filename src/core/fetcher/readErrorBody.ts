@@ -1,45 +1,59 @@
 /** The most bytes of an error body that are parsed as JSON for the error's message. */
 export const ERROR_MESSAGE_JSON_LIMIT = 64 * 1024;
 
-/**
- * The facts about an error response's body that its message is built from,
- * read once by the HTTP client and by the realtime refusal reader alike.
- */
-export interface ErrorBodyRead {
-    /** The length of the whole body in bytes, also when only its start was kept. */
-    byteLength: number;
-    /** Whether the bytes (after an optional UTF-8 byte order mark) are valid UTF-8. */
-    validUtf8: boolean;
-    /** The bytes decoded as UTF-8, invalid sequences replaced, without a byte order mark. */
-    text: string;
-    /** Whether `json` holds the parsed body: valid UTF-8, at most 64 KiB, and `JSON.parse` succeeded. */
+/** What an error's message is built from: the body's JSON, when the body is read for the message. */
+export interface ErrorBodyJson {
+    /** Whether the body was complete, valid UTF-8, at most 64 KiB, and parsed as JSON. */
     parsed: boolean;
     /** The parsed JSON when `parsed` is true. */
     json?: unknown;
 }
 
-/**
- * Reads the facts of an error body from its bytes.
- *
- * @param byteLength - The length of the whole body, when `bytes` is only its start.
- */
-export function readErrorBody(bytes: Uint8Array, byteLength: number = bytes.byteLength): ErrorBodyRead {
-    let text: string;
-    let validUtf8: boolean;
+type Parse = { ok: true; value: unknown } | { ok: false };
+
+function tryParse(text: string): Parse {
     try {
-        // Strips one UTF-8 byte order mark, as Response.text() does.
-        text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-        validUtf8 = true;
+        return { ok: true, value: JSON.parse(text) };
     } catch {
-        text = new TextDecoder("utf-8").decode(bytes);
-        validUtf8 = false;
+        return { ok: false };
     }
-    if (validUtf8 && byteLength <= ERROR_MESSAGE_JSON_LIMIT && text.length > 0) {
+}
+
+/**
+ * Reads an error response's body once, for `error.body` and for the message.
+ *
+ * `error.body` comes from `bodyText`, decoded as it always was: with
+ * `bodyParses`, an empty text is `undefined`, else its JSON when it parses,
+ * else the text; without, the text itself.
+ *
+ * The message reads JSON only from a body that was received whole
+ * (`complete`), is at most 64 KiB and is valid UTF-8 (one optional byte
+ * order mark). Where both read the same text, it is parsed once.
+ */
+export function readErrorBody(
+    bytes: Uint8Array,
+    bodyText: string,
+    options: { complete: boolean; bodyParses: boolean },
+): { body: unknown; json: ErrorBodyJson } {
+    let messageText: string | undefined;
+    if (options.complete && bytes.byteLength <= ERROR_MESSAGE_JSON_LIMIT) {
         try {
-            return { byteLength, validUtf8, text, parsed: true, json: JSON.parse(text) };
+            messageText = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
         } catch {
-            // Not JSON.
+            // Not valid UTF-8: not read for the message.
         }
     }
-    return { byteLength, validUtf8, text, parsed: false };
+    const bodyParse = options.bodyParses && bodyText !== "" ? tryParse(bodyText) : undefined;
+    let messageParse: Parse = { ok: false };
+    if (messageText !== undefined && messageText !== "") {
+        messageParse = bodyParse !== undefined && messageText === bodyText ? bodyParse : tryParse(messageText);
+    }
+    const body = !options.bodyParses
+        ? bodyText
+        : bodyParse === undefined
+          ? undefined
+          : bodyParse.ok
+            ? bodyParse.value
+            : bodyText;
+    return { body, json: messageParse.ok ? { parsed: true, json: messageParse.value } : { parsed: false } };
 }

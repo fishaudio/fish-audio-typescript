@@ -1,5 +1,5 @@
 import WebSocket from "ws";
-import { readErrorBody, type ErrorBodyRead } from "../../core/fetcher/readErrorBody.js";
+import { readErrorBody, type ErrorBodyJson } from "../../core/fetcher/readErrorBody.js";
 import { decode, encode } from "@msgpack/msgpack";
 import type { ClientRequest, IncomingMessage } from "node:http";
 import { types } from "node:util";
@@ -7,6 +7,7 @@ import * as apiErrors from "../../api/errors/index.js";
 import { Headers } from "../../core/fetcher/Headers.js";
 import type { RawResponse } from "../../core/fetcher/RawResponse.js";
 import { FishAudioError } from "../../errors/FishAudioError.js";
+import { httpErrorMessage, withResponse } from "../../errors/httpErrorMessage.js";
 import { RealtimeSTTError } from "../../errors/RealtimeSTTError.js";
 import type {
     RealtimeSTTAudioInput,
@@ -427,9 +428,9 @@ export class RealtimeSTTStream implements AsyncIterableIterator<RealtimeSTTEvent
             "unexpected-response",
             this.#guarded((request: ClientRequest, response: IncomingMessage) => {
                 void readRefusalBody(response).then(
-                    this.#guarded(({ body, read }: RefusalBody) => {
+                    this.#guarded(({ body, json }: RefusalBody) => {
                         request.destroy();
-                        this.#end(handshakeError(params.url, response, body, read));
+                        this.#end(handshakeError(params.url, response, body, json));
                     }),
                 );
             }),
@@ -771,7 +772,7 @@ function connectionError(prefix: string, cause: Error): RealtimeSTTError {
 }
 
 /** The error for a WebSocket handshake the server answered with an HTTP response instead of an upgrade. */
-function handshakeError(url: string, response: IncomingMessage, body: unknown, read: ErrorBodyRead): FishAudioError {
+function handshakeError(url: string, response: IncomingMessage, body: unknown, json: ErrorBodyJson): FishAudioError {
     const headers = new Headers();
     for (const [name, value] of Object.entries(response.headers)) {
         for (const item of Array.isArray(value) ? value : value === undefined ? [] : [value]) {
@@ -789,20 +790,17 @@ function handshakeError(url: string, response: IncomingMessage, body: unknown, r
     };
     switch (statusCode) {
         case 400:
-            return new apiErrors.BadRequestError(body as apiErrors.BadRequestErrorBody, rawResponse, read);
+            return new apiErrors.BadRequestError(body as apiErrors.BadRequestErrorBody, rawResponse, json);
         case 401:
-            return new apiErrors.UnauthorizedError(body, rawResponse, read);
+            return new apiErrors.UnauthorizedError(body, rawResponse, json);
         case 403:
-            return new apiErrors.ForbiddenError(body, rawResponse, read);
+            return new apiErrors.ForbiddenError(body, rawResponse, json);
         case 404:
-            return new apiErrors.NotFoundError(body, rawResponse, read);
-        default:
-            return new FishAudioError({
-                message: "The realtime connection was refused.",
-                statusCode,
-                body,
-                rawResponse,
-            });
+            return new apiErrors.NotFoundError(body, rawResponse, json);
+        default: {
+            const error = new FishAudioError({ message: httpErrorMessage(statusCode, body, rawResponse, json) });
+            return withResponse(error, statusCode, body, rawResponse);
+        }
     }
 }
 
@@ -827,39 +825,46 @@ function upgradeResponse(url: string, response: IncomingMessage): RawResponse {
 interface RefusalBody {
     /** `error.body`: the parsed JSON, else the text, else `undefined` for an empty body. */
     body: unknown;
-    /** The facts the error message is built from. */
-    read: ErrorBodyRead;
+    /** The JSON the message is built from. */
+    json: ErrorBodyJson;
 }
 
+/**
+ * Reads a refused handshake's body once. Only a body received whole (the
+ * response ended, with all its declared `Content-Length`, within 64 KiB) is
+ * read for the message; one cut short by the timer, an early close or an
+ * error gives the status phrase. `body` is kept as before.
+ */
 function readRefusalBody(response: IncomingMessage): Promise<RefusalBody> {
     return new Promise((resolve) => {
         const chunks: Buffer[] = [];
         let size = 0;
-        const finish = (): void => {
-            clearTimeout(timer);
-            const bytes = Buffer.concat(chunks);
-            const read = readErrorBody(bytes, size);
-            const text = bytes.toString("utf8");
-            if (text === "") {
-                resolve({ body: undefined, read });
+        let done = false;
+        const finish = (ended: boolean): void => {
+            if (done) {
                 return;
             }
-            try {
-                resolve({ body: JSON.parse(text), read });
-            } catch {
-                resolve({ body: text, read });
-            }
+            done = true;
+            clearTimeout(timer);
+            const declared = response.headers["content-length"];
+            const complete =
+                ended &&
+                response.complete &&
+                size <= MAX_REFUSAL_BODY_BYTES &&
+                (declared === undefined || Number(declared) === size);
+            const bytes = Buffer.concat(chunks);
+            resolve(readErrorBody(bytes, bytes.toString("utf8"), { complete, bodyParses: true }));
         };
-        const timer = setTimeout(finish, CLOSE_TIMEOUT_MS);
+        const timer = setTimeout(() => finish(false), CLOSE_TIMEOUT_MS);
         response.on("data", (chunk: Buffer) => {
             size += chunk.length;
             if (size <= MAX_REFUSAL_BODY_BYTES) {
                 chunks.push(chunk);
             }
         });
-        response.once("end", finish);
-        response.once("error", finish);
-        response.once("close", finish);
+        response.once("end", () => finish(true));
+        response.once("error", () => finish(false));
+        response.once("close", () => finish(false));
     });
 }
 
