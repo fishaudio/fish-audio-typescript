@@ -1,5 +1,5 @@
 /// <reference types="node" />
-import { encode } from "@msgpack/msgpack";
+import { decode, encode } from "@msgpack/msgpack";
 import net from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -109,7 +109,7 @@ describe("a refused realtime text-to-speech handshake", () => {
         },
     );
 
-    it("emits CLOSE alone when the caller closes while the refusal is being read", async () => {
+    it("emits CLOSE alone when the caller closes before the server answers", async () => {
         const server = await serve(() => {}, { refuse: { status: 401, body: '{"message":"Invalid Token"}' } });
         const connection = await client(server.url).textToSpeech.convertRealtime({ text: "" }, ["Hello."]);
         connection.close();
@@ -118,36 +118,74 @@ describe("a refused realtime text-to-speech handshake", () => {
         expect(events).toEqual(["close"]);
     });
 
-    it("emits CLOSE alone when the caller closes after the refusal's headers, while its body is still coming", async () => {
+    it("still reports a refusal whose headers have arrived when the caller closes while its body is coming", async () => {
         // Sends the refusal's status and headers at once, and its body never.
-        const holding = net.createServer((socket) => {
-            socket.once("data", () =>
-                socket.write(
-                    "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: 40\r\n\r\n",
-                ),
-            );
-            socket.on("error", () => {});
-        });
-        await new Promise<void>((resolve) => holding.listen(0, "127.0.0.1", resolve));
-        const { port } = holding.address() as net.AddressInfo;
+        const holding = await holdingRefusal();
         try {
-            const connection = await client(`http://127.0.0.1:${port}`).textToSpeech.convertRealtime(
-                { text: "" },
-                ["Hello."],
-            );
+            const connection = await client(holding.url).textToSpeech.convertRealtime({ text: "" }, ["Hello."]);
             const result = errorsOf(connection);
             await new Promise((resolve) => setTimeout(resolve, 200));
             connection.close();
 
-            const { events } = await result;
-            // The refusal read ends without its body (up to one second): nothing may follow CLOSE.
+            const { errors, events } = await result;
+            // Wait out the SDK's one-second wait for the body: nothing may follow CLOSE.
             await new Promise((resolve) => setTimeout(resolve, 1100));
-            expect(events).toEqual(["close"]);
+            expect(events).toEqual(["error", "close"]);
+            expect(errors[0]).toBeInstanceOf(UnauthorizedError);
+            const refused = errors[0] as UnauthorizedError;
+            // The body is not in, so the message is the status phrase, as for a body cut short.
+            expect(refused.message).toBe("HTTP 401: Unauthorized");
+            expect(refused.statusCode).toBe(401);
+            expect(refused.body).toBeUndefined();
         } finally {
-            await new Promise<void>((resolve) => holding.close(() => resolve()));
+            await holding.close();
+        }
+    });
+
+    it("throws a refusal that has no ERROR listener as an uncaught exception, not an unhandled rejection, and still emits CLOSE", async () => {
+        const server = await serve(() => {}, { refuse: { status: 401, body: '{"message":"Invalid Token"}' } });
+        const uncaught: unknown[] = [];
+        const rejected: unknown[] = [];
+        const onUncaught = (error: unknown) => uncaught.push(error);
+        const onRejected = (error: unknown) => rejected.push(error);
+        const uncaughtListeners = process.listeners("uncaughtException");
+        const rejectionListeners = process.listeners("unhandledRejection");
+        process.removeAllListeners("uncaughtException");
+        process.removeAllListeners("unhandledRejection");
+        process.on("uncaughtException", onUncaught);
+        process.on("unhandledRejection", onRejected);
+        try {
+            const connection = await client(server.url).textToSpeech.convertRealtime({ text: "" }, ["Hello."]);
+            await new Promise<void>((resolve) => connection.on(RealtimeEvents.CLOSE, () => resolve()));
+            await new Promise((resolve) => setTimeout(resolve, 50));
+
+            expect(rejected).toEqual([]);
+            expect(uncaught).toHaveLength(1);
+            expect(uncaught[0]).toBeInstanceOf(UnauthorizedError);
+        } finally {
+            process.off("uncaughtException", onUncaught);
+            process.off("unhandledRejection", onRejected);
+            for (const listener of uncaughtListeners) process.on("uncaughtException", listener);
+            for (const listener of rejectionListeners) process.on("unhandledRejection", listener);
         }
     });
 });
+
+/** A server that answers the handshake with 401 headers and never sends the body. */
+async function holdingRefusal(): Promise<{ url: string; close(): Promise<void> }> {
+    const holding = net.createServer((socket) => {
+        socket.once("data", () =>
+            socket.write("HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: 40\r\n\r\n"),
+        );
+        socket.on("error", () => {});
+    });
+    await new Promise<void>((resolve) => holding.listen(0, "127.0.0.1", resolve));
+    const { port } = holding.address() as net.AddressInfo;
+    return {
+        url: `http://127.0.0.1:${port}`,
+        close: () => new Promise<void>((resolve) => holding.close(() => resolve())),
+    };
+}
 
 describe("a failed realtime text-to-speech stream", () => {
     it("emits RealtimeTTSError for the server's error message, with its text and the handshake's trace id", async () => {
@@ -195,64 +233,46 @@ describe("a failed realtime text-to-speech stream", () => {
         expect((error as RealtimeTTSError).rawResponse?.headers.get("x-fish-trace-id")).toBe("trace-123");
     });
 
-    it("emits RealtimeTTSError for a frame that cannot be decoded, with the decoder's error as cause", async () => {
+    it("passes on the decoder's own error for a frame that cannot be decoded, as before", async () => {
         const server = await serve(async (connection) => {
             await connection.next(); // start
             connection.socket.send(Buffer.from([0xc1]));
         });
+        let expected: unknown;
+        try {
+            decode(Buffer.from([0xc1]));
+        } catch (error) {
+            expected = error;
+        }
 
         const error = await ttsError(server.url);
 
-        expect(error).toBeInstanceOf(RealtimeTTSError);
-        expect((error as RealtimeTTSError).cause).toBeInstanceOf(Error);
-        expect(error.message).toBe(((error as RealtimeTTSError).cause as Error).message);
+        expect(error).not.toBeInstanceOf(FishAudioError);
+        expect(error.constructor).toBe((expected as Error).constructor);
+        expect(error.message).toBe((expected as Error).message);
     });
 
-    it("emits RealtimeTTSError for a refused connection, with the socket's message and its error as cause", async () => {
+    it("passes on the socket's own error for a refused connection: the very object ws emitted, as before", async () => {
         const closed = net.createServer();
         await new Promise<void>((resolve) => closed.listen(0, "127.0.0.1", resolve));
         const { port } = closed.address() as net.AddressInfo;
         await new Promise<void>((resolve) => closed.close(() => resolve()));
 
-        const error = await ttsError(`http://127.0.0.1:${port}`);
+        const connection = await client(`http://127.0.0.1:${port}`).textToSpeech.convertRealtime(
+            { text: "" },
+            ["Hello."],
+        );
+        let fromWs: unknown;
+        (connection as unknown as { websocket: { on(event: "error", listener: (error: Error) => void): void } })
+            .websocket.on("error", (error) => {
+                fromWs = error;
+            });
+        const { errors, events } = await errorsOf(connection);
 
-        expect(error).toBeInstanceOf(RealtimeTTSError);
-        const cause = (error as RealtimeTTSError).cause as NodeJS.ErrnoException;
-        expect(cause.code).toBe("ECONNREFUSED");
-        // The message is the one the socket error had before.
-        expect(error.message).toBe(cause.message);
-        expect((error as RealtimeTTSError).rawResponse).toBeUndefined();
-    });
-
-    it("keeps the socket error's code, errno, syscall, address and port readable on the error, as before", async () => {
-        const closed = net.createServer();
-        await new Promise<void>((resolve) => closed.listen(0, "127.0.0.1", resolve));
-        const { port } = closed.address() as net.AddressInfo;
-        await new Promise<void>((resolve) => closed.close(() => resolve()));
-
-        const error = (await ttsError(`http://127.0.0.1:${port}`)) as RealtimeTTSError;
-        const cause = error.cause as NodeJS.ErrnoException & { address?: string; port?: number };
-
-        // A check written for 0.6.0, `error.code === "ECONNREFUSED"`, still matches.
-        expect(error.code).toBe("ECONNREFUSED");
-        expect(cause.code).toBe("ECONNREFUSED");
-        expect(error.errno).toBe(cause.errno);
-        expect(error.syscall).toBe("connect");
-        expect(error.address).toBe("127.0.0.1");
-        expect(error.port).toBe(port);
-    });
-
-    it("has no socket fields on a failure that is not a socket error", async () => {
-        const server = await serve(async (connection) => {
-            await connection.next(); // start
-            connection.socket.send(encode({ event: "error", error: "Reference not found" }));
-        });
-
-        const error = (await ttsError(server.url)) as RealtimeTTSError;
-
-        expect("code" in error).toBe(false);
-        expect("errno" in error).toBe(false);
-        expect("syscall" in error).toBe(false);
+        expect(events).toEqual(["error", "close"]);
+        expect(errors[0]).toBe(fromWs);
+        expect(errors[0]).not.toBeInstanceOf(FishAudioError);
+        expect((errors[0] as NodeJS.ErrnoException).code).toBe("ECONNREFUSED");
     });
 
     it("still passes a text source's own error on as it is", async () => {

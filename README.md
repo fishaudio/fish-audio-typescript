@@ -130,7 +130,7 @@ const audio = await fishAudio.textToSpeech.convert(request, "s3-pro");
 The TTS websocket provides real-time streaming.
 
 ```typescript
-import { FishAudioClient, RealtimeEvents } from "fish-audio";
+import { FishAudioClient, FishAudioError, RealtimeEvents } from "fish-audio";
 import { writeFile } from "fs/promises";
 import path from "path";
 
@@ -167,7 +167,10 @@ connection.on(RealtimeEvents.AUDIO_CHUNK, (audio: Uint8Array) => {
 let failed = false;
 connection.on(RealtimeEvents.ERROR, (err) => {
     failed = true;
-    console.error("WebSocket error:", err);
+    // Log the message and the fields you need: the whole error object can
+    // include the response headers, cookies among them.
+    const traceId = err instanceof FishAudioError ? err.rawResponse?.headers.get("x-fish-trace-id") : undefined;
+    console.error("WebSocket error:", err.message, traceId ? `(trace id ${traceId})` : "");
 });
 connection.on(RealtimeEvents.CLOSE, async () => {
     if (failed) {
@@ -184,9 +187,9 @@ connection.on(RealtimeEvents.CLOSE, async () => {
 
 The error `ERROR` carries:
 
-- `UnauthorizedError`, or another `FishAudioError` with a `statusCode`, when the connection is refused, as for realtime speech to text. The message is the API's reason, such as `HTTP 401: Invalid Token`.
-- `RealtimeTTSError` when the server fails the stream (`Reference not found`), the connection closes before the stream finished (`closeCode`), or the connection fails (with the socket's `code`, such as `ECONNREFUSED`, and the socket error as `cause`). Its `rawResponse` is the handshake response once the connection was made; its headers carry the trace id.
-- Your text source's own error when `textStream` throws.
+- `UnauthorizedError`, or another `FishAudioError` with a `statusCode`, when the server refuses the connection, as for realtime speech to text. The message is the API's reason, such as `HTTP 401: Invalid Token`. A refusal whose status has arrived is reported also when the connection closes before its body is in, for example by your `close()`; its message is then the status phrase (`HTTP 401: Unauthorized`).
+- `RealtimeTTSError` when the server fails the stream: its `error` message (`Reference not found`), `finish` with reason `error`, or a close before the stream finished (`closeCode`). Its `rawResponse` is the response the server sent to the handshake; its headers carry the trace id.
+- Any other error as it is, not wrapped: the socket's own error when the connection cannot be made or is lost (`code` such as `ECONNREFUSED`), the decoder's error for a message that cannot be decoded, your text source's own error when `textStream` throws, and an error from encoding the start request.
 
 After a stream that the server finished, the connection stays open: you can send another `StartEvent` on it, or call `connection.close()` when you no longer need it. After a stream that failed, the SDK closes the connection; call `convertRealtime()` again for the next one. The protocol has no stream id, so the SDK cannot tell a message of one stream that arrives late from a message of the next; messages that arrive while no stream is running are dropped.
 
@@ -468,7 +471,7 @@ const { data: audio, rawResponse } = await fishAudio.textToSpeech
 const traceId = rawResponse.headers.get("x-fish-trace-id"); // null if not sent
 ```
 
-`speechToText.convert()` works the same way; its result has `request_id` when the API returns one. A realtime transcription stream has the handshake response as `stream.rawResponse` once the first event has arrived; it stays there after the session has ended or failed. On `textToSpeech.convertRealtime()`, a `RealtimeTTSError` carries it as `error.rawResponse` once the connection was made.
+`speechToText.convert()` works the same way; its result has `request_id` when the API returns one. A realtime transcription stream has the handshake response as `stream.rawResponse` once the first event has arrived; it stays there after the session has ended or failed. On `textToSpeech.convertRealtime()`, a `RealtimeTTSError` carries it as `error.rawResponse`.
 
 ## Tracing
 
