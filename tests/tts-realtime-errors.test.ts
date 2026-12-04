@@ -224,6 +224,37 @@ describe("a failed realtime text-to-speech stream", () => {
         expect((error as RealtimeTTSError).rawResponse).toBeUndefined();
     });
 
+    it("keeps the socket error's code, errno, syscall, address and port readable on the error, as before", async () => {
+        const closed = net.createServer();
+        await new Promise<void>((resolve) => closed.listen(0, "127.0.0.1", resolve));
+        const { port } = closed.address() as net.AddressInfo;
+        await new Promise<void>((resolve) => closed.close(() => resolve()));
+
+        const error = (await ttsError(`http://127.0.0.1:${port}`)) as RealtimeTTSError;
+        const cause = error.cause as NodeJS.ErrnoException & { address?: string; port?: number };
+
+        // A check written for 0.6.0, `error.code === "ECONNREFUSED"`, still matches.
+        expect(error.code).toBe("ECONNREFUSED");
+        expect(cause.code).toBe("ECONNREFUSED");
+        expect(error.errno).toBe(cause.errno);
+        expect(error.syscall).toBe("connect");
+        expect(error.address).toBe("127.0.0.1");
+        expect(error.port).toBe(port);
+    });
+
+    it("has no socket fields on a failure that is not a socket error", async () => {
+        const server = await serve(async (connection) => {
+            await connection.next(); // start
+            connection.socket.send(encode({ event: "error", error: "Reference not found" }));
+        });
+
+        const error = (await ttsError(server.url)) as RealtimeTTSError;
+
+        expect("code" in error).toBe(false);
+        expect("errno" in error).toBe(false);
+        expect("syscall" in error).toBe(false);
+    });
+
     it("still passes a text source's own error on as it is", async () => {
         const server = await serve(async (connection) => {
             await connection.next(); // start

@@ -185,7 +185,7 @@ connection.on(RealtimeEvents.CLOSE, async () => {
 The error `ERROR` carries:
 
 - `UnauthorizedError`, or another `FishAudioError` with a `statusCode`, when the connection is refused, as for realtime speech to text. The message is the API's reason, such as `HTTP 401: Invalid Token`.
-- `RealtimeTTSError` when the server fails the stream (`Reference not found`), the connection closes before the stream finished (`closeCode`), or the connection fails. Its `rawResponse` is the handshake response once the connection was made; its headers carry the trace id.
+- `RealtimeTTSError` when the server fails the stream (`Reference not found`), the connection closes before the stream finished (`closeCode`), or the connection fails (with the socket's `code`, such as `ECONNREFUSED`, and the socket error as `cause`). Its `rawResponse` is the handshake response once the connection was made; its headers carry the trace id.
 - Your text source's own error when `textStream` throws.
 
 After a stream that the server finished, the connection stays open: you can send another `StartEvent` on it, or call `connection.close()` when you no longer need it. After a stream that failed, the SDK closes the connection; call `convertRealtime()` again for the next one. The protocol has no stream id, so the SDK cannot tell a message of one stream that arrives late from a message of the next; messages that arrive while no stream is running are dropped.
