@@ -168,7 +168,7 @@ let failed = false;
 connection.on(RealtimeEvents.ERROR, (err) => {
     failed = true;
     // Log the message and the fields you need: the whole error object can
-    // include the response headers, cookies among them.
+    // include the response headers (cookies among them), the body and the URL.
     const traceId = err instanceof FishAudioError ? err.rawResponse?.headers.get("x-fish-trace-id") : undefined;
     console.error("WebSocket error:", err.message, traceId ? `(trace id ${traceId})` : "");
 });
@@ -187,9 +187,9 @@ connection.on(RealtimeEvents.CLOSE, async () => {
 
 The error `ERROR` carries:
 
-- `UnauthorizedError`, or another `FishAudioError` with a `statusCode`, when the server refuses the connection, as for realtime speech to text. The message is the API's reason, such as `HTTP 401: Invalid Token`. A refusal whose status has arrived is reported also when the connection closes before its body is in, for example by your `close()`; its message is then the status phrase (`HTTP 401: Unauthorized`).
-- `RealtimeTTSError` when the server fails the stream: its `error` message (`Reference not found`), `finish` with reason `error`, or a close before the stream finished (`closeCode`). Its `rawResponse` is the response the server sent to the handshake; its headers carry the trace id.
-- Any other error as it is, not wrapped: the socket's own error when the connection cannot be made or is lost (`code` such as `ECONNREFUSED`), the decoder's error for a message that cannot be decoded, your text source's own error when `textStream` throws, and an error from encoding the start request.
+- `UnauthorizedError`, or another `FishAudioError` with a `statusCode`, when the server refuses the connection, as for realtime speech to text. The message is the API's reason, such as `HTTP 401: Invalid Token`. A refusal is the stream's only `ERROR`: if the connection is lost while its body is still arriving, the message is the status phrase (`HTTP 401: Unauthorized`) and `body` holds what arrived.
+- `RealtimeTTSError` when the stream fails after the connection was made: the server sent an error (its `error` message, such as `Reference not found`, or `finish` with reason `error`), or the connection closed before the stream finished (`closeCode`; 1006 means the connection was lost, by whichever side). Its `rawResponse` is the response the server sent to the handshake; its headers carry the trace id.
+- Any other error as it is, not wrapped: the socket's own error when the connection cannot be made (`code` such as `ECONNREFUSED`), the decoder's error for a message that cannot be decoded, your text source's own error when `textStream` throws, and an error from encoding the start request.
 
 After a stream that the server finished, the connection stays open: you can send another `StartEvent` on it, or call `connection.close()` when you no longer need it. After a stream that failed, the SDK closes the connection; call `convertRealtime()` again for the next one. The protocol has no stream id, so the SDK cannot tell a message of one stream that arrives late from a message of the next; messages that arrive while no stream is running are dropped.
 

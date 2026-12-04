@@ -118,27 +118,67 @@ describe("a refused realtime text-to-speech handshake", () => {
         expect(events).toEqual(["close"]);
     });
 
-    it("still reports a refusal whose headers have arrived when the caller closes while its body is coming", async () => {
+    it("emits CLOSE alone when the caller closes while a refusal's body is coming, and nothing after it", async () => {
         // Sends the refusal's status and headers at once, and its body never.
         const holding = await holdingRefusal();
+        const uncaught: unknown[] = [];
+        const onUncaught = (error: unknown) => uncaught.push(error);
+        const listeners = process.listeners("uncaughtException");
+        process.removeAllListeners("uncaughtException");
+        process.on("uncaughtException", onUncaught);
         try {
             const connection = await client(holding.url).textToSpeech.convertRealtime({ text: "" }, ["Hello."]);
-            const result = errorsOf(connection);
+            const events: string[] = [];
+            const onError = () => events.push("error");
+            connection.on(RealtimeEvents.ERROR, onError);
+            connection.on(RealtimeEvents.CLOSE, () => events.push("close"));
             await new Promise((resolve) => setTimeout(resolve, 200));
+            // A caller that stops and cleans up its listeners, as 0.6.0 allowed.
             connection.close();
+            connection.off(RealtimeEvents.ERROR, onError);
 
-            const { errors, events } = await result;
-            // Wait out the SDK's one-second wait for the body: nothing may follow CLOSE.
-            await new Promise((resolve) => setTimeout(resolve, 1100));
+            // Wait out the SDK's one-second wait for the body.
+            await new Promise((resolve) => setTimeout(resolve, 1300));
+            expect(events).toEqual(["close"]);
+            expect(uncaught).toEqual([]);
+        } finally {
+            process.off("uncaughtException", onUncaught);
+            for (const listener of listeners) process.on("uncaughtException", listener);
+            await holding.close();
+        }
+    });
+
+    it("reports a refusal once, with what was read, when the connection is reset while its body is coming", async () => {
+        const partial = '{"status":401,"mess';
+        const resetting = net.createServer((socket) => {
+            socket.once("data", () => {
+                socket.write(
+                    "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: 40\r\n" +
+                        "x-fish-trace-id: trace-123\r\n\r\n" +
+                        partial,
+                );
+                setTimeout(() => socket.resetAndDestroy(), 100);
+            });
+            socket.on("error", () => {});
+        });
+        await new Promise<void>((resolve) => resetting.listen(0, "127.0.0.1", resolve));
+        const { port } = resetting.address() as net.AddressInfo;
+        try {
+            const connection = await client(`http://127.0.0.1:${port}`).textToSpeech.convertRealtime(
+                { text: "" },
+                ["Hello."],
+            );
+            const { errors, events } = await errorsOf(connection);
+
             expect(events).toEqual(["error", "close"]);
             expect(errors[0]).toBeInstanceOf(UnauthorizedError);
             const refused = errors[0] as UnauthorizedError;
-            // The body is not in, so the message is the status phrase, as for a body cut short.
+            // The body did not arrive whole: the message is the status phrase, `body` what arrived.
             expect(refused.message).toBe("HTTP 401: Unauthorized");
-            expect(refused.statusCode).toBe(401);
-            expect(refused.body).toBeUndefined();
+            expect(refused.body).toBe(partial);
+            expect(refused.rawResponse?.headers.get("x-fish-trace-id")).toBe("trace-123");
         } finally {
-            await holding.close();
+            await new Promise<void>((resolve) => resetting.close(() => resolve()));
         }
     });
 
