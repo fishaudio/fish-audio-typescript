@@ -1,10 +1,14 @@
 import WebSocket from "ws";
+import type { ClientRequest, IncomingMessage } from "node:http";
 import { encode, decode } from "@msgpack/msgpack";
 import { EventEmitter } from "node:events";
 import { types } from "node:util";
 import type { TTSRequest } from "../../api/resources/textToSpeech/requests/TTSRequest.js";
 import { TTS_ENCODE_OPTIONS } from "../../api/resources/textToSpeech/serialize.js";
 import { notifyStreamEnd } from "./streamEnd.js";
+import { handshakeError, readRefusalBody, upgradeResponse } from "./handshakeResponse.js";
+import type { RawResponse } from "../../core/fetcher/RawResponse.js";
+import { RealtimeTTSError } from "../../errors/RealtimeTTSError.js";
 
 export class StartEvent {
     readonly event = "start";
@@ -118,13 +122,35 @@ export class RealtimeConnection {
     private streaming = true;
     private closedByCaller = false;
     private socketFailed = false;
+    /** The handshake response, once the server accepted the connection. */
+    private rawResponse: RawResponse | undefined;
 
     /**
      * @internal
      * Used internally by TextToSpeechWebSocket to attach the WebSocket after connection is created.
+     *
+     * @param url - The address the WebSocket connects to, for the handshake response on errors.
      */
-    public setWebSocket(websocket: WebSocket): void {
+    public setWebSocket(websocket: WebSocket, url: string = ""): void {
         this.websocket = websocket;
+
+        this.websocket.on("upgrade", (response: IncomingMessage) => {
+            this.rawResponse = upgradeResponse(url, response);
+        });
+
+        // A handshake answered with an HTTP response instead of an upgrade is
+        // reported as realtime speech to text reports it: the class for its
+        // status (UnauthorizedError for 401), with the API's reason, the body
+        // and the response headers. Without this listener, `ws` would emit a
+        // plain "Unexpected server response: 401".
+        this.websocket.on("unexpected-response", (request: ClientRequest, response: IncomingMessage) => {
+            void readRefusalBody(response).then(({ body, complete }) => {
+                request.destroy();
+                // The caller's close() during the handshake ends the stream with CLOSE alone.
+                if (!this.streaming || this.closedByCaller) return;
+                this.endStream(handshakeError(url, response, body, complete));
+            });
+        });
 
         // If WebSocket is already open, emit OPEN event immediately
         if (this.websocket.readyState === WebSocket.OPEN) {
@@ -152,7 +178,7 @@ export class RealtimeConnection {
                 if (!decoded || typeof decoded !== "object") return;
                 message = decoded;
             } catch (err) {
-                this.endStream(toError(err));
+                this.endStream(this.streamError(toError(err).message, { cause: err }));
                 return;
             }
 
@@ -172,7 +198,8 @@ export class RealtimeConnection {
             // close() caused, such as a close during the handshake.
             if (!this.streaming || this.closedByCaller) return;
             this.socketFailed = true;
-            this.eventEmitter.emit(RealtimeEvents.ERROR, error);
+            // The socket's message as it is, with the socket's error as cause.
+            this.eventEmitter.emit(RealtimeEvents.ERROR, this.streamError(error.message, { cause: error }));
         });
 
         this.websocket.on("close", (code: number) => {
@@ -180,7 +207,11 @@ export class RealtimeConnection {
             // A stream cut short by the connection is a failure, unless the
             // caller closed it or the socket's own error was already emitted.
             const cutShort = !this.closedByCaller && !this.socketFailed;
-            this.endStream(cutShort ? new Error(`WebSocket closed before the stream finished (code ${code})`) : undefined);
+            this.endStream(
+                cutShort
+                    ? this.streamError(`WebSocket closed before the stream finished (code ${code})`, { closeCode: code })
+                    : undefined,
+            );
         });
     }
 
@@ -188,7 +219,12 @@ export class RealtimeConnection {
     private failureOf(message: { event?: unknown; reason?: unknown; message?: unknown; error?: unknown }): Error | undefined {
         if (message.event === "finish" && message.reason !== "error") return undefined;
         const text = message.event === "error" ? message.error : message.message;
-        return new Error(typeof text === "string" ? text : "WebSocket error");
+        return this.streamError(typeof text === "string" ? text : "WebSocket error");
+    }
+
+    /** A failure of the stream itself, with the handshake response once there is one. */
+    private streamError(message: string, details: { closeCode?: number; cause?: unknown } = {}): RealtimeTTSError {
+        return new RealtimeTTSError({ message, ...details, rawResponse: this.rawResponse });
     }
 
     /**

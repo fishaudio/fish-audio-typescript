@@ -5,6 +5,15 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ## [Unreleased]
 
+### Fixes
+
+- **Realtime text-to-speech errors are the SDK's error classes.** A refused `textToSpeech.convertRealtime()` connection emits the same error as a refused realtime transcription: `UnauthorizedError` for a wrong API key, with the message `HTTP 401: Invalid Token`, and `statusCode`, `body` and `rawResponse` (whose headers carry the trace id). Before, it was a plain `Error` with the message `Unexpected server response: 401`. Every other failure of a stream is now a `RealtimeTTSError` (new, a subclass of `FishAudioError`) with the same message as before: the server's error (`Reference not found`), `WebSocket closed before the stream finished (code 1005)` (now also as `closeCode`), a failed connection (`connect ECONNREFUSED …`, with the socket's error as `cause`) and a message that cannot be decoded. Once the connection was made, its `rawResponse` is the handshake response. An error thrown by your text source is still passed on as it is.
+
+### Upgrade notes
+
+- **A refused realtime text-to-speech connection has a new message.** `Unexpected server response: 401` is now `HTTP 401: Invalid Token` (the API's reason, by the same rule as HTTP calls). Use `instanceof UnauthorizedError` or `statusCode` instead of the message text. The other realtime text-to-speech errors keep their message, but their `name` is now `RealtimeTTSError` instead of `Error`, which changes the first line of `String(error)` and of the stack.
+- **A failed realtime text-to-speech connection's system error is now the `cause`.** Code that read `error.code` (`ECONNREFUSED`, `ENOTFOUND`) or `error.errno` on the `ERROR` event reads `error.cause.code` instead. The same holds for a message that cannot be decoded: the decoder's error is the `cause`.
+
 ## [0.6.0] - 2026-12-03
 
 ### Features
