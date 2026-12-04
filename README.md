@@ -130,7 +130,7 @@ const audio = await fishAudio.textToSpeech.convert(request, "s3-pro");
 The TTS websocket provides real-time streaming.
 
 ```typescript
-import { FishAudioClient, RealtimeEvents } from "fish-audio";
+import { FishAudioClient, FishAudioError, RealtimeEvents } from "fish-audio";
 import { writeFile } from "fs/promises";
 import path from "path";
 
@@ -167,7 +167,10 @@ connection.on(RealtimeEvents.AUDIO_CHUNK, (audio: Uint8Array) => {
 let failed = false;
 connection.on(RealtimeEvents.ERROR, (err) => {
     failed = true;
-    console.error("WebSocket error:", err);
+    // Log the message and the fields you need: the whole error object can
+    // include the response headers (cookies among them), the body and the URL.
+    const traceId = err instanceof FishAudioError ? err.rawResponse?.headers.get("x-fish-trace-id") : undefined;
+    console.error("WebSocket error:", err.message, traceId ? `(trace id ${traceId})` : "");
 });
 connection.on(RealtimeEvents.CLOSE, async () => {
     if (failed) {
@@ -181,6 +184,12 @@ connection.on(RealtimeEvents.CLOSE, async () => {
 ```
 
 `CLOSE` marks the end of a stream. When the server fails a stream, `textStream` throws, or the connection closes during it, `ERROR` is emitted before `CLOSE`, so always attach an `ERROR` listener: like any Node.js `"error"` event, one with no listener is thrown. Nothing of a stream is emitted after its `CLOSE`, or after you call `connection.close()`.
+
+The error `ERROR` carries:
+
+- `UnauthorizedError`, or another `FishAudioError` with a `statusCode`, when the server refuses the connection, as for realtime speech to text. The message is the API's reason, such as `HTTP 401: Invalid Token`. A refusal is the stream's only `ERROR`: if the connection is lost while its body is still arriving, the message is the status phrase (`HTTP 401: Unauthorized`) and `body` holds what arrived.
+- `RealtimeTTSError` when the stream fails after the connection was made: the server sent an error (its `error` message, such as `Reference not found`, or `finish` with reason `error`), or the connection closed before the stream finished (`closeCode`; 1006 means the connection was lost, by whichever side). Its `rawResponse` is the response the server sent to the handshake; its headers carry the trace id.
+- Any other error as it is, not wrapped: the socket's own error when the connection cannot be made (`code` such as `ECONNREFUSED`), the decoder's error for a message that cannot be decoded, your text source's own error when `textStream` throws, and an error from encoding the start request.
 
 After a stream that the server finished, the connection stays open: you can send another `StartEvent` on it, or call `connection.close()` when you no longer need it. After a stream that failed, the SDK closes the connection; call `convertRealtime()` again for the next one. The protocol has no stream id, so the SDK cannot tell a message of one stream that arrives late from a message of the next; messages that arrive while no stream is running are dropped.
 
@@ -435,7 +444,7 @@ Not every error is a `FishAudioError`. An invalid argument the SDK checks itself
 
 `instanceof` does not hold between the package's CommonJS and ES module builds: an error thrown by one build (for example through a CommonJS dependency) is not an instance of the class imported from the other. `statusCode` is the check that works across that boundary.
 
-A refused realtime speech-to-text connection throws a `FishAudioError` with `statusCode`, `body` and `rawResponse`, from the loop (`BadRequestError`, `UnauthorizedError`, `ForbiddenError` or `NotFoundError` for 400, 401, 403 and 404). An error status gets its message by the same rule as an HTTP call, read only from a body received whole; `body` holds at most the first 64 KiB. Any other answer, such as a 200 page or a redirect, gives `The realtime connection was refused. HTTP 302: Found`. A compressed refusal body is not decoded, so its message is the status phrase. A refused realtime text-to-speech connection does not yet: it emits a plain `Error` without them. When you contact support, include the trace id and the error code. Either can be absent.
+A refused realtime speech-to-text connection throws a `FishAudioError` with `statusCode`, `body` and `rawResponse`, from the loop (`BadRequestError`, `UnauthorizedError`, `ForbiddenError` or `NotFoundError` for 400, 401, 403 and 404). An error status gets its message by the same rule as an HTTP call, read only from a body received whole; `body` holds at most the first 64 KiB. Any other answer, such as a 200 page or a redirect, gives `The realtime connection was refused. HTTP 302: Found`. A compressed refusal body is not decoded, so its message is the status phrase. A refused realtime text-to-speech connection gives the same error, as its `ERROR` event. When you contact support, include the trace id and the error code. Either can be absent.
 
 ```ts
 import { FishAudioError, NotFoundError } from "fish-audio";
@@ -462,7 +471,7 @@ const { data: audio, rawResponse } = await fishAudio.textToSpeech
 const traceId = rawResponse.headers.get("x-fish-trace-id"); // null if not sent
 ```
 
-`speechToText.convert()` works the same way; its result has `request_id` when the API returns one. A realtime transcription stream has the handshake response as `stream.rawResponse` once the first event has arrived; it stays there after the session has ended or failed. `textToSpeech.convertRealtime()` does not expose it yet.
+`speechToText.convert()` works the same way; its result has `request_id` when the API returns one. A realtime transcription stream has the handshake response as `stream.rawResponse` once the first event has arrived; it stays there after the session has ended or failed. On `textToSpeech.convertRealtime()`, a `RealtimeTTSError` carries it as `error.rawResponse`.
 
 ## Tracing
 

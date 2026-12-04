@@ -1,10 +1,14 @@
 import WebSocket from "ws";
+import type { ClientRequest, IncomingMessage } from "node:http";
 import { encode, decode } from "@msgpack/msgpack";
 import { EventEmitter } from "node:events";
 import { types } from "node:util";
 import type { TTSRequest } from "../../api/resources/textToSpeech/requests/TTSRequest.js";
 import { TTS_ENCODE_OPTIONS } from "../../api/resources/textToSpeech/serialize.js";
 import { notifyStreamEnd } from "./streamEnd.js";
+import { handshakeError, readRefusalBody, upgradeResponse } from "./handshakeResponse.js";
+import type { RawResponse } from "../../core/fetcher/RawResponse.js";
+import { RealtimeTTSError } from "../../errors/RealtimeTTSError.js";
 
 export class StartEvent {
     readonly event = "start";
@@ -118,13 +122,45 @@ export class RealtimeConnection {
     private streaming = true;
     private closedByCaller = false;
     private socketFailed = false;
+    /** The response to the WebSocket handshake, once it arrived. */
+    private rawResponse: RawResponse | undefined;
+    /** A refusal of the handshake whose body is still being read. */
+    private refusal: IncomingMessage | undefined;
 
     /**
      * @internal
      * Used internally by TextToSpeechWebSocket to attach the WebSocket after connection is created.
+     *
+     * @param url - The address the WebSocket connects to, for the handshake response on errors.
      */
-    public setWebSocket(websocket: WebSocket): void {
+    public setWebSocket(websocket: WebSocket, url: string = ""): void {
         this.websocket = websocket;
+
+        this.websocket.on("upgrade", (response: IncomingMessage) => {
+            this.rawResponse = upgradeResponse(url, response);
+        });
+
+        // A handshake answered with an HTTP response instead of an upgrade is
+        // reported as realtime speech to text reports it: the class for its
+        // status (UnauthorizedError for 401), with the API's reason, the body
+        // and the response headers. Without this listener, `ws` would emit a
+        // plain "Unexpected server response: 401".
+        //
+        // Two rules while its body is being read (at most one second):
+        // - After the caller's close(), nothing but CLOSE: the refusal is dropped.
+        // - Otherwise the refusal is the stream's one ERROR, then CLOSE: a socket
+        //   error or close meanwhile ends the body read, and the refusal is
+        //   reported with what was read.
+        // The events are emitted outside the promise chain, so a missing or
+        // throwing ERROR listener throws an uncaught exception, as the `ws`
+        // error did, not an unhandled rejection.
+        this.websocket.on("unexpected-response", (request: ClientRequest, response: IncomingMessage) => {
+            this.refusal = response;
+            void readRefusalBody(response).then(({ body, complete }) => {
+                request.destroy();
+                process.nextTick(() => this.endRefused(url, body, complete));
+            });
+        });
 
         // If WebSocket is already open, emit OPEN event immediately
         if (this.websocket.readyState === WebSocket.OPEN) {
@@ -152,6 +188,7 @@ export class RealtimeConnection {
                 if (!decoded || typeof decoded !== "object") return;
                 message = decoded;
             } catch (err) {
+                // The decoder's own error, as it is.
                 this.endStream(toError(err));
                 return;
             }
@@ -171,16 +208,28 @@ export class RealtimeConnection {
             // Nothing after a stream's CLOSE, and nothing the caller's own
             // close() caused, such as a close during the handshake.
             if (!this.streaming || this.closedByCaller) return;
+            // A refusal is being read: it is the stream's error, not this one.
+            if (this.refusal) return;
             this.socketFailed = true;
+            // The socket's own error, as it is (a system error such as
+            // ECONNREFUSED, an AggregateError, a TLS error).
             this.eventEmitter.emit(RealtimeEvents.ERROR, error);
         });
 
         this.websocket.on("close", (code: number) => {
             if (!this.streaming) return;
+            // Closed while a refusal's body was being read: unless the caller
+            // closed, the end of that read reports the refusal.
+            if (this.refusal && !this.closedByCaller) return;
+            this.refusal = undefined;
             // A stream cut short by the connection is a failure, unless the
             // caller closed it or the socket's own error was already emitted.
             const cutShort = !this.closedByCaller && !this.socketFailed;
-            this.endStream(cutShort ? new Error(`WebSocket closed before the stream finished (code ${code})`) : undefined);
+            this.endStream(
+                cutShort
+                    ? this.streamError(`WebSocket closed before the stream finished (code ${code})`, { closeCode: code })
+                    : undefined,
+            );
         });
     }
 
@@ -188,7 +237,24 @@ export class RealtimeConnection {
     private failureOf(message: { event?: unknown; reason?: unknown; message?: unknown; error?: unknown }): Error | undefined {
         if (message.event === "finish" && message.reason !== "error") return undefined;
         const text = message.event === "error" ? message.error : message.message;
-        return new Error(typeof text === "string" ? text : "WebSocket error");
+        return this.streamError(typeof text === "string" ? text : "WebSocket error");
+    }
+
+    /** A failure of the stream after the connection was made, with the handshake response. */
+    private streamError(message: string, details: { closeCode?: number } = {}): RealtimeTTSError {
+        return new RealtimeTTSError({ message, ...details, rawResponse: this.rawResponse });
+    }
+
+    /**
+     * Ends the stream with the refusal of its handshake, once. After the
+     * caller's close() the refusal is dropped; the socket's close event then
+     * ends the stream with CLOSE alone.
+     */
+    private endRefused(url: string, body: unknown, complete: boolean): void {
+        const response = this.refusal;
+        if (!response || !this.streaming || this.closedByCaller) return;
+        this.refusal = undefined;
+        this.endStream(handshakeError(url, response, body, complete));
     }
 
     /**

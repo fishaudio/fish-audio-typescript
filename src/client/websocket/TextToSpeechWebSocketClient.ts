@@ -85,7 +85,7 @@ export class TextToSpeechWebSocket extends TextToSpeech {
 
             // Attach websocket to connection immediately so error handlers are registered
             // This ensures errors during handshake (like 403) are properly emitted via event emitter
-            connection.setWebSocket(websocket);
+            connection.setWebSocket(websocket, uri);
 
             // Resolve immediately with connection so users can attach listeners
             resolve(connection);
