@@ -5,15 +5,21 @@ import * as errors from "../../../errors/index.js";
 import * as apiErrors from "../../../api/errors/index.js";
 import { TTSRequest } from "./requests/TTSRequest.js";
 import { serializeTtsRequest } from "./serialize.js";
+import { checkingModel } from "../deprecatedModels.js";
+import { toFishAudioError } from "../../errors/toFishAudioError.js";
 
 /**
  * TTS model, sent as the `model` request header.
  *
- * - `s2.1-pro`: current flagship and the SDK default.
- * - `s2.1-pro-free`: free tier of `s2.1-pro`.
+ * - `s3-pro`: S3 Pro, the SDK default.
+ * - `s2.1-pro`: S2.1 Pro, the SDK default before `s3-pro`.
+ * - `s3-pro-free`: free tier of `s3-pro`, the same model at $0 under fair-use limits.
+ * - `s2.1-pro-free`: earlier name of `s3-pro-free`, still accepted and served by it.
  * - `drama-3`: expressive model directed in plain language.
  * - `s2-pro`: previous generation.
- * - `s1`: deprecated, retires on 2026-12-31. Use `s2.1-pro` instead.
+ * - `s1`: deprecated, retires on 2026-12-31; requests that specify it are then
+ *   served by `s3-pro`. Use `s3-pro` instead. Sending it emits a Node.js
+ *   `DeprecationWarning`, once.
  *
  * Any other string is accepted so newly released models work without an SDK update.
  */
@@ -23,6 +29,8 @@ export type Backends =
     | 's2.1-pro'
     | 's2.1-pro-free'
     | 'drama-3'
+    | 's3-pro'
+    | 's3-pro-free'
     | (string & {});
 
 export declare namespace TextToSpeech {
@@ -61,11 +69,12 @@ export class TextToSpeech {
 
     /**
      * Converts text into speech using a voice of your choice and returns audio.
-     * @throws {@link apiErrors.UnprocessableEntityError}
+     * @throws {@link errors.FishAudioError} or a subclass: one per HTTP status (such as {@link apiErrors.NotFoundError}),
+     * {@link errors.FishAudioTimeoutError} on a timeout.
      */
     public convert(
         request: TTSRequest,
-        backend: Backends = "s2.1-pro",
+        backend: Backends = "s3-pro",
         requestOptions?: TextToSpeech.RequestOptions,
     ): core.HttpResponsePromise<ReadableStream<Uint8Array>> {
         return core.HttpResponsePromise.fromPromise(this.__convert(backend, request, requestOptions));
@@ -92,6 +101,7 @@ export class TextToSpeech {
             requestOptions?.headers,
         );
 
+        _headers = checkingModel("tts", _headers);
         const body = await serializeTtsRequest(request);
 
         const _response = await core.fetcher<ReadableStream<Uint8Array>>({
@@ -116,39 +126,7 @@ export class TextToSpeech {
             return { data: _response.body, rawResponse: _response.rawResponse };
         }
 
-        if (_response.error.reason === "status-code") {
-            switch (_response.error.statusCode) {
-                case 422:
-                    throw new apiErrors.UnprocessableEntityError(
-                        _response.error.body as apiErrors.HttpValidationError,
-                        _response.rawResponse,
-                    );
-                default:
-                    throw new errors.FishAudioError({
-                        statusCode: _response.error.statusCode,
-                        body: _response.error.body,
-                        rawResponse: _response.rawResponse,
-                    });
-            }
-        }
-
-        switch (_response.error.reason) {
-            case "non-json":
-                throw new errors.FishAudioError({
-                    statusCode: _response.error.statusCode,
-                    body: _response.error.rawBody,
-                    rawResponse: _response.rawResponse,
-                });
-            case "timeout":
-                throw new errors.FishAudioTimeoutError(
-                    "Timeout exceeded when calling POST /v1/tts",
-                );
-            case "unknown":
-                throw new errors.FishAudioError({
-                    message: _response.error.errorMessage,
-                    rawResponse: _response.rawResponse,
-                });
-        }
+        throw toFishAudioError(_response.error, _response.rawResponse, "POST /v1/tts");
     }
 
     // /**

@@ -1,6 +1,7 @@
 import WebSocket from "ws";
 import { encode, decode } from "@msgpack/msgpack";
 import { EventEmitter } from "node:events";
+import { types } from "node:util";
 import type { TTSRequest } from "../../api/resources/textToSpeech/requests/TTSRequest.js";
 import { TTS_ENCODE_OPTIONS } from "../../api/resources/textToSpeech/serialize.js";
 import { notifyStreamEnd } from "./streamEnd.js";
@@ -68,8 +69,13 @@ export enum RealtimeEvents {
     /** Emitted when the WebSocket connection is opened */
     OPEN = "open",
     /**
-     * Emitted once when a stream is over: the server finished it or failed it
-     * (ERROR comes first), or the connection closed.
+     * Emitted once when a stream is over: the server finished it, the server
+     * failed it, the text source threw, or the connection closed. A failure
+     * comes first as ERROR; a stream the caller closed ends with CLOSE alone.
+     * Nothing of that stream follows it. Only after a stream the server
+     * finished does the connection stay open for another `StartEvent`; after a
+     * failure the SDK closes it, because the protocol has no stream id that
+     * would tell a late message of the failed stream from one of the next.
      */
     CLOSE = "close",
 }
@@ -85,7 +91,7 @@ export enum RealtimeEvents {
  * const connection = await client.textToSpeech.convertRealtime(
  *     { text: "", reference_id: "your_model_id" },
  *     ["Hello, ", "world!"],
- *     "s2.1-pro",
+ *     "s3-pro",
  * );
  *
  * connection.on(RealtimeEvents.OPEN, () => {
@@ -125,51 +131,46 @@ export class RealtimeConnection {
             this.eventEmitter.emit(RealtimeEvents.OPEN);
         } else {
             // Otherwise, wait for the open event
-            this.websocket.on("open", () => {
-                this.eventEmitter.emit(RealtimeEvents.OPEN);
-            });
+            const emitOpen = () => this.eventEmitter.emit(RealtimeEvents.OPEN);
+            this.websocket.once("open", emitOpen);
+            this.websocket.once("close", () => this.websocket?.off("open", emitOpen));
         }
 
         this.websocket.on("message", (data: WebSocket.RawData, isBinary: boolean) => {
-            // The message that ends the stream is handled after the try block:
-            // an exception thrown by an ERROR or CLOSE listener is the
-            // listener's own, not a message that failed to decode.
-            let ended: { event: unknown } | undefined;
-            try {
-                if (!isBinary) return;
+            // A message counts only while its stream is live: not after the
+            // stream ended, and not after the caller called close().
+            if (!isBinary || !this.streaming || this.closedByCaller) return;
 
+            let message: { event?: unknown; audio?: unknown };
+            try {
                 const bytes: Uint8Array | Buffer = Array.isArray(data)
                     ? Buffer.concat(data)
                     : Buffer.isBuffer(data)
                         ? data
                         : new Uint8Array(data as ArrayBuffer);
-
                 const decoded: unknown = decode(bytes);
-
-                if (!decoded || typeof decoded !== "object" || !("event" in decoded)) return;
-                const eventType = (decoded as { event?: unknown }).event;
-
-                if (eventType === "audio") {
-                    const audio = (decoded as { audio?: unknown }).audio;
-                    if (audio instanceof Uint8Array || Buffer.isBuffer(audio)) {
-                        this.eventEmitter.emit(RealtimeEvents.AUDIO_CHUNK, audio);
-                    }
-                    return;
-                }
-
-                if ((eventType === "finish" || eventType === "error") && this.streaming) {
-                    ended = decoded as { event: unknown };
-                }
+                if (!decoded || typeof decoded !== "object") return;
+                message = decoded;
             } catch (err) {
-                this.eventEmitter.emit(RealtimeEvents.ERROR, err);
+                this.endStream(toError(err));
                 return;
             }
-            if (ended) {
-                this.endStream(this.failureOf(ended));
+
+            // Listeners run outside the try block: an exception thrown by a
+            // listener is the listener's own, not a message that failed to decode.
+            if (message.event === "audio") {
+                if (message.audio instanceof Uint8Array) {
+                    this.eventEmitter.emit(RealtimeEvents.AUDIO_CHUNK, message.audio);
+                }
+            } else if (message.event === "finish" || message.event === "error") {
+                this.endStream(this.failureOf(message));
             }
         });
 
         this.websocket.on("error", (error: Error) => {
+            // Nothing after a stream's CLOSE, and nothing the caller's own
+            // close() caused, such as a close during the handshake.
+            if (!this.streaming || this.closedByCaller) return;
             this.socketFailed = true;
             this.eventEmitter.emit(RealtimeEvents.ERROR, error);
         });
@@ -184,20 +185,41 @@ export class RealtimeConnection {
     }
 
     /** The failure a `finish` or `error` message reports, if any. */
-    private failureOf(message: { event: unknown; reason?: unknown; message?: unknown; error?: unknown }): Error | undefined {
+    private failureOf(message: { event?: unknown; reason?: unknown; message?: unknown; error?: unknown }): Error | undefined {
         if (message.event === "finish" && message.reason !== "error") return undefined;
         const text = message.event === "error" ? message.error : message.message;
         return new Error(typeof text === "string" ? text : "WebSocket error");
     }
 
     /**
-     * Ends the current stream: ERROR if it failed, then CLOSE. The socket stays
-     * open, because the API accepts another `start` on it, but it no longer
-     * keeps the Node.js process alive.
+     * @internal
+     * Ends the current stream because its start or its text could not be
+     * sent, or its text source threw: ERROR with that error, then CLOSE.
+     */
+    public failStream(error: unknown): void {
+        if (!this.streaming) return;
+        this.endStream(toError(error));
+    }
+
+    /**
+     * Ends the current stream: ERROR if it failed, then CLOSE.
+     *
+     * After a stream the server finished, the socket stays open, because the
+     * API accepts another `start` on it, but it no longer keeps the Node.js
+     * process alive. After a failure the socket is dropped: the protocol has
+     * no stream id, so a late message of the failed stream could not be told
+     * from a message of the next one, and after a text source failure the
+     * server would wait for the rest of the text. `terminate()`, not
+     * `close()`: the stream is abandoned, and `close()` would keep the process
+     * alive while it waits up to 30 s for the server's close frame.
      */
     private endStream(failure: Error | undefined): void {
         this.streaming = false;
-        this.socket()?.unref();
+        if (failure) {
+            this.websocket?.terminate();
+        } else {
+            this.socket()?.unref();
+        }
         notifyStreamEnd(this);
         try {
             if (failure) {
@@ -238,7 +260,11 @@ export class RealtimeConnection {
      * });
      * ```
      */
-    public on(event: RealtimeEvents, listener: (...args: unknown[]) => void): void {
+    public on(event: RealtimeEvents.AUDIO_CHUNK, listener: (chunk: Uint8Array) => void): void;
+    public on(event: RealtimeEvents.ERROR, listener: (error: Error) => void): void;
+    public on(event: RealtimeEvents.OPEN | RealtimeEvents.CLOSE, listener: () => void): void;
+    public on(event: RealtimeEvents, listener: (...args: unknown[]) => void): void;
+    public on(event: RealtimeEvents, listener: (...args: any[]) => void): void {
         this.eventEmitter.on(event, listener);
     }
 
@@ -257,7 +283,11 @@ export class RealtimeConnection {
      * connection.off(RealtimeEvents.AUDIO_CHUNK, handler);
      * ```
      */
-    public off(event: RealtimeEvents, listener: (...args: unknown[]) => void): void {
+    public off(event: RealtimeEvents.AUDIO_CHUNK, listener: (chunk: Uint8Array) => void): void;
+    public off(event: RealtimeEvents.ERROR, listener: (error: Error) => void): void;
+    public off(event: RealtimeEvents.OPEN | RealtimeEvents.CLOSE, listener: () => void): void;
+    public off(event: RealtimeEvents, listener: (...args: unknown[]) => void): void;
+    public off(event: RealtimeEvents, listener: (...args: any[]) => void): void {
         this.eventEmitter.off(event, listener);
     }
 
@@ -296,3 +326,20 @@ export class RealtimeConnection {
     }
 }
 
+
+/**
+ * The error a failure is reported with. An Error, also one from another realm
+ * (`node:vm`), is passed on as it is; any other thrown value is wrapped, with
+ * the value as `cause`. The message is fixed: converting an unknown value to
+ * text can itself throw. So can inspecting it (a revoked Proxy throws on
+ * `instanceof`): then the value is left out, so that this never throws.
+ */
+function toError(error: unknown): Error {
+    const message = "The text source threw a value that is not an Error";
+    try {
+        if (error instanceof Error || types.isNativeError(error)) return error as Error;
+    } catch {
+        return new Error(message);
+    }
+    return new Error(message, { cause: error });
+}

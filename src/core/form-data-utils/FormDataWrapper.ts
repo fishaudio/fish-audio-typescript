@@ -105,7 +105,13 @@ export class FormDataWrapper {
         // noop
     }
 
-    public append(key: string, value: unknown): void {
+    /**
+     * Appends one text field. The value is typed `string` so that a list
+     * cannot be passed by mistake: `String(list)` would send it comma-joined.
+     * Append a list one item per field, and convert numbers and booleans at
+     * the call site.
+     */
+    public append(key: string, value: string): void {
         this.fd.append(key, String(value));
     }
 

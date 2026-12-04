@@ -279,7 +279,7 @@ describe("User-Agent on the TTS WebSocket", () => {
         expect(request.url).toBe("/v1/tts/live");
         expect(headerValues(request, "user-agent")).toEqual([SDK_USER_AGENT]);
         expect(headerValues(request, "authorization")).toEqual(["Bearer test-key"]);
-        expect(headerValues(request, "model")).toEqual(["s2.1-pro"]);
+        expect(headerValues(request, "model")).toEqual(["s3-pro"]);
     });
 
     it("appends the client's User-Agent and sends the client's other headers", async () => {

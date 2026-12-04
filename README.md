@@ -36,15 +36,17 @@ const fishAudio = new FishAudioClient({apiKey: "your_api_key", baseUrl: "https:/
 
 ### Text to Speech
 
-`convert` takes an optional second argument for the model name. It defaults to `"s2.1-pro"`; pass any other supported name when you need it.
+`convert` takes an optional second argument for the model name. It defaults to `"s3-pro"`; pass any other supported name when you need it, for example `"s2.1-pro"` to keep the previous default.
 
 | Model | Notes |
 | --- | --- |
-| `s2.1-pro` | Current flagship (default) |
-| `s2.1-pro-free` | Free tier of `s2.1-pro` |
+| `s3-pro` | S3 Pro (default) |
+| `s2.1-pro` | S2.1 Pro, the default before `s3-pro` |
+| `s3-pro-free` | Free tier of `s3-pro`: the same model at $0 under fair-use limits |
+| `s2.1-pro-free` | Earlier name of `s3-pro-free`, still accepted and served by it |
 | `drama-3` | Expressive model you direct in plain language |
 | `s2-pro` | Previous generation |
-| `s1` | Deprecated, retires on 2026-12-31 |
+| `s1` | Deprecated, retires on 2026-12-31; requests that specify it are then served by `s3-pro` |
 
 ```typescript
 import { FishAudioClient, play } from "fish-audio";
@@ -52,7 +54,7 @@ import { FishAudioClient, play } from "fish-audio";
 const fishAudio = new FishAudioClient({ apiKey: "your_api_key" });
 
 const request = { text: "Hello, world!" };
-const audio = await fishAudio.textToSpeech.convert(request); // defaults to "s2.1-pro"
+const audio = await fishAudio.textToSpeech.convert(request); // defaults to "s3-pro"
 
 await play(audio);
 
@@ -64,11 +66,16 @@ const drama = await fishAudio.textToSpeech.convert(request, "drama-3");
 `language` is a BCP-47 tag for the language of your text, such as `en`, `es-MX` or `zh-CN`. It only changes how numbers, dates, units and symbols are spelled out before synthesis; it does not change the voice or accent. Leave it unset, or give `null`, `""` or `"auto"`, to let the API detect the language of each chunk, which is also the right choice for text that mixes languages. With `normalize: false` it does not change the audio. On `convertRealtime` it applies to the whole session.
 
 ```typescript
-// "$300" is read as "trescientos pesos" with es-MX, "trescientos dólares" with es
-const audio = await fishAudio.textToSpeech.convert({
-    text: "La entrada cuesta $300.",
-    language: "es-MX",
-});
+// On s2.1-pro, "$300" is read as pesos with es-MX and as dólares with es.
+// s3-pro, the default, normalizes a regional tag with its base language and
+// reads this "$300" as pesos with es and es-MX alike.
+const audio = await fishAudio.textToSpeech.convert(
+    {
+        text: "La entrada cuesta $300.",
+        language: "es-MX",
+    },
+    "s2.1-pro",
+);
 ```
 
 A tag without normalization rules, such as `es-419` or `english`, gives no error: the text is then not normalized. A malformed tag is rejected: over 35 characters, or characters other than ASCII letters, digits, `-` and `_`. Use a tag from the [supported normalization languages](https://docs.fish.audio/features/text-to-speech#supported-normalization-languages).
@@ -105,9 +112,9 @@ const request: TTSRequest = {
 };
 ```
 
-#### Multi-speaker (S2 family)
+#### Multi-speaker
 
-Pass an array of voice IDs and mark speaker turns in the text. This requires `s2-pro` or `s2.1-pro`, not `s1`.
+Pass an array of voice IDs and mark speaker turns in the text. This works with `s3-pro`, `s2.1-pro`, `s2-pro` and `drama-3`, not `s1`.
 
 ```typescript
 const request: TTSRequest = {
@@ -115,7 +122,7 @@ const request: TTSRequest = {
     reference_id: ["speaker-a-id", "speaker-b-id"],
 };
 
-const audio = await fishAudio.textToSpeech.convert(request, "s2.1-pro");
+const audio = await fishAudio.textToSpeech.convert(request, "s3-pro");
 ```
 
 #### WebSocket
@@ -148,16 +155,14 @@ const request = {
     reference_id: "your_model_id"
 };
 
-// Defaults to backend: "s2.1-pro"
+// Defaults to backend: "s3-pro"
 const connection = await client.textToSpeech.convertRealtime(request, makeTextStream());
 
 // Collect audio and write to a file when the stream ends
 const chunks: Buffer[] = [];
 connection.on(RealtimeEvents.OPEN, () => console.log("WebSocket opened"));
-connection.on(RealtimeEvents.AUDIO_CHUNK, (audio: unknown): void => {
-    if (audio instanceof Uint8Array || Buffer.isBuffer(audio)) {
-        chunks.push(Buffer.from(audio));
-    }
+connection.on(RealtimeEvents.AUDIO_CHUNK, (audio: Uint8Array) => {
+    chunks.push(Buffer.from(audio));
 });
 let failed = false;
 connection.on(RealtimeEvents.ERROR, (err) => {
@@ -175,7 +180,9 @@ connection.on(RealtimeEvents.CLOSE, async () => {
 });
 ```
 
-`CLOSE` marks the end of a stream. When the server fails a stream, or the connection closes during it, `ERROR` is emitted before `CLOSE`, so always attach an `ERROR` listener: like any Node.js `"error"` event, one with no listener is thrown. After a stream that the server ended, the connection stays open; call `connection.close()` when you no longer need it.
+`CLOSE` marks the end of a stream. When the server fails a stream, `textStream` throws, or the connection closes during it, `ERROR` is emitted before `CLOSE`, so always attach an `ERROR` listener: like any Node.js `"error"` event, one with no listener is thrown. Nothing of a stream is emitted after its `CLOSE`, or after you call `connection.close()`.
+
+After a stream that the server finished, the connection stays open: you can send another `StartEvent` on it, or call `connection.close()` when you no longer need it. After a stream that failed, the SDK closes the connection; call `convertRealtime()` again for the next one. The protocol has no stream id, so the SDK cannot tell a message of one stream that arrives late from a message of the next; messages that arrive while no stream is running are dropped.
 
 ### Speech to Text (ASR)
 
@@ -200,13 +207,41 @@ try {
 }
 ```
 
-Unless a `model` header is configured, `convert` runs on the API's default model, `transcribe-1`. Pass `model` to choose another one, such as `transcribe-1-pro`; it takes precedence over a `model` header:
+Unless a `model` header is configured, `convert` runs on the API's default model, `transcribe-1`. `transcribe-1` is deprecated and retires on 2026-12-31; requests it serves are then served by `transcribe-2-pro`. A request that names `transcribe-1` emits a Node.js `DeprecationWarning`, and so does a request that sends no model, because it runs on the API's default model, which is `transcribe-1` until that date; each notice comes once. To silence the second one, pass any model, as the argument or as a `model` header. A model added outside the SDK, such as by a wrapper around the global `fetch` or by a proxy, is not seen, so that request still gets the notice. Pass `model` to choose another one, such as the recommended `transcribe-2-pro`; it takes precedence over a `model` header:
 
 ```typescript
 const result = await fishAudio.speechToText.convert({
     audio: audioFile,
-    model: "transcribe-1-pro",
+    model: "transcribe-2-pro",
 });
+```
+
+#### Pro-model options
+
+`transcribe-2-pro` marks speakers (`<|speaker:0|>`) and sound cues (`[laughter]`) in `text` by default. For a plain transcript, turn both off:
+
+```typescript
+const { text } = await fishAudio.speechToText.convert({
+    audio: audioFile,
+    model: "transcribe-2-pro",
+    diarize: false,
+    tag_audio_events: false,
+});
+```
+
+The Pro models (`transcribe-1-pro`, `transcribe-2-pro`) also take `diarize: "auto"` (the default) or `true`, the speaker-count hints `num_speakers`, `min_speakers` and `max_speakers`, and, on `transcribe-2-pro` only, `text_format` (`"written"` or `"spoken"`), `verbatim` and `keyterms` (up to 128 terms to spell as listed). Other models ignore these fields. The API checks the values and answers an invalid one with a 400 that names the field. With `ignore_timestamps: false` and `diarize` not `false`, the result has `speaker_turns`, who spoke when:
+
+```typescript
+const result = await fishAudio.speechToText.convert({
+    audio: audioFile,
+    model: "transcribe-2-pro",
+    ignore_timestamps: false,
+    num_speakers: 2,
+});
+
+for (const turn of result.speaker_turns ?? []) {
+    console.log(`[${turn.start.toFixed(2)}s] ${turn.speaker}: ${turn.text}`);
+}
 ```
 
 #### Realtime
@@ -392,16 +427,43 @@ fishAudio.user.get_package()
 
 ### Errors
 
-An HTTP request the API refuses throws a `FishAudioError` with `statusCode`, `body` and `rawResponse`. So does a refused realtime speech-to-text connection, thrown from the loop. A refused realtime text-to-speech connection does not yet: it emits a plain `Error` without them. When you contact support, include the trace id and the error code. Either can be absent.
+An HTTP request the API refuses throws a subclass of `FishAudioError` for its status, with the API's reason as the message (`HTTP 404: Model not found`) and `statusCode`, `body` and `rawResponse`:
+
+| Status | Class |
+|---|---|
+| 400 | `BadRequestError` |
+| 401 | `UnauthorizedError` |
+| 402 | `PaymentRequiredError` |
+| 403 | `ForbiddenError` |
+| 404 | `NotFoundError` |
+| 422 | `UnprocessableEntityError` |
+| 425 | `TooEarlyError` |
+| 429 | `TooManyRequestsError` |
+| 500–599 | `ServerError` |
+| any other | `FishAudioError` |
+
+`body` is the JSON the API sent, the text when it is not JSON (such as a proxy's error page), or `undefined` when it could not be read (then `cause` is the read error). It is typed `unknown`: check it before reading a field such as `body.request_id`.
+
+After `HTTP 404: ` the message has the first of the JSON body's `message`, its `detail`, its validation entries as `loc: msg` (never their `input`), `detail.message`, `detail.code`, `error` and `code`; else the status phrase (`Not Found`). It is one line of at most 300 characters, with control characters escaped. The message comes from the API's JSON fields or is the status phrase; a non-JSON body is in `error.body`: a plain-text 404 gives `HTTP 404: Not Found`, and `body` keeps the whole response.
+
+An HTTP request answered with 408, 429 or 5xx is retried twice before the error is thrown (`maxRetries`). An HTTP request that gets no response headers within its timeout (`timeoutInSeconds`, 240 s by default) throws `FishAudioTimeoutError` (`name` is `"TimeoutError"`). The timeout applies to each attempt and starts once the header functions have resolved. A request stopped by your `abortSignal` before a status arrives throws a `FishAudioError` with the message `The user aborted a request`; once a status has been received, the status error wins over a later abort, with the abort as `cause`. An error thrown by a header function is wrapped in a `FishAudioError` carrying its message.
+
+Not every error is a `FishAudioError`. An invalid argument the SDK checks itself, such as a `keyterms` that is not an array, throws a plain `TypeError` before any request. The audio stream that `textToSpeech.convert()` returns is the response body: aborting it, or a connection lost while you read it, surfaces the error of the stream itself, which the runtime decides (for an abort, the runtime's own abort error).
+
+`instanceof` does not hold between the package's CommonJS and ES module builds: an error thrown by one build (for example through a CommonJS dependency) is not an instance of the class imported from the other. `statusCode` is the check that works across that boundary.
+
+A refused realtime speech-to-text connection throws a `FishAudioError` with `statusCode`, `body` and `rawResponse`, from the loop (`BadRequestError`, `UnauthorizedError`, `ForbiddenError` or `NotFoundError` for 400, 401, 403 and 404). An error status gets its message by the same rule as an HTTP call, read only from a body received whole; `body` holds at most the first 64 KiB. Any other answer, such as a 200 page or a redirect, gives `The realtime connection was refused. HTTP 302: Found`. A compressed refusal body is not decoded, so its message is the status phrase. A refused realtime text-to-speech connection does not yet: it emits a plain `Error` without them. When you contact support, include the trace id and the error code. Either can be absent.
 
 ```ts
-import { FishAudioError } from "fish-audio";
+import { FishAudioError, NotFoundError } from "fish-audio";
 
 try {
-    await client.textToSpeech.convert({ text: "Hello" });
+    await client.voices.get("voice-id");
 } catch (err) {
-    if (err instanceof FishAudioError) {
-        console.error(err.rawResponse?.headers.get("x-fish-trace-id"), err.rawResponse?.headers.get("x-fish-error-code"));
+    if (err instanceof NotFoundError) {
+        // the voice does not exist
+    } else if (err instanceof FishAudioError) {
+        console.error(err.message, err.rawResponse?.headers.get("x-fish-trace-id"), err.rawResponse?.headers.get("x-fish-error-code"));
     }
 }
 ```
@@ -436,8 +498,8 @@ const fishAudio = new FishAudioClient({
 Or per call. A per-call header replaces the client's header written the same way, and `null` removes it; use the client's spelling of the name. A per-call `Authorization` replaces the API key, on the WebSocket handshakes too; there `model` is always the model the call chooses:
 
 ```typescript
-await fishAudio.textToSpeech.convert(request, "s2.1-pro", { headers: { traceparent } });
-await fishAudio.textToSpeech.convertRealtime(request, textStream, "s2.1-pro", { headers: { traceparent } });
+await fishAudio.textToSpeech.convert(request, "s3-pro", { headers: { traceparent } });
+await fishAudio.textToSpeech.convertRealtime(request, textStream, "s3-pro", { headers: { traceparent } });
 fishAudio.speechToText.convertRealtime({}, audio, { headers: { traceparent } });
 ```
 

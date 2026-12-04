@@ -5,10 +5,19 @@ const wsConstructor = vi.hoisted(() => vi.fn());
 
 vi.mock("ws", () => ({
     default: class FakeWebSocket {
+        static OPEN = 1;
+        // CONNECTING: the socket never opens, so no start message is sent.
+        readyState = 0;
         constructor(url: string, options: unknown) {
             wsConstructor(url, options);
         }
         on(): this {
+            return this;
+        }
+        once(): this {
+            return this;
+        }
+        off(): this {
             return this;
         }
         send(): void {}
@@ -19,9 +28,11 @@ vi.mock("ws", () => ({
 import type { Backends } from "../src/index.js";
 import { FishAudioClient } from "../src/index.js";
 
-const DEFAULT_MODEL = "s2.1-pro";
-// `satisfies` keeps this list in sync with the Backends union at type-check time.
-const MODELS = ["s2.1-pro", "s2.1-pro-free", "drama-3", "s2-pro", "s1"] as const satisfies readonly Backends[];
+const DEFAULT_MODEL = "s3-pro";
+// Backends also accepts any string, so `satisfies` cannot catch a misspelled name here,
+// and tests are not type-checked (tsconfig includes only src). The tests below check
+// only that each name is sent unchanged.
+const MODELS = ["s2.1-pro", "s2.1-pro-free", "drama-3", "s3-pro", "s3-pro-free", "s2-pro", "s1"] as const satisfies readonly Backends[];
 
 function stubFetch() {
     const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => new Response(Uint8Array.of(1, 2, 3)));

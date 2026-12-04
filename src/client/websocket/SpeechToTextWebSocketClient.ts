@@ -6,6 +6,7 @@ import { FishAudioError } from "../../errors/FishAudioError.js";
 import { RealtimeSTTStream } from "./RealtimeSTTStream.js";
 import { handshakeHeaders } from "./handshakeHeaders.js";
 import type { RealtimeSTTAudioInput, RealtimeSTTRequest, RealtimeSTTRequestOptions } from "./realtimeSTTTypes.js";
+import { realtimeUrl } from "./realtimeUrl.js";
 
 /**
  * Speech-to-text client with realtime transcription over WebSocket.
@@ -71,8 +72,7 @@ export class SpeechToTextWebSocket extends SpeechToText {
                     model: request.model ?? "transcribe-stream-1",
                 });
                 return {
-                    // Joined as HTTP requests are, so a path or query on baseUrl is kept.
-                    url: core.url.join(baseUrl.replace(/^http/i, "ws"), "v1/asr/realtime"),
+                    url: realtimeUrl(baseUrl, "v1/asr/realtime"),
                     headers: withUserAgent(headers),
                 };
             },

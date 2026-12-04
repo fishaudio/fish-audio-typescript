@@ -5,6 +5,8 @@ import * as errors from "../../../../errors/index.js";
 import * as apiErrors from "../../../../api/errors/index.js";
 import { ModelEntity } from "../types/ModelEntity.js";
 import { ModelCreateRequest } from "./requests/ModelCreateRequest.js";
+import { appendList } from "../appendList.js";
+import { toFishAudioError } from "../../../errors/toFishAudioError.js";
 
 export declare namespace Ivc {
     export interface Options {
@@ -46,7 +48,8 @@ export class Ivc {
      * @param {ModelCreateRequest} request
      * @param {Ivc.RequestOptions} requestOptions - Request-specific configuration.
      *
-     * @throws {@link apiErrors.UnprocessableEntityError}
+     * @throws {@link errors.FishAudioError} or a subclass: one per HTTP status (such as {@link apiErrors.NotFoundError}),
+     * {@link errors.FishAudioTimeoutError} on a timeout.
      *
      * @example
      *     import { createReadStream } from "fs";
@@ -87,11 +90,11 @@ export class Ivc {
         }
 
         if (request.texts != null) {
-            _request.append("texts", request.texts);
+            appendList(_request, "texts", request.texts);
         }
 
         if (request.tags != null) {
-            _request.append("tags", request.tags);
+            appendList(_request, "tags", request.tags);
         }
 
         if (request.enhance_audio_quality != null) {
@@ -138,36 +141,6 @@ export class Ivc {
             };
         }
 
-        if (_response.error.reason === "status-code") {
-            switch (_response.error.statusCode) {
-                case 422:
-                    throw new apiErrors.UnprocessableEntityError(
-                        _response.error.body as apiErrors.HttpValidationError,
-                        _response.rawResponse,
-                    );
-                default:
-                    throw new errors.FishAudioError({
-                        statusCode: _response.error.statusCode,
-                        body: _response.error.body,
-                        rawResponse: _response.rawResponse,
-                    });
-            }
-        }
-
-        switch (_response.error.reason) {
-            case "non-json":
-                throw new errors.FishAudioError({
-                    statusCode: _response.error.statusCode,
-                    body: _response.error.rawBody,
-                    rawResponse: _response.rawResponse,
-                });
-            case "timeout":
-                throw new errors.FishAudioTimeoutError("Timeout exceeded when calling POST /model.");
-            case "unknown":
-                throw new errors.FishAudioError({
-                    message: _response.error.errorMessage,
-                    rawResponse: _response.rawResponse,
-                });
-        }
+        throw toFishAudioError(_response.error, _response.rawResponse, "POST /model");
     }
 }

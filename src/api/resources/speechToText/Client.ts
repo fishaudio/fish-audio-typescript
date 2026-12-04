@@ -4,7 +4,9 @@ import { mergeHeaders, mergeOnlyDefinedHeaders } from "../../../core/headers.js"
 import * as errors from "../../../errors/index.js";
 import * as apiErrors from "../../../api/errors/index.js";
 import { STTRequest } from "./requests/STTRequest.js";
+import { checkingModel } from "../deprecatedModels.js";
 import { STTResponse } from "./types/STTResponse.js";
+import { toFishAudioError } from "../../errors/toFishAudioError.js";
 
 export declare namespace SpeechToText {
     export interface Options {
@@ -46,13 +48,23 @@ export class SpeechToText {
      * @param {STTRequest} request
      * @param {SpeechToText.RequestOptions} requestOptions - Request-specific configuration.
      *
-     * @throws {@link apiErrors.UnprocessableEntityError}
+     * @throws {@link errors.FishAudioError} or a subclass: one per HTTP status (such as {@link apiErrors.NotFoundError}),
+     * {@link errors.FishAudioTimeoutError} on a timeout.
      *
      * @example
      *     import { createReadStream } from "fs";
      *     await client.speechToText.convert({
      *         audio: new File([], "audio.mp3"),
-     *         model: "transcribe-1-pro",
+     *         model: "transcribe-2-pro",
+     *     })
+     *
+     * @example
+     *     // A plain transcript on transcribe-2-pro: no speaker markers, no event cues.
+     *     const { text } = await client.speechToText.convert({
+     *         audio: new File([], "audio.mp3"),
+     *         model: "transcribe-2-pro",
+     *         diarize: false,
+     *         tag_audio_events: false,
      *     })
      */
     public convert(
@@ -77,6 +89,31 @@ export class SpeechToText {
             _request.append("ignore_timestamps", request.ignore_timestamps.toString());
         }
 
+        for (const field of [
+            "tag_audio_events",
+            "diarize",
+            "num_speakers",
+            "min_speakers",
+            "max_speakers",
+            "text_format",
+            "verbatim",
+        ] as const) {
+            const value = request[field];
+            if (value != null) {
+                _request.append(field, String(value));
+            }
+        }
+
+        // One form field per term: the API reads a comma-joined string as a
+        // single term and refuses it. A string from untyped code would be
+        // iterated character by character, so it is refused here.
+        if (request.keyterms != null && !Array.isArray(request.keyterms)) {
+            throw new TypeError("keyterms must be an array of strings, such as [\"Acme\"].");
+        }
+        for (const term of request.keyterms ?? []) {
+            _request.append("keyterms", term);
+        }
+
         const _maybeEncodedRequest = await _request.getRequest();
         const _authHeader =
             requestOptions?.apiKey != null
@@ -95,6 +132,7 @@ export class SpeechToText {
         if (request.model != null) {
             _headers = withModelHeader(_headers, request.model);
         }
+        _headers = checkingModel("asr", _headers);
         const _response = await core.fetcher({
             url: core.url.join(
                 (await core.Supplier.get(this._options.baseUrl)) ??
@@ -116,37 +154,7 @@ export class SpeechToText {
             return { data: _response.body as STTResponse, rawResponse: _response.rawResponse };
         }
 
-        if (_response.error.reason === "status-code") {
-            switch (_response.error.statusCode) {
-                case 422:
-                    throw new apiErrors.UnprocessableEntityError(
-                        _response.error.body as apiErrors.HttpValidationError,
-                        _response.rawResponse,
-                    );
-                default:
-                    throw new errors.FishAudioError({
-                        statusCode: _response.error.statusCode,
-                        body: _response.error.body,
-                        rawResponse: _response.rawResponse,
-                    });
-            }
-        }
-
-        switch (_response.error.reason) {
-            case "non-json":
-                throw new errors.FishAudioError({
-                    statusCode: _response.error.statusCode,
-                    body: _response.error.rawBody,
-                    rawResponse: _response.rawResponse,
-                });
-            case "timeout":
-                throw new errors.FishAudioTimeoutError("Timeout exceeded when calling POST /v1/asr.");
-            case "unknown":
-                throw new errors.FishAudioError({
-                    message: _response.error.errorMessage,
-                    rawResponse: _response.rawResponse,
-                });
-        }
+        throw toFishAudioError(_response.error, _response.rawResponse, "POST /v1/asr");
     }
 }
 
