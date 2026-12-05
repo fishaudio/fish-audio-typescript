@@ -5,6 +5,24 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-05
+
+### Features
+
+- **Realtime text to speech speaks a finished sentence while your text stream pauses.** The server keeps the last sentence it has received until more text, a `flush` or the end of the stream arrives. In a voice agent the text stream often stays open but quiet: the LLM says "One moment." and then runs a tool. That sentence was not spoken until the pause ended. Now `textToSpeech.convertRealtime()` sends one `flush` when the text sent so far ends a sentence and the text stream then gives nothing for 300 ms. Only at a sentence end (`. ! ? …` and the CJK forms, also before closing quotes or brackets), never inside a sentence and never after a number such as `3.`. New text cancels the pending flush. Measured on the API with `s3-pro` ("One moment.", then a 6 s tool call): first audio after 1.6 s instead of 7.4 s. Pass `{ autoFlush: false }` as the fourth argument to turn it off. ([#52](https://github.com/fishaudio/fish-audio-typescript/pull/52))
+- **`FlushEvent`: flush at a place you choose.** `yield new FlushEvent()` in the text stream sends a `flush` there, for example after a sentence that ends in a number ("Your gate is 2."). The text stream type is now `Iterable<string | FlushEvent> | AsyncIterable<string | FlushEvent>`, which accepts every existing caller. ([#52](https://github.com/fishaudio/fish-audio-typescript/pull/52))
+- **`transcribe-stream-2` options for realtime transcription.** `speechToText.convertRealtime()` takes `text_format` (`"written"` or `"spoken"`), `primary_speaker` and `language_hints` (the API accepts one language). `text_format` and `primary_speaker` are also on `results`, and `primary_speaker` can be changed during a session with `stream.configure()`. A field is sent only when you set it, because `transcribe-stream-1` refuses `text_format` and `primary_speaker`. The default model stays `transcribe-stream-1`. ([#33](https://github.com/fishaudio/fish-audio-typescript/pull/33))
+
+### Fixes
+
+- **A realtime transcription that closes before `session_done` throws.** A connection closed with code 1000 before `session_done`, for example by a proxy, ended the `for await` loop without an error, and a partial or empty transcript looked complete. Now the loop gives every event that arrived, then throws `RealtimeSTTError` with `closeCode: 1000`. ([#51](https://github.com/fishaudio/fish-audio-typescript/pull/51))
+- **Realtime text to speech: `close()` drops the connection after 1 s when the server does not answer.** Before, the socket stayed open for 30 s and kept the Node.js process alive. With a server that answers, nothing changes. ([#55](https://github.com/fishaudio/fish-audio-typescript/pull/55))
+
+### Upgrade notes
+
+- **Automatic flush is on by default.** If your text stream pauses for more than 300 ms right after a complete sentence, that sentence is now spoken during the pause instead of after it. On `s3-pro` the break after a flushed sentence is 220 to 280 ms longer. An abbreviation such as "Dr." followed by a pause counts as a sentence end: the words stay right, but there is an audible break. To keep the 0.7.0 behaviour, pass `{ autoFlush: false }` as the fourth argument of `convertRealtime()`. Streams that do not pause are unchanged. ([#52](https://github.com/fishaudio/fish-audio-typescript/pull/52))
+- **Realtime transcription that closes before `session_done` throws `RealtimeSTTError`** with `closeCode: 1000`, where the loop used to end without an error. A session the API ends normally always sends `session_done` first, so normal sessions are unaffected. `stream.close()`, leaving the loop and `abortSignal` behave as before. Test fixtures that close with 1000 and no `session_done` now get the error. ([#51](https://github.com/fishaudio/fish-audio-typescript/pull/51))
+
 ## [0.7.0] - 2026-12-04
 
 ### Fixes
