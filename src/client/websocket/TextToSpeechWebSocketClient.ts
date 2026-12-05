@@ -18,15 +18,29 @@ const AUTO_FLUSH_DELAY_MS = 300;
 /** How much of the text since the last flush is kept to recognise the end of a sentence. */
 const TAIL_LENGTH = 32;
 /**
- * The end of a sentence: `! ? … 。 ！ ？ ．`, or `.` not directly after a digit
- * (so "3." is not one), optionally followed by closing quotes or brackets.
- * Trailing spaces and line breaks are removed from the tail first.
+ * The end of a sentence: `! ? … 。 ！ ？`, or `.` or `．` not directly after a
+ * digit (so "3." is not one), optionally followed by closing quotes or brackets.
  */
-const SENTENCE_END = /(?:[!?…。！？．]|(?<!\p{Nd})\.)["'”’)\]}」』》]*$/u;
+const SENTENCE_END = /(?:[!?…。！？]|(?<!\p{Nd})[.．])["'”’)\]}」』》]*$/u;
 
-/** Whether the text sent since the last flush ends a sentence. */
-function endsSentence(tail: string): boolean {
-    return SENTENCE_END.test(tail);
+function isSpace(code: number): boolean {
+    return code === 0x20 || code === 0x09 || code === 0x0d || code === 0x0a;
+}
+
+/**
+ * The tail after `text` is sent: the last characters before any trailing spaces and
+ * line breaks, which the sentence check leaves out ("3.   " still ends in "3."), plus
+ * one space when there were some, so that text arriving later sees the same separator
+ * however the source split it.
+ */
+function nextTail(tail: string, text: string): { tail: string; ended: boolean } {
+    const all = tail + text;
+    let end = all.length;
+    while (end > 0 && isSpace(all.charCodeAt(end - 1))) {
+        end--;
+    }
+    const kept = all.slice(Math.max(0, end - TAIL_LENGTH), end);
+    return { tail: end < all.length ? kept + " " : kept, ended: SENTENCE_END.test(kept) };
 }
 
 /**
@@ -166,9 +180,9 @@ export class TextToSpeechWebSocket extends TextToSpeech {
                             }
                             connection.send(new TextEvent(item as string));
                             if (autoFlush && typeof item === "string") {
-                                // Trailing spaces and line breaks are not kept: "3.   " still ends in "3."
-                                tail = (tail + item).replace(/[ \t\r\n]+$/, "").slice(-TAIL_LENGTH);
-                                if (endsSentence(tail)) {
+                                const next = nextTail(tail, item);
+                                tail = next.tail;
+                                if (next.ended) {
                                     flushTimer = setTimeout(autoFlushNow, AUTO_FLUSH_DELAY_MS);
                                 }
                             }

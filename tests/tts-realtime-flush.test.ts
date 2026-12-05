@@ -83,9 +83,14 @@ describe("realtime TTS: flush", () => {
         async function* reply() {
             yield "Your flight leaves at nine";
             await pause();
-            yield ". Step 3.  ";
+            yield ". Step 3." + " ".repeat(31);
             await pause();
             yield "5 and step ٣.";
+            await pause();
+            yield " Fee ３．";
+            await pause();
+            yield "５. Ready? ";
+            yield '"';
             await pause();
             yield " Board at gate 2";
         }
@@ -93,8 +98,11 @@ describe("realtime TTS: flush", () => {
         expect(await received(reply())).toEqual([
             "start",
             "text:Your flight leaves at nine",
-            "text:. Step 3.  ",
+            "text:. Step 3." + " ".repeat(31),
             "text:5 and step ٣.",
+            "text: Fee ３．",
+            "text:５. Ready? ",
+            'text:"',
             "text: Board at gate 2",
             "stop",
         ]);
