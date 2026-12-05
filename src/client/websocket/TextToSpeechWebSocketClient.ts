@@ -157,12 +157,14 @@ export class TextToSpeechWebSocket extends TextToSpeech {
                         for await (const item of textStream) {
                             cancelFlush();
                             if (over) return;
-                            if (item instanceof FlushEvent) {
-                                connection.send(item);
+                            // Checked by its event, not instanceof: the CommonJS and
+                            // ESM builds each have their own FlushEvent class.
+                            if (typeof item !== "string" && item?.event === "flush") {
+                                connection.send(new FlushEvent());
                                 tail = "";
                                 continue;
                             }
-                            connection.send(new TextEvent(item));
+                            connection.send(new TextEvent(item as string));
                             if (autoFlush && typeof item === "string") {
                                 tail = (tail + item).slice(-TAIL_LENGTH);
                                 if (endsSentence(tail)) {

@@ -1,14 +1,16 @@
-# Realtime TTS: text buffering and flush (cross-SDK rule)
+# Realtime TTS: text buffering and flush
 
-This page states what is decided for realtime text to speech (`/v1/tts/live`) in all Fish Audio SDKs. The same page exists in each SDK repository (Python, TypeScript, Go) and is kept in step by hand: change it in all of them together.
+The rule every Fish Audio SDK (Python, TypeScript, Go) follows for realtime text to speech (`/v1/tts/live`). The same page is in each SDK repository and is kept in step by hand: change it in all three together.
 
 ## What the server does
 
-The client sends `start`, then `text` events, then `stop`. The server collects text until it has about 50 characters, and it keeps the last sentence it received until more text, a `flush` event or `stop` arrives. A text source that pauses after a sentence therefore leaves that sentence unspoken until the pause ends.
+The client sends `start`, then `text` events, then `stop`. The server starts synthesizing once it has about 50 characters, and it holds the last sentence it received until more text, a `flush` event or `stop` arrives. So text that stops arriving while the stream stays open (an LLM says "One moment." and then runs a tool; the next turn on the same connection) is not spoken until the pause ends.
+
+A `flush` with nothing buffered does nothing. A `flush` after a complete sentence sounds the same as the server's own split; a `flush` inside a sentence adds pauses and can change the words ("3." then "5" is read "three, five").
 
 ## Explicit flush
 
-The SDK accepts an explicit flush in the text stream. It is sent as the `flush` event at its place in the order of the text.
+The text stream accepts an explicit flush. It is sent as the `flush` event at its place among the text chunks, never as text.
 
 | SDK | Explicit flush |
 | --- | --- |
@@ -18,19 +20,17 @@ The SDK accepts an explicit flush in the text stream. It is sent as the `flush` 
 
 ## Automatic flush
 
-- The SDK keeps the tail of the text sent since the last flush (the last 32 characters are enough).
-- After a text chunk is sent, if that tail ends a sentence, the SDK starts a 300 ms timer. If the timer fires before the text stream yields its next item, the SDK sends one `flush` event and clears the tail. So there is at most one flush per pause.
-- A sentence ends with `!` `?` `…` `。` `！` `？` `．`, or with `.` that does not directly follow an ASCII digit (so "3." is not an end), optionally followed by closing quotes or brackets and whitespace:
-  `/(?:[!?…。！？．]|(?<![0-9])\.)["'”’)\]}」』》]*\s*$/u`
-- Whitespace-only chunks append to the tail like any text.
-- Any new item (text or explicit flush) cancels a pending timer. An explicit flush clears the tail.
-- The end of the text stream cancels the timer: the `stop` that follows makes the server speak the rest.
-- A stream that is over cancels the timer and never sends a flush afterwards. A connection that is not open gets no flush.
-- The 300 ms delay is not configurable.
-- The automatic flush is on by default. The default is set in one constant in each SDK, so changing it is a one-line change.
+- When the text sent since the last flush ends a sentence and the text stream then gives nothing new for **300 ms**, the SDK sends one `flush`. At most one per pause.
+- A sentence ends with `! ? … 。 ！ ？ ．`, or with a `.` that does not directly follow an ASCII digit, optionally followed by closing quotes or brackets (`" ' ” ’ ) ] } 」 』 》`) and whitespace. Only the last 32 characters sent since the last flush are looked at.
+- Any new item cancels a pending automatic flush; an explicit flush also resets what is looked at. Whitespace-only chunks count as text. The end of the text stream (`stop` follows) and the end of the session cancel it.
+- The flush keeps its place in the order of events: it never goes after text that arrived later.
+- Not configurable beyond on and off: the 300 ms, the sentence ends and the 32 characters are fixed. A caller who wants another policy turns it off and sends explicit flushes.
+- On by default. The default is one constant in each SDK, so changing it is a one-line change.
 
-| SDK | Option that turns it off |
-| --- | --- |
-| Python | `auto_flush` |
-| TypeScript | `autoFlush` |
-| Go | `WebSocketOptions.AutoFlush` (`*bool`) |
+| SDK | Switch | Default constant |
+| --- | --- | --- |
+| Python | `auto_flush=` on `tts.stream_websocket` (sync and async) | `AUTO_FLUSH_DEFAULT` in `fishaudio/resources/realtime.py` |
+| TypeScript | `autoFlush` in the fourth argument of `textToSpeech.convertRealtime` | `AUTO_FLUSH_DEFAULT` in `src/client/websocket/TextToSpeechWebSocketClient.ts` |
+| Go | `WebSocketOptions.AutoFlush` (`*bool`, nil = default) | `autoFlushDefault` in `tts.go` |
+
+Known limit: an abbreviation such as "Dr." followed by a pause of 300 ms or more is flushed, which leaves a short break before the next word (the words stay right).
