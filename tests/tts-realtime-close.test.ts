@@ -413,6 +413,36 @@ describe("realtime TTS: the end of a stream", () => {
         expect(seen.events).toEqual(["open", "close"]);
     });
 
+    it("drops the connection soon after close() when the server has stopped reading", async () => {
+        const server = await serve(async (connection) => {
+            await connection.next(); // start
+            send(connection, { event: "audio", audio: Uint8Array.of(1) });
+            // Reads nothing more: the client's text and its close frame pile up.
+            (connection.socket as unknown as { _socket: { pause(): void } })._socket.pause();
+        });
+        async function* text(): AsyncGenerator<string> {
+            for (;;) {
+                yield "x".repeat(1 << 20);
+                await new Promise((resolve) => setTimeout(resolve, 5));
+            }
+        }
+
+        const connection = await connect(server, text());
+        const seen = watch(connection);
+        await new Promise<void>((resolve) => connection.on(RealtimeEvents.AUDIO_CHUNK, () => resolve()));
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        const start = Date.now();
+        connection.close();
+        const outcome = await Promise.race([
+            seen.closed().then(() => "closed"),
+            new Promise((resolve) => setTimeout(() => resolve("still open"), 3000)),
+        ]);
+
+        expect(outcome).toBe("closed");
+        expect(Date.now() - start).toBeLessThan(2000);
+        expect(seen.events).toEqual(["open", "close"]);
+    });
+
     it("emits ERROR, then CLOSE once, when the connection is refused", async () => {
         const server = await serve(() => {}, { refuse: { status: 401 } });
 

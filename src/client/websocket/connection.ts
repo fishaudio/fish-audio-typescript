@@ -10,6 +10,9 @@ import { handshakeError, readRefusalBody, upgradeResponse } from "./handshakeRes
 import type { RawResponse } from "../../core/fetcher/RawResponse.js";
 import { RealtimeTTSError } from "../../errors/RealtimeTTSError.js";
 
+/** How long `close()` waits for the server's close frame before dropping the connection. */
+const CLOSE_TIMEOUT_MS = 1000;
+
 export class StartEvent {
     readonly event = "start";
     readonly request: TTSRequest;
@@ -386,9 +389,15 @@ export class RealtimeConnection {
      */
     public close(): void {
         this.closedByCaller = true;
-        if (this.websocket) {
-            this.websocket.close();
-        }
+        const websocket = this.websocket;
+        if (!websocket) return;
+        websocket.close();
+        if (websocket.readyState !== WebSocket.CLOSING) return;
+        // The closing handshake waits for the server's close frame, and the
+        // ws library gives it 30 s. A server that has stopped reading never
+        // gets ours, so the socket (and the process) would stay up that long.
+        const timer = setTimeout(() => websocket.terminate(), CLOSE_TIMEOUT_MS);
+        websocket.once("close", () => clearTimeout(timer));
     }
 }
 
