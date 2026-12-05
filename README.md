@@ -288,6 +288,7 @@ The session ends with a `session_done` event once the audio source is exhausted.
 
 When the session ends for any reason, the stream calls `return()` on the audio source's iterator and does not wait for it, so `close()` never hangs on the source. An async generator that is suspended on a read cannot be interrupted this way: its `return()` only runs after that read settles. If your source can block, such as a microphone, give it an `AbortSignal` and abort it when you are done with the session:
 
+<!-- example: skip needs your own microphone capture code -->
 ```typescript
 async function* microphone(signal: AbortSignal) {
     const recorder = openRecorder(); // your own capture code
@@ -330,6 +331,7 @@ Racing the read only stops the generator from waiting; it is `recorder.close()` 
 
 The stream also sends control messages while the session runs:
 
+<!-- example: skip uses the stream of the microphone example above -->
 ```typescript
 await stream.finalize(); // commit the open turn now (push-to-talk, with turn_detection: "manual")
 await stream.agentSpeaking(true); // voice agents: your agent started speaking
@@ -394,12 +396,14 @@ fishAudio.voices.get("your_model_id")
 
 #### Update a model
 
+<!-- example: skip changes the voice you name -->
 ```typescript
 fishAudio.voices.update("your_model_id", { title: "new_title" })
 ```
 
 #### Delete a model
 
+<!-- example: skip deletes the voice you name -->
 ```typescript
 fishAudio.voices.delete("your_model_id")
 ```
@@ -446,6 +450,7 @@ Not every error is a `FishAudioError`. An invalid argument the SDK checks itself
 
 A refused realtime speech-to-text connection throws a `FishAudioError` with `statusCode`, `body` and `rawResponse`, from the loop (`BadRequestError`, `UnauthorizedError`, `ForbiddenError` or `NotFoundError` for 400, 401, 403 and 404). An error status gets its message by the same rule as an HTTP call, read only from a body received whole; `body` holds at most the first 64 KiB. Any other answer, such as a 200 page or a redirect, gives `The realtime connection was refused. HTTP 302: Found`. A compressed refusal body is not decoded, so its message is the status phrase. A refused realtime text-to-speech connection gives the same error, as its `ERROR` event. When you contact support, include the trace id and the error code. Either can be absent.
 
+<!-- example: expects-api-error -->
 ```ts
 import { FishAudioError, NotFoundError } from "fish-audio";
 
