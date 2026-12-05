@@ -288,6 +288,7 @@ The session ends with a `session_done` event once the audio source is exhausted.
 
 When the session ends for any reason, the stream calls `return()` on the audio source's iterator and does not wait for it, so `close()` never hangs on the source. An async generator that is suspended on a read cannot be interrupted this way: its `return()` only runs after that read settles. If your source can block, such as a microphone, give it an `AbortSignal` and abort it when you are done with the session:
 
+<!-- example: skip needs your own microphone capture code -->
 ```typescript
 async function* microphone(signal: AbortSignal) {
     const recorder = openRecorder(); // your own capture code
@@ -330,6 +331,7 @@ Racing the read only stops the generator from waiting; it is `recorder.close()` 
 
 The stream also sends control messages while the session runs:
 
+<!-- example: skip uses the stream of the microphone example above -->
 ```typescript
 await stream.finalize(); // commit the open turn now (push-to-talk, with turn_detection: "manual")
 await stream.agentSpeaking(true); // voice agents: your agent started speaking
@@ -394,12 +396,14 @@ fishAudio.voices.get("your_model_id")
 
 #### Update a model
 
+<!-- example: skip changes the voice you name -->
 ```typescript
 fishAudio.voices.update("your_model_id", { title: "new_title" })
 ```
 
 #### Delete a model
 
+<!-- example: skip deletes the voice you name -->
 ```typescript
 fishAudio.voices.delete("your_model_id")
 ```
