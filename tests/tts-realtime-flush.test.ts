@@ -106,7 +106,7 @@ describe("realtime TTS: flush", () => {
             "text: Board at gate 2",
             "stop",
         ]);
-    });
+    }, 15_000); // five pauses of 800 ms
 
     it("does not flush on its own with autoFlush: false", async () => {
         async function* reply() {
