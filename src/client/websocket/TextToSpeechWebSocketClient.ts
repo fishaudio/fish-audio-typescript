@@ -1,6 +1,6 @@
 import { TextToSpeech } from "../../api/resources/textToSpeech/Client.js";
 import WebSocket from "ws";
-import { RealtimeConnection, StartEvent, TextEvent, CloseEvent } from "./connection.js";
+import { RealtimeConnection, StartEvent, TextEvent, FlushEvent, CloseEvent } from "./connection.js";
 import { onStreamEnd } from "./streamEnd.js";
 import * as core from "../../core/index.js";
 import * as environments from "../../environments.js";
@@ -10,6 +10,38 @@ import { Backends } from "../../api/resources/textToSpeech/Client.js";
 import { handshakeHeaders } from "./handshakeHeaders.js";
 import { realtimeUrl } from "./realtimeUrl.js";
 import { warnIfDeprecatedModel } from "../../api/resources/deprecatedModels.js";
+
+/** Whether `autoFlush` is on when the caller does not say. */
+const AUTO_FLUSH_DEFAULT = true;
+/** How long the text source may pause after the end of a sentence before the SDK flushes. */
+const AUTO_FLUSH_DELAY_MS = 300;
+/** How much of the text since the last flush is kept to recognise the end of a sentence. */
+const TAIL_LENGTH = 32;
+/**
+ * The end of a sentence: `! ? … 。 ！ ？`, or `.` or `．` not directly after a
+ * digit (so "3." is not one), optionally followed by closing quotes or brackets.
+ */
+const SENTENCE_END = /(?:[!?…。！？]|(?<!\p{Nd})[.．])["'”’)\]}」』》]*$/u;
+
+function isSpace(code: number): boolean {
+    return code === 0x20 || code === 0x09 || code === 0x0d || code === 0x0a;
+}
+
+/**
+ * The tail after `text` is sent: the last characters before any trailing spaces and
+ * line breaks, which the sentence check leaves out ("3.   " still ends in "3."), plus
+ * one space when there were some, so that text arriving later sees the same separator
+ * however the source split it.
+ */
+function nextTail(tail: string, text: string): { tail: string; ended: boolean } {
+    const all = tail + text;
+    let end = all.length;
+    while (end > 0 && isSpace(all.charCodeAt(end - 1))) {
+        end--;
+    }
+    const kept = all.slice(Math.max(0, end - TAIL_LENGTH), end);
+    return { tail: end < all.length ? kept + " " : kept, ended: SENTENCE_END.test(kept) };
+}
 
 /**
  * Text-to-Speech WebSocket client.
@@ -36,10 +68,14 @@ export class TextToSpeechWebSocket extends TextToSpeech {
      * Establishes a WebSocket connection for real-time text-to-speech.
      *
      * @param request - The text-to-speech request sent when the connection opens
-     * @param textStream - The text to synthesize, in chunks
+     * @param textStream - The text to synthesize, in chunks. A `FlushEvent` among them
+     * asks the server to speak the text it holds, at that place in the order.
      * @param backend - The model
      * @param requestOptions - `headers`: additional headers to include in the handshake.
      * An `Authorization` here replaces the SDK's, as on HTTP requests; `model` is always `backend`.
+     * `autoFlush` (default `true`): when the text source pauses for 300 ms after text that
+     * ends a sentence, send one `FlushEvent`, so the server speaks that sentence now
+     * instead of waiting for more text.
      * @returns A promise that resolves to a RealtimeConnection instance. It rejects
      * when a header supplier of the client or of this call throws.
      *
@@ -57,9 +93,9 @@ export class TextToSpeechWebSocket extends TextToSpeech {
      */
     public async convertRealtime(
         request: TTSRequest,
-        textStream: Iterable<string> | AsyncIterable<string>,
+        textStream: Iterable<string | FlushEvent> | AsyncIterable<string | FlushEvent>,
         backend: Backends = "s3-pro",
-        requestOptions: Pick<TextToSpeech.RequestOptions, "headers"> = {},
+        requestOptions: Pick<TextToSpeech.RequestOptions, "headers"> & { autoFlush?: boolean } = {},
     ): Promise<RealtimeConnection> {
         const apiKey = await core.Supplier.get(this._options.apiKey);
         if (!apiKey) {
@@ -80,12 +116,13 @@ export class TextToSpeechWebSocket extends TextToSpeech {
 
         // The handshake always sends `backend` as the model.
         warnIfDeprecatedModel("tts", backend);
+        const autoFlush = requestOptions.autoFlush ?? AUTO_FLUSH_DEFAULT;
         return new Promise((resolve) => {
             const websocket = new WebSocket(uri, { headers });
 
             // Attach websocket to connection immediately so error handlers are registered
             // This ensures errors during handshake (like 403) are properly emitted via event emitter
-            connection.setWebSocket(websocket);
+            connection.setWebSocket(websocket, uri);
 
             // Resolve immediately with connection so users can attach listeners
             resolve(connection);
@@ -97,8 +134,27 @@ export class TextToSpeechWebSocket extends TextToSpeech {
                 // nothing more of it is sent: the caller may have started
                 // another stream on the connection.
                 let over = false;
+                // The text sent since the last flush, its last characters only,
+                // and the automatic flush waiting for the source's next item.
+                let tail = "";
+                let flushTimer: ReturnType<typeof setTimeout> | undefined;
+                const cancelFlush = () => {
+                    clearTimeout(flushTimer);
+                    flushTimer = undefined;
+                };
+                const autoFlushNow = () => {
+                    flushTimer = undefined;
+                    tail = "";
+                    if (over || websocket.readyState !== WebSocket.OPEN) return;
+                    try {
+                        connection.send(new FlushEvent());
+                    } catch {
+                        // The socket closed meanwhile; its close event ends the stream.
+                    }
+                };
                 onStreamEnd(connection, () => {
                     over = true;
+                    cancelFlush();
                 });
 
                 // The request is read and encoded here, when the socket opens,
@@ -112,9 +168,24 @@ export class TextToSpeechWebSocket extends TextToSpeech {
                 }
                 (async () => {
                     try {
-                        for await (const chunk of textStream) {
+                        for await (const item of textStream) {
+                            cancelFlush();
                             if (over) return;
-                            connection.send(new TextEvent(chunk));
+                            // Checked by its event, not instanceof: the CommonJS and
+                            // ESM builds each have their own FlushEvent class.
+                            if (typeof item !== "string" && item?.event === "flush") {
+                                connection.send(new FlushEvent());
+                                tail = "";
+                                continue;
+                            }
+                            connection.send(new TextEvent(item as string));
+                            if (autoFlush && typeof item === "string") {
+                                const next = nextTail(tail, item);
+                                tail = next.tail;
+                                if (next.ended) {
+                                    flushTimer = setTimeout(autoFlushNow, AUTO_FLUSH_DELAY_MS);
+                                }
+                            }
                         }
                     } catch (error) {
                         // The text source threw, or a chunk could not be sent.
@@ -125,6 +196,10 @@ export class TextToSpeechWebSocket extends TextToSpeech {
                             connection.failStream(error);
                         }
                         return;
+                    } finally {
+                        // The source ended: the `stop` that follows makes the
+                        // server speak the rest.
+                        cancelFlush();
                     }
                     if (!over) {
                         try {

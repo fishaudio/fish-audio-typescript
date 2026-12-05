@@ -3,7 +3,7 @@
 const apiKey = "your_api_key";
 const referenceId = "";
 
-import { FishAudioClient, RealtimeEvents } from "../dist/esm/index.js";
+import { FishAudioClient, FishAudioError, RealtimeEvents } from "../dist/esm/index.js";
 import { writeFile } from "fs/promises";
 import path from "path";
 
@@ -58,7 +58,10 @@ async function main() {
 
 main()
     .then(() => process.exit(0))
-    .catch((err) => {
-        console.error(err);
+    .catch((err: unknown) => {
+        // Log the message and the trace id: the whole error object can include
+        // the response headers (cookies among them), the body and the URL.
+        const traceId = err instanceof FishAudioError ? err.rawResponse?.headers.get("x-fish-trace-id") : undefined;
+        console.error(err instanceof Error ? err.message : String(err), traceId ? `(trace id ${traceId})` : "");
         process.exit(1);
     });

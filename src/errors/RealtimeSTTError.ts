@@ -2,8 +2,8 @@ import { FishAudioError } from "./FishAudioError.js";
 
 /**
  * A realtime speech-to-text session failed: the server sent an error that ends
- * the session, the connection closed with a code other than 1000, or the
- * connection was lost.
+ * the session, the connection closed before `session_done` (with any close
+ * code, 1000 included), or the connection was lost.
  */
 export class RealtimeSTTError extends FishAudioError {
     /** `error_type` of the server's `error` message, such as `unsupported_audio`. Match on this field. */

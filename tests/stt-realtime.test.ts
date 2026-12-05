@@ -1259,15 +1259,19 @@ describe("realtime STT closing", () => {
         expect(serverSawClose).toBe(true);
     });
 
-    it("a normal close without session_done ends the stream", async () => {
+    it("a normal close before session_done throws after the events that arrived", async () => {
         const server = await serve(async (connection) => {
             await connection.start();
+            connection.send({ type: "draft", turn_index: 0, text: "Hello", settled_text: "", audio_ms: 600 });
             connection.socket.close(1000);
         });
 
-        const events = await collect(transcribe(server, silentMicrophone()));
+        const { events, error } = await failure(transcribe(server, silentMicrophone()));
 
-        expect(events.map((event) => event.type)).toEqual(["session_started"]);
+        expect(events.map((event) => event.type)).toEqual(["session_started", "draft"]);
+        expect(error).toBeInstanceOf(RealtimeSTTError);
+        expect(error).toMatchObject({ closeCode: 1000, errorType: undefined });
+        expect(error.message).toContain("before session_done");
     });
 });
 
