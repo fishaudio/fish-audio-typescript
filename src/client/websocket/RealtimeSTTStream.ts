@@ -521,7 +521,14 @@ export class RealtimeSTTStream implements AsyncIterableIterator<RealtimeSTTEvent
                 }),
             );
         } else if (code === 1000) {
-            this.#end();
+            // The session's normal end is session_done (handled above), not the
+            // close code: without it the transcript may be incomplete.
+            this.#end(
+                new RealtimeSTTError({
+                    message: `The realtime connection closed before session_done (code 1000${reason ? `: ${reason}` : ""}): the transcript may be incomplete.`,
+                    closeCode,
+                }),
+            );
         } else {
             this.#end(
                 new RealtimeSTTError({
