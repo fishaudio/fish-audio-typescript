@@ -1,6 +1,7 @@
 /// <reference types="node" />
 import { encode } from "@msgpack/msgpack";
 import vm from "node:vm";
+import WebSocket from "ws";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
     CloseEvent,
@@ -98,6 +99,11 @@ function connect(
 /** Sockets that keep the event loop of this process alive. The fake server's end of a connection is one. */
 function socketsHoldingTheProcess(): number {
     return process.getActiveResourcesInfo().filter((resource) => resource === "TCPSocketWrap").length;
+}
+
+/** The connection's own socket (private), for checks on the client side. */
+function clientSocket(connection: RealtimeConnection): WebSocket {
+    return (connection as unknown as { websocket: WebSocket }).websocket;
 }
 
 /** Long enough for an event that should not come to arrive. */
@@ -405,11 +411,48 @@ describe("realtime TTS: the end of a stream", () => {
         const connection = await connect(server);
         const seen = watch(connection);
         await new Promise<void>((resolve) => connection.on(RealtimeEvents.AUDIO_CHUNK, () => resolve()));
+        const listeners = clientSocket(connection).listenerCount("close");
+        const clientClose = new Promise((resolve) => clientSocket(connection).once("close", resolve));
         connection.close();
+        connection.close(); // a second call changes nothing
         await seen.closed();
 
         expect(await (await server.connection()).closed).toBe(1005);
+        // The client read the server's reply: a dropped connection would be 1006.
+        expect(await clientClose).toBe(1005);
+        expect(clientSocket(connection).listenerCount("close")).toBeLessThanOrEqual(listeners); // nothing left behind
         await settle();
+        expect(seen.events).toEqual(["open", "close"]);
+    });
+
+    it("drops the connection soon after close() when the server has stopped reading", async () => {
+        const server = await serve(async (connection) => {
+            await connection.next(); // start
+            send(connection, { event: "audio", audio: Uint8Array.of(1) });
+            // Reads nothing more: the client's text and its close frame pile up.
+            (connection.socket as unknown as { _socket: { pause(): void } })._socket.pause();
+        });
+        async function* text(): AsyncGenerator<string> {
+            for (;;) {
+                yield "x".repeat(1 << 20);
+                await new Promise((resolve) => setTimeout(resolve, 5));
+            }
+        }
+
+        const connection = await connect(server, text());
+        const seen = watch(connection);
+        await new Promise<void>((resolve) => connection.on(RealtimeEvents.AUDIO_CHUNK, () => resolve()));
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        const start = Date.now();
+        connection.close();
+        const outcome = await Promise.race([
+            seen.closed().then(() => "closed"),
+            new Promise((resolve) => setTimeout(() => resolve("still open"), 3000)),
+        ]);
+
+        expect(outcome).toBe("closed");
+        expect(Date.now() - start).toBeLessThan(2000);
+        expect(clientSocket(connection).readyState).toBe(WebSocket.CLOSED);
         expect(seen.events).toEqual(["open", "close"]);
     });
 
