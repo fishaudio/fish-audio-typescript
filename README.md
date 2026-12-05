@@ -311,15 +311,23 @@ for await (const event of stream) {
 
 To use `transcribe-stream-2`, pass `model: "transcribe-stream-2"`. It also takes `text_format`, the style for numbers, amounts and times: `"written"` (the default, "$25 at 3:30 PM") or `"spoken"` ("twenty-five dollars at three thirty PM"). `transcribe-stream-1` refuses `text_format`.
 
+Two more options are `transcribe-stream-2` only:
+
+- `primary_speaker: true` transcribes the person speaking to your agent and leaves out other voices in the background. `transcribe-stream-1` refuses it.
+- `language_hints: ["en"]` names the language you expect, so accented speech is transcribed in the right language. The server currently takes one language code; more than one, or a code it does not support, ends the session with an `invalid_config` error. `transcribe-stream-1` ignores it without an error.
+
+A field you leave out is not sent. `session_started` shows the settings in effect.
+
 ```typescript
 const stream = fishAudio.speechToText.convertRealtime(
-    { model: "transcribe-stream-2", text_format: "spoken" },
+    { model: "transcribe-stream-2", text_format: "spoken", primary_speaker: true, language_hints: ["en"] },
     audioChunks(),
 );
 
 for await (const event of stream) {
     if (event.type === "session_started") {
         console.log(event.config.model); // the model serving this session
+        console.log(event.config.language_hints); // [ 'en' ]
     } else if (event.type === "committed") {
         console.log(event.text);
     }

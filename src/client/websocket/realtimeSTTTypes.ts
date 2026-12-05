@@ -49,6 +49,14 @@ export interface RealtimeSTTResults {
      * event with `ok: false`, and the session goes on with none of that update applied.
      */
     text_format?: RealtimeSTTTextFormat;
+    /**
+     * `transcribe-stream-2` only. `true` transcribes the person speaking to your agent and
+     * leaves out other voices in the background. Defaults to `false`; `configure()` can
+     * change it. `transcribe-stream-1` refuses this field: at session start with an
+     * `invalid_config` error that ends the session (`RealtimeSTTError`), in `configure()`
+     * with a `configured` event with `ok: false`.
+     */
+    primary_speaker?: boolean;
     /** Send `vad` events. Defaults to `false`. */
     vad_events?: boolean;
     /** Send `eot_prob` events. Defaults to `false`. */
@@ -77,7 +85,8 @@ export type RealtimeSTTModel = "transcribe-stream-1" | "transcribe-stream-2" | (
 /**
  * Settings for a realtime speech-to-text session.
  *
- * The common settings are top-level (`drafts`, `diarize`, `eager`, `terms`, `text_format`); the nested
+ * The common settings are top-level (`drafts`, `diarize`, `eager`, `terms`, `text_format`,
+ * `primary_speaker`); the nested
  * `results` and `context` objects reach every field of the protocol. A top-level
  * setting wins over the same setting in a nested object.
  */
@@ -103,6 +112,22 @@ export interface RealtimeSTTRequest {
      * refuses it with `invalid_config`. Not sent when left out.
      */
     text_format?: RealtimeSTTTextFormat;
+    /**
+     * `transcribe-stream-2` only. `true` transcribes the person speaking to your agent and
+     * leaves out other voices in the background (the server default is `false`).
+     * `transcribe-stream-1` refuses it with `invalid_config`. Not sent when left out.
+     */
+    primary_speaker?: boolean;
+    /**
+     * `transcribe-stream-2` only. The language you expect in the session, as a language code
+     * such as `["en"]`, so accented speech is transcribed in the right language. The server
+     * currently takes one language: more, or a code it does not support, is an
+     * `invalid_config` error that ends the session (`RealtimeSTTError`). It accepts some
+     * other spellings (`"en-US"`, `"english"`); `session_started.config.language_hints`
+     * shows the code in effect. `transcribe-stream-1` ignores it without an error.
+     * Not sent when left out.
+     */
+    language_hints?: string[];
     /** Every result setting of the protocol. */
     results?: RealtimeSTTResults;
     /** Conversation history and terms. */

@@ -226,6 +226,18 @@ describe("realtime STT encoding", () => {
         expect(sent({ results: { text_format: "written" } }).results).toEqual({ drafts: true, text_format: "written" });
     });
 
+    it("sends primary_speaker and language_hints only when set; top-level wins", () => {
+        // transcribe-stream-1 refuses results.primary_speaker even when false, so leaving it out must omit it.
+        const sent = (request: RealtimeSTTRequest) => decode(encodeClientMessage(buildConfigMessage(request))) as Record<string, unknown>;
+        expect(sent({})).not.toHaveProperty("results");
+        expect(sent({})).not.toHaveProperty("language_hints");
+        expect(sent({ primary_speaker: false }).results).toEqual({ primary_speaker: false });
+        // A top-level config field, not under results; codes are passed through for the server to judge.
+        expect(sent({ language_hints: ["zz"] })).toMatchObject({ language_hints: ["zz"] });
+        expect(sent({ language_hints: ["zz"] })).not.toHaveProperty("results");
+        expect(sent({ primary_speaker: false, results: { primary_speaker: true } }).results).toEqual({ primary_speaker: false });
+    });
+
     it("audio is packed as MessagePack bin, also from a Buffer", () => {
         for (const data of [Uint8Array.of(1, 2, 3), Buffer.from([1, 2, 3])]) {
             const frame = encodeClientMessage({ type: "audio", data });
@@ -647,6 +659,23 @@ describe("realtime STT errors", () => {
             recoverable: false,
         });
         expect(error.message).toContain("unsupported_audio happened");
+    });
+
+    it("a stream-2 field the model refuses throws its invalid_config error", async () => {
+        let config: Message | undefined;
+        const server = await serve(async (connection) => {
+            config = await connection.next();
+            // What transcribe-stream-1 answers to results.primary_speaker (live, 2026-12-05).
+            connection.send({ ...errorMessage("invalid_config", 400, false), message: "results.primary_speaker is not supported by this model" });
+            connection.socket.close(4400);
+        });
+
+        const { error } = await failure(transcribe(server, [pcm(1)], { primary_speaker: true, language_hints: ["en"] }));
+
+        expect(config).toMatchObject({ results: { primary_speaker: true }, language_hints: ["en"] });
+        expect(error).toBeInstanceOf(RealtimeSTTError);
+        expect(error).toMatchObject({ errorType: "invalid_config", closeCode: 4400 });
+        expect(error.message).toContain("primary_speaker is not supported");
     });
 
     it("an unrecoverable error still throws when the server never closes", async () => {
