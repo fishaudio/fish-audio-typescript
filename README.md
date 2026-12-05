@@ -279,12 +279,15 @@ for await (const event of stream) {
     if (event.type === "draft") {
         console.log("...", event.text); // live text of the open turn, not final
     } else if (event.type === "committed") {
-        console.log(event.text); // final transcript of the turn
+        // final transcript of the turn; degraded: the final pass failed and this is the last draft
+        console.log(event.degraded ? `${event.text} (last draft)` : event.text);
+    } else if (event.type === "error") {
+        console.warn(`${event.error_type}: ${event.message}`); // recoverable: log it and keep reading
     }
 }
 ```
 
-The session ends with a `session_done` event once the audio source is exhausted. Leaving the loop early, or calling `stream.close()`, closes the connection.
+The session ends with a `session_done` event once the audio source is exhausted. If the connection closes before `session_done`, the loop throws `RealtimeSTTError` after the events that did arrive. Leaving the loop early, or calling `stream.close()`, closes the connection and ends the loop without an error, keeping only what arrived before. So a loop that you did not stop yourself and that ends without an error has the whole transcript.
 
 When the session ends for any reason, the stream calls `return()` on the audio source's iterator and does not wait for it, so `close()` never hangs on the source. An async generator that is suspended on a read cannot be interrupted this way: its `return()` only runs after that read settles. If your source can block, such as a microphone, give it an `AbortSignal` and abort it when you are done with the session:
 
@@ -345,6 +348,14 @@ Errors are thrown from the loop:
 - The audio source's own error when the audio source throws.
 
 An error the session survives arrives as an `error` event with `recoverable: true` instead.
+
+`timeoutInSeconds` covers opening the connection only. To put a time limit on the whole session, pass an `abortSignal`; when it fires, the loop throws the signal's reason (for `AbortSignal.timeout()`, a `DOMException` named `TimeoutError`):
+
+```typescript
+const stream = fishAudio.speechToText.convertRealtime({ diarize: false }, audioChunks(), {
+    abortSignal: AbortSignal.timeout(60_000), // the whole session, in milliseconds
+});
+```
 
 `convertRealtime` runs in Node.js only, like the TTS WebSocket: browsers cannot set the `Authorization` header on a WebSocket.
 
