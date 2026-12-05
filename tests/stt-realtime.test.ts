@@ -233,9 +233,15 @@ describe("realtime STT encoding", () => {
         expect(sent({})).not.toHaveProperty("language_hints");
         expect(sent({ primary_speaker: false }).results).toEqual({ primary_speaker: false });
         // A top-level config field, not under results; codes are passed through for the server to judge.
-        expect(sent({ language_hints: ["zz"] })).toMatchObject({ language_hints: ["zz"] });
+        expect(sent({ language_hints: ["zz", "en"] })).toMatchObject({ language_hints: ["zz", "en"] });
         expect(sent({ language_hints: ["zz"] })).not.toHaveProperty("results");
-        expect(sent({ primary_speaker: false, results: { primary_speaker: true } }).results).toEqual({ primary_speaker: false });
+
+        const request: RealtimeSTTRequest = { results: { text_format: "written", primary_speaker: true } };
+        const before = structuredClone(request);
+        expect(sent(request).results).toEqual({ text_format: "written", primary_speaker: true });
+        const overridden = { ...request, text_format: "spoken" as const, primary_speaker: false };
+        expect(sent(overridden).results).toEqual({ text_format: "spoken", primary_speaker: false });
+        expect(request).toEqual(before);
     });
 
     it("audio is packed as MessagePack bin, also from a Buffer", () => {
@@ -675,7 +681,7 @@ describe("realtime STT errors", () => {
         expect(config).toMatchObject({ results: { primary_speaker: true }, language_hints: ["en"] });
         expect(error).toBeInstanceOf(RealtimeSTTError);
         expect(error).toMatchObject({ errorType: "invalid_config", closeCode: 4400 });
-        expect(error.message).toContain("primary_speaker is not supported");
+        expect(error.message).toContain("results.primary_speaker is not supported by this model");
     });
 
     it("an unrecoverable error still throws when the server never closes", async () => {
