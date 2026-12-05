@@ -18,11 +18,11 @@ const AUTO_FLUSH_DELAY_MS = 300;
 /** How much of the text since the last flush is kept to recognise the end of a sentence. */
 const TAIL_LENGTH = 32;
 /**
- * The end of a sentence: `! ? … 。 ！ ？ ．`, or `.` not directly after an ASCII
- * digit (so "3." in a list is not one), optionally followed by closing quotes
- * or brackets and whitespace.
+ * The end of a sentence: `! ? … 。 ！ ？ ．`, or `.` not directly after a digit
+ * (so "3." is not one), optionally followed by closing quotes or brackets.
+ * Trailing spaces and line breaks are removed from the tail first.
  */
-const SENTENCE_END = /(?:[!?…。！？．]|(?<![0-9])\.)["'”’)\]}」』》]*\s*$/u;
+const SENTENCE_END = /(?:[!?…。！？．]|(?<!\p{Nd})\.)["'”’)\]}」』》]*$/u;
 
 /** Whether the text sent since the last flush ends a sentence. */
 function endsSentence(tail: string): boolean {
@@ -166,7 +166,8 @@ export class TextToSpeechWebSocket extends TextToSpeech {
                             }
                             connection.send(new TextEvent(item as string));
                             if (autoFlush && typeof item === "string") {
-                                tail = (tail + item).slice(-TAIL_LENGTH);
+                                // Trailing spaces and line breaks are not kept: "3.   " still ends in "3."
+                                tail = (tail + item).replace(/[ \t\r\n]+$/, "").slice(-TAIL_LENGTH);
                                 if (endsSentence(tail)) {
                                     flushTimer = setTimeout(autoFlushNow, AUTO_FLUSH_DELAY_MS);
                                 }

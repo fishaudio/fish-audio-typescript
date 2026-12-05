@@ -197,7 +197,7 @@ After a stream that the server finished, the connection stays open: you can send
 
 The server collects text until it has about 50 characters, and it keeps the last sentence it received until more text, a flush or the end of the text arrives. When your text stream pauses, for example while an LLM runs a tool after "One moment.", that sentence would wait in silence.
 
-By default (`autoFlush`), the SDK sends one flush when the text stream pauses for 300 ms after text that ends a sentence, so the server speaks it now. It never flushes mid-sentence, nor after a number such as "3.". Turn it off with `{ autoFlush: false }` as the fourth argument.
+By default (`autoFlush`), the SDK sends one flush when the text stream pauses for 300 ms after text that ends a sentence, so the server speaks it now. It flushes only at the end of a sentence, never after a number such as "3."; an abbreviation such as "Dr." just before a pause counts as an end. Turn it off with `{ autoFlush: false }` as the fourth argument.
 
 When a line before a pause does not end with punctuation, put `new FlushEvent()` in the text stream yourself, at the place where the server should speak what it has:
 
