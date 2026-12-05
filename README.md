@@ -193,6 +193,28 @@ The error `ERROR` carries:
 
 After a stream that the server finished, the connection stays open: you can send another `StartEvent` on it, or call `connection.close()` when you no longer need it. After a stream that failed, the SDK closes the connection; call `convertRealtime()` again for the next one. The protocol has no stream id, so the SDK cannot tell a message of one stream that arrives late from a message of the next; messages that arrive while no stream is running are dropped.
 
+#### Voice agents: when the reply pauses
+
+The server collects text until it has about 50 characters, and it keeps the last sentence it received until more text, a flush or the end of the text arrives. When your text stream pauses, for example while an LLM runs a tool after "One moment.", that sentence would wait in silence.
+
+By default (`autoFlush`), the SDK sends one flush when the text stream pauses for 300 ms after text that ends a sentence, so the server speaks it now. It flushes only at the end of a sentence, not after a digit and a period such as "3."; an abbreviation such as "Dr." just before a pause counts as an end. Turn it off with `{ autoFlush: false }` as the fourth argument.
+
+When a line before a pause does not end with punctuation, put `new FlushEvent()` in the text stream yourself, at the place where the server should speak what it has:
+
+```typescript
+import { FishAudioClient, FlushEvent } from "fish-audio";
+
+async function* reply() {
+    yield "Let me check that for you";
+    yield new FlushEvent(); // spoken now, not after the tool call
+    const flight = await lookUpFlight(); // your tool call
+    yield `Your flight leaves at ${flight.time}.`;
+}
+
+const connection = await client.textToSpeech.convertRealtime(request, reply());
+// Without automatic flushes: convertRealtime(request, reply(), "s3-pro", { autoFlush: false })
+```
+
 ### Speech to Text (ASR)
 
 ```typescript
