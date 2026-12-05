@@ -450,6 +450,7 @@ Not every error is a `FishAudioError`. An invalid argument the SDK checks itself
 
 A refused realtime speech-to-text connection throws a `FishAudioError` with `statusCode`, `body` and `rawResponse`, from the loop (`BadRequestError`, `UnauthorizedError`, `ForbiddenError` or `NotFoundError` for 400, 401, 403 and 404). An error status gets its message by the same rule as an HTTP call, read only from a body received whole; `body` holds at most the first 64 KiB. Any other answer, such as a 200 page or a redirect, gives `The realtime connection was refused. HTTP 302: Found`. A compressed refusal body is not decoded, so its message is the status phrase. A refused realtime text-to-speech connection gives the same error, as its `ERROR` event. When you contact support, include the trace id and the error code. Either can be absent.
 
+<!-- example: expects-api-error -->
 ```ts
 import { FishAudioError, NotFoundError } from "fish-audio";
 
