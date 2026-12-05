@@ -275,9 +275,9 @@ for (const turn of result.speaker_turns ?? []) {
 }
 ```
 
-#### Realtime (Preview)
+#### Realtime
 
-`convertRealtime` streams live audio to `transcribe-stream-1` over a WebSocket and returns the transcript turn by turn. Send 16-bit little-endian mono PCM in chunks of 20–40 ms as you capture it. The returned stream is an async iterable of events; narrow them by `type`.
+`convertRealtime` streams live audio over a WebSocket and returns the transcript turn by turn, with `transcribe-stream-1` (Preview, the default) or `transcribe-stream-2`. Send 16-bit little-endian mono PCM in chunks of 20–40 ms as you capture it. The returned stream is an async iterable of events; narrow them by `type`.
 
 ```typescript
 import { FishAudioClient } from "fish-audio";
@@ -305,6 +305,31 @@ for await (const event of stream) {
         console.log(event.degraded ? `${event.text} (last draft)` : event.text);
     } else if (event.type === "error") {
         console.warn(`${event.error_type}: ${event.message}`); // recoverable: log it and keep reading
+    }
+}
+```
+
+To use `transcribe-stream-2`, pass `model: "transcribe-stream-2"`. It also takes `text_format`, the style for numbers, amounts and times: `"written"` (the default, "$25 at 3:30 PM") or `"spoken"` ("twenty-five dollars at three thirty PM"). `transcribe-stream-1` refuses `text_format`.
+
+Two more options are `transcribe-stream-2` only:
+
+- `primary_speaker: true` transcribes the person speaking to your agent and leaves out other voices in the background. `transcribe-stream-1` refuses it.
+- `language_hints: ["en"]` names the language you expect, so accented speech is transcribed in the right language. The server currently takes one language code; more than one, or a code it does not support, ends the session with an `invalid_config` error. `transcribe-stream-1` ignores it without an error.
+
+A field you leave out is not sent. `session_started` shows the settings in effect.
+
+```typescript
+const stream = fishAudio.speechToText.convertRealtime(
+    { model: "transcribe-stream-2", text_format: "spoken", primary_speaker: true, language_hints: ["en"] },
+    audioChunks(),
+);
+
+for await (const event of stream) {
+    if (event.type === "session_started") {
+        console.log(event.config.model); // the model serving this session
+        console.log(event.config.language_hints); // [ 'en' ]
+    } else if (event.type === "committed") {
+        console.log(event.text);
     }
 }
 ```

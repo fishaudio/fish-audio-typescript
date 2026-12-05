@@ -72,6 +72,12 @@ export function buildConfigMessage(request: RealtimeSTTRequest): Record<string, 
     if (request.diarize !== undefined) {
         results.diarize = request.diarize;
     }
+    if (request.text_format !== undefined) {
+        results.text_format = request.text_format;
+    }
+    if (request.primary_speaker !== undefined) {
+        results.primary_speaker = request.primary_speaker;
+    }
 
     const context = { ...request.context };
     if (request.terms !== undefined) {
@@ -84,6 +90,7 @@ export function buildConfigMessage(request: RealtimeSTTRequest): Record<string, 
         turn_detection: nonEmpty(turnDetection),
         results: nonEmpty(results),
         context: nonEmpty(context),
+        language_hints: request.language_hints,
         client_reference_id: request.client_reference_id,
     });
 }
