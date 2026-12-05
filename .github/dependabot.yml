@@ -11,6 +11,14 @@ updates:
         update-types:
           - "minor"
           - "patch"
+    ignore:
+      # The types match the oldest Node in "engines" (20), so code cannot use
+      # an API that Node 20 lacks without a type error.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+      # vitest 5 does not support Node 20, which "engines" and CI still cover.
+      - dependency-name: "vitest"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: "github-actions"
     directory: "/"
