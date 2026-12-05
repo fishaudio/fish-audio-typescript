@@ -120,6 +120,7 @@ export enum RealtimeEvents {
  */
 export class RealtimeConnection {
     private websocket: WebSocket | null = null;
+    private closeTimerArmed = false;
     private eventEmitter: EventEmitter = new EventEmitter();
     /** A stream has been started and CLOSE has not been emitted for it yet. */
     private streaming = true;
@@ -392,12 +393,14 @@ export class RealtimeConnection {
         const websocket = this.websocket;
         if (!websocket) return;
         websocket.close();
-        if (websocket.readyState !== WebSocket.CLOSING) return;
+        if (websocket.readyState !== WebSocket.CLOSING || this.closeTimerArmed) return;
         // The closing handshake waits for the server's close frame, and the
         // ws library gives it 30 s. A server that has stopped reading never
         // gets ours, so the socket (and the process) would stay up that long.
+        this.closeTimerArmed = true;
         const timer = setTimeout(() => websocket.terminate(), CLOSE_TIMEOUT_MS);
-        websocket.once("close", () => clearTimeout(timer));
+        // First, so that a CLOSE listener that throws cannot leave it running.
+        websocket.prependOnceListener("close", () => clearTimeout(timer));
     }
 }
 
