@@ -52,8 +52,12 @@ export class SpeechToTextWebSocket extends SpeechToText {
         audioStream: Iterable<RealtimeSTTAudioInput> | AsyncIterable<RealtimeSTTAudioInput>,
         requestOptions: RealtimeSTTRequestOptions = {},
     ): RealtimeSTTStream {
+        // Read once: the handshake and the check of the serving model must agree,
+        // also when the caller changes the request object afterwards.
+        const model = request.model ?? DEFAULT_REALTIME_STT_MODEL;
         return new RealtimeSTTStream({
             request,
+            model,
             audio: audioStream,
             abortSignal: requestOptions.abortSignal,
             connectTimeoutMs:
@@ -69,7 +73,7 @@ export class SpeechToTextWebSocket extends SpeechToText {
                     environments.FishAudioEnvironment.Production;
                 const headers = await handshakeHeaders(this._options.headers, requestOptions.headers, {
                     Authorization: `Bearer ${apiKey}`,
-                    model: request.model ?? DEFAULT_REALTIME_STT_MODEL,
+                    model,
                 });
                 return {
                     url: realtimeUrl(baseUrl, "v1/asr/realtime"),

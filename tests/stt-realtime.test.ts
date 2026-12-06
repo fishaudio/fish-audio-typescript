@@ -676,8 +676,11 @@ describe("realtime STT errors", () => {
             connection.socket.close(4400);
         });
 
-        const { error } = await failure(transcribe(server, [pcm(1)], { primary_speaker: true, language_hints: ["en"] }));
+        const { error } = await failure(
+            transcribe(server, [pcm(1)], { model: "transcribe-stream-1", primary_speaker: true, language_hints: ["en"] }),
+        );
 
+        expect(server.connections[0]!.headerValues("model")).toEqual(["transcribe-stream-1"]);
         expect(config).toMatchObject({ results: { primary_speaker: true }, language_hints: ["en"] });
         expect(error).toBeInstanceOf(RealtimeSTTError);
         expect(error).toMatchObject({ errorType: "invalid_config", closeCode: 4400 });

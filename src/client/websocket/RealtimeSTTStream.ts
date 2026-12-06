@@ -28,6 +28,8 @@ const STREAM_1_LEGACY_NAME = "transcribe-1-pro-realtime";
 
 /** The asked/serving model pairs already announced by #warnIfOtherModel. */
 const warnedOtherModel = new Set<string>();
+/** When this many pairs are remembered they are forgotten, and a pair can be announced again. */
+const MAX_WARNED_PAIRS = 100;
 
 /**
  * Events held for a consumer that reads slowly. At this many, the stream stops
@@ -208,11 +210,17 @@ export class RealtimeSTTStream implements AsyncIterableIterator<RealtimeSTTEvent
     constructor(params: {
         connect: () => Promise<RealtimeSTTConnectParams>;
         request: RealtimeSTTRequest;
+        /** The model the handshake asks for. Default: the request's, else the default model. */
+        model?: RealtimeSTTModel | undefined;
         audio: Iterable<RealtimeSTTAudioInput> | AsyncIterable<RealtimeSTTAudioInput>;
         abortSignal?: AbortSignal | undefined;
         connectTimeoutMs?: number | undefined;
     }) {
-        this.#model = params.request.model ?? DEFAULT_REALTIME_STT_MODEL;
+        // As the server reads the header: without the spaces and tabs around it.
+        this.#model = (params.model ?? params.request.model ?? DEFAULT_REALTIME_STT_MODEL).replace(
+            /^[\t ]+|[\t ]+$/g,
+            "",
+        );
         this.#connectTimeoutMs = params.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS;
         this.#abortSignal = params.abortSignal;
         if (this.#abortSignal?.aborted) {
@@ -502,6 +510,10 @@ export class RealtimeSTTStream implements AsyncIterableIterator<RealtimeSTTEvent
         const pair = `${this.#model}\n${served}`;
         if (warnedOtherModel.has(pair)) {
             return;
+        }
+        if (warnedOtherModel.size >= MAX_WARNED_PAIRS) {
+            // A service that passes on model names from its own callers: do not grow without limit.
+            warnedOtherModel.clear();
         }
         warnedOtherModel.add(pair);
         // The notice must never fail the session where the runtime has no process.emitWarning.

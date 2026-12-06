@@ -80,11 +80,46 @@ describe("realtime STT model", () => {
     it("warns when a misspelled model is served by transcribe-stream-1, once per pair of names", async () => {
         const { served, warnings } = await sessions(["transcribe-steam-2", "transcribe-steam-2", "transcribe-stream-3"]);
         expect(served).toEqual(["transcribe-stream-1", "transcribe-stream-1", "transcribe-stream-1"]);
+        expect(servers[0]!.connections.map((connection) => connection.headerValues("model"))).toEqual([
+            ["transcribe-steam-2"],
+            ["transcribe-steam-2"],
+            ["transcribe-stream-3"],
+        ]);
         expect(warnings.map((warning) => warning.message)).toEqual([
             expect.stringMatching(/asked for model 'transcribe-steam-2' and is served by 'transcribe-stream-1'/),
             expect.stringMatching(/asked for model 'transcribe-stream-3' and is served by 'transcribe-stream-1'/),
         ]);
         expect(warnings.every((warning) => warning.name === "Warning")).toBe(true);
+    });
+
+    it("does not warn for spaces and tabs around the name, which the header is sent without", async () => {
+        const { served, warnings } = await sessions([" transcribe-stream-2\t"]);
+        expect(served).toEqual(["transcribe-stream-2"]);
+        expect(warnings).toEqual([]);
+    });
+
+    it("checks against the model the handshake asked for when the request object changes afterwards", async () => {
+        const { FishAudioClient } = await import("../src/index.js");
+        const server = await serveAsTheApi();
+        const client = new FishAudioClient({ apiKey: "test-key", baseUrl: server.url });
+        const warnings: Error[] = [];
+        const onWarning = (warning: Error) => warnings.push(warning);
+        process.on("warning", onWarning);
+        try {
+            const request = { model: "transcribe-stream-1" };
+            const stream = client.speechToText.convertRealtime(request, [new Uint8Array(2)]);
+            request.model = "transcribe-stream-2"; // before the handshake is sent
+            const served: unknown[] = [];
+            for await (const event of stream) {
+                if (event.type === "session_started") served.push(event.config.model);
+            }
+            await new Promise((resolve) => setImmediate(resolve));
+            expect(server.connections[0]!.headerValues("model")).toEqual(["transcribe-stream-1"]);
+            expect(served).toEqual(["transcribe-stream-1"]);
+        } finally {
+            process.off("warning", onWarning);
+        }
+        expect(warnings.filter((warning) => (warning as { code?: string }).code === "FISH_AUDIO_OTHER_MODEL_SERVED")).toEqual([]);
     });
 
     it("runs the session where the runtime has no process.emitWarning", async () => {

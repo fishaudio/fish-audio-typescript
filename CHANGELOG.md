@@ -5,6 +5,14 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ## [Unreleased]
 
+### Upgrade notes
+
+- **The default realtime speech-to-text model is `transcribe-stream-2`.** `speechToText.convertRealtime()` without `model` used `transcribe-stream-1` ($0.36 per session hour); it now uses `transcribe-stream-2` ($0.26 per session hour, $0.12 through 2026-12-31), the model the API documentation recommends. Turns can be split differently and punctuation can differ. `text_format` and `primary_speaker` now work without naming the model. One call that worked before now fails: `language_hints` with more than one language, or with a code the API does not support, was ignored by `transcribe-stream-1` and ends a `transcribe-stream-2` session with `invalid_config`. To keep the earlier model, pass `model: "transcribe-stream-1"`.
+
+### Features
+
+- **A warning when another model serves the session.** The API serves a model name it does not know with `transcribe-stream-1`, bills it as such, and reports no error, so a misspelled name (`transcribe-steam-2`) went unnoticed. The SDK now compares the name it asked for with `session_started.config.model` and emits a Node.js warning with code `FISH_AUDIO_OTHER_MODEL_SERVED`, the first time for each pair of names. The session runs as before. No warning for `transcribe-1-pro-realtime`, the earlier name of `transcribe-stream-1`.
+
 ## [0.8.0] - 2026-12-05
 
 ### Features
