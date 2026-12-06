@@ -3,7 +3,7 @@ import * as core from "../../core/index.js";
 import * as environments from "../../environments.js";
 import { withUserAgent } from "../../core/userAgent.js";
 import { FishAudioError } from "../../errors/FishAudioError.js";
-import { RealtimeSTTStream } from "./RealtimeSTTStream.js";
+import { DEFAULT_REALTIME_STT_MODEL, RealtimeSTTStream } from "./RealtimeSTTStream.js";
 import { handshakeHeaders } from "./handshakeHeaders.js";
 import type { RealtimeSTTAudioInput, RealtimeSTTRequest, RealtimeSTTRequestOptions } from "./realtimeSTTTypes.js";
 import { realtimeUrl } from "./realtimeUrl.js";
@@ -69,7 +69,7 @@ export class SpeechToTextWebSocket extends SpeechToText {
                     environments.FishAudioEnvironment.Production;
                 const headers = await handshakeHeaders(this._options.headers, requestOptions.headers, {
                     Authorization: `Bearer ${apiKey}`,
-                    model: request.model ?? "transcribe-stream-1",
+                    model: request.model ?? DEFAULT_REALTIME_STT_MODEL,
                 });
                 return {
                     url: realtimeUrl(baseUrl, "v1/asr/realtime"),

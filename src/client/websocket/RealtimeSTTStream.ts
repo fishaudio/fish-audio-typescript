@@ -12,11 +12,22 @@ import type {
     RealtimeSTTControlMessage,
     RealtimeSTTErrorEvent,
     RealtimeSTTEvent,
+    RealtimeSTTModel,
     RealtimeSTTRequest,
     RealtimeSTTResults,
     RealtimeSTTSessionDoneEvent,
+    RealtimeSTTSessionStartedEvent,
     RealtimeSTTTurnDetection,
 } from "./realtimeSTTTypes.js";
+
+/** The model of a session whose request names none. */
+export const DEFAULT_REALTIME_STT_MODEL: RealtimeSTTModel = "transcribe-stream-2";
+
+/** An earlier name of transcribe-stream-1 that the API still takes. */
+const STREAM_1_LEGACY_NAME = "transcribe-1-pro-realtime";
+
+/** The asked/serving model pairs already announced by #warnIfOtherModel. */
+const warnedOtherModel = new Set<string>();
 
 /**
  * Events held for a consumer that reads slowly. At this many, the stream stops
@@ -181,6 +192,8 @@ export class RealtimeSTTStream implements AsyncIterableIterator<RealtimeSTTEvent
     #fatalError: RealtimeSTTErrorEvent | undefined;
     /** `server_restarting`, when it is the last message before the server closes. */
     #restarting: RealtimeSTTErrorEvent | undefined;
+    /** The model the handshake asks for. */
+    readonly #model: RealtimeSTTModel;
     readonly #connectTimeoutMs: number;
     /** The audio source's iterator while it may still need to be stopped. */
     #audioIterator: Iterator<unknown> | AsyncIterator<unknown> | undefined;
@@ -199,6 +212,7 @@ export class RealtimeSTTStream implements AsyncIterableIterator<RealtimeSTTEvent
         abortSignal?: AbortSignal | undefined;
         connectTimeoutMs?: number | undefined;
     }) {
+        this.#model = params.request.model ?? DEFAULT_REALTIME_STT_MODEL;
         this.#connectTimeoutMs = params.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS;
         this.#abortSignal = params.abortSignal;
         if (this.#abortSignal?.aborted) {
@@ -470,10 +484,43 @@ export class RealtimeSTTStream implements AsyncIterableIterator<RealtimeSTTEvent
         };
     }
 
+    /**
+     * The API does not refuse a model name it does not know: it serves the
+     * session with transcribe-stream-1 and bills it as such, so a misspelled
+     * name would otherwise go unnoticed. The legacy name of
+     * transcribe-stream-1 is served by it on purpose. Each pair of asked and serving model
+     * is announced once per loaded copy of the SDK.
+     */
+    #warnIfOtherModel(event: RealtimeSTTSessionStartedEvent): void {
+        const served = event.config?.model;
+        if (typeof served !== "string" || served === this.#model) {
+            return;
+        }
+        if (this.#model === STREAM_1_LEGACY_NAME && served === "transcribe-stream-1") {
+            return;
+        }
+        const pair = `${this.#model}\n${served}`;
+        if (warnedOtherModel.has(pair)) {
+            return;
+        }
+        warnedOtherModel.add(pair);
+        // The notice must never fail the session where the runtime has no process.emitWarning.
+        if (typeof process === "undefined" || typeof process.emitWarning !== "function") {
+            return;
+        }
+        process.emitWarning(
+            `The realtime speech-to-text session was asked for model '${this.#model}' and is served by ` +
+                `'${served}': the API serves a model name it does not know with 'transcribe-stream-1'. ` +
+                `Check the spelling of the model option.`,
+            { code: "FISH_AUDIO_OTHER_MODEL_SERVED" },
+        );
+    }
+
     #receive(event: RealtimeSTTEvent): void {
         this.#restarting = undefined;
         switch (event.type) {
             case "session_started":
+                this.#warnIfOtherModel(event);
                 this.#push(event);
                 this.#sessionStarted.resolve();
                 return;

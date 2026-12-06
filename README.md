@@ -277,7 +277,7 @@ for (const turn of result.speaker_turns ?? []) {
 
 #### Realtime
 
-`convertRealtime` streams live audio over a WebSocket and returns the transcript turn by turn, with `transcribe-stream-2` (recommended) or `transcribe-stream-1` (the default). Send 16-bit little-endian mono PCM in chunks of 20–40 ms as you capture it. The returned stream is an async iterable of events; narrow them by `type`.
+`convertRealtime` streams live audio over a WebSocket and returns the transcript turn by turn, with `transcribe-stream-2` (the default) or `transcribe-stream-1`. Send 16-bit little-endian mono PCM in chunks of 20–40 ms as you capture it. The returned stream is an async iterable of events; narrow them by `type`.
 
 ```typescript
 import { FishAudioClient } from "fish-audio";
@@ -309,18 +309,18 @@ for await (const event of stream) {
 }
 ```
 
-To use `transcribe-stream-2`, pass `model: "transcribe-stream-2"`. It also takes `text_format`, the style for numbers, amounts and times: `"written"` (the default, "$25 at 3:30 PM") or `"spoken"` ("twenty-five dollars at three thirty PM"). `transcribe-stream-1` refuses `text_format`.
+`transcribe-stream-2` is the default; pass `model: "transcribe-stream-1"` for the earlier model. `transcribe-stream-2` also takes `text_format`, the style for numbers, amounts and times: `"written"` (the default, "$25 at 3:30 PM") or `"spoken"` ("twenty-five dollars at three thirty PM"). `transcribe-stream-1` refuses `text_format`.
 
 Two more options are `transcribe-stream-2` only:
 
 - `primary_speaker: true` transcribes the person speaking to your agent and leaves out other voices in the background. `transcribe-stream-1` refuses it.
 - `language_hints: ["en"]` names the language you expect, so accented speech is transcribed in the right language. The server currently takes one language code; more than one, or a code it does not support, ends the session with an `invalid_config` error. `transcribe-stream-1` ignores it without an error.
 
-A field you leave out is not sent. `session_started` shows the settings in effect.
+A field you leave out is not sent. `session_started` shows the settings in effect, and its `config.model` is the model serving the session: the API serves a model name it does not know with `transcribe-stream-1`, without an error. The SDK emits a Node.js warning (code `FISH_AUDIO_OTHER_MODEL_SERVED`) when the model serving the session is not the one you asked for.
 
 ```typescript
 const stream = fishAudio.speechToText.convertRealtime(
-    { model: "transcribe-stream-2", text_format: "spoken", primary_speaker: true, language_hints: ["en"] },
+    { text_format: "spoken", primary_speaker: true, language_hints: ["en"] },
     audioChunks(),
 );
 

@@ -318,7 +318,7 @@ describe("realtime STT session", () => {
 
         const connection = server.connections[0]!;
         expect(connection.headers.authorization).toBe("Bearer test-key");
-        expect(connection.headers.model).toBe("transcribe-stream-1");
+        expect(connection.headers.model).toBe("transcribe-stream-2");
         expect(connection.received.map((message) => message.type)).toEqual(["config", "audio", "audio", "audio_done"]);
         expect(connection.received[1]!.data).toEqual(pcm(1));
         expect(connection.received[2]!.data).toEqual(pcm(2));
@@ -376,7 +376,7 @@ describe("realtime STT session", () => {
         expect(connection.headerValues("x-removed")).toEqual([]);
         expect(connection.headerValues("user-agent")).toEqual([SDK_USER_AGENT]);
         expect(connection.headerValues("authorization")).toEqual(["Bearer test-key"]);
-        expect(connection.headerValues("model")).toEqual(["transcribe-stream-1"]);
+        expect(connection.headerValues("model")).toEqual(["transcribe-stream-2"]);
     });
 
     it("the API key and the realtime model win over extra headers of any casing, and each is sent once", async () => {
@@ -395,7 +395,7 @@ describe("realtime STT session", () => {
 
         const connection = server.connections[0]!;
         expect(connection.headerValues("authorization")).toEqual(["Bearer test-key"]);
-        expect(connection.headerValues("model")).toEqual(["transcribe-stream-1"]);
+        expect(connection.headerValues("model")).toEqual(["transcribe-stream-2"]);
     });
 
     it("joins the endpoint onto a base URL that has a path and a query", async () => {
@@ -1439,7 +1439,7 @@ describe("realtime STT connection deadline", () => {
         const connection = server.connections[0]!;
         expect(connection.headerValues("x-extra")).toEqual(["kept"]);
         expect(connection.headerValues("authorization")).toEqual(["Bearer test-key"]);
-        expect(connection.headerValues("model")).toEqual(["transcribe-stream-1"]);
+        expect(connection.headerValues("model")).toEqual(["transcribe-stream-2"]);
     });
 });
 
