@@ -76,8 +76,8 @@ export interface RealtimeSTTContext {
 }
 
 /**
- * Realtime speech-to-text models: `transcribe-stream-1` (Preview), the default, and
- * `transcribe-stream-2`. Any other value gets a `transcribe-stream-1` session;
+ * Realtime speech-to-text models: `transcribe-stream-2`, recommended, and
+ * `transcribe-stream-1`, the default. Any other value gets a `transcribe-stream-1` session;
  * `session_started.config.model` names the model that serves the session.
  */
 export type RealtimeSTTModel = "transcribe-stream-1" | "transcribe-stream-2" | (string & {});
@@ -134,7 +134,7 @@ export interface RealtimeSTTRequest {
     context?: RealtimeSTTContext;
     /** Your own ID for the session (at most 256 characters). Recorded with the session; not sent back. */
     client_reference_id?: string;
-    /** `transcribe-stream-1` (Preview, the default) or `transcribe-stream-2`. */
+    /** `transcribe-stream-2` (recommended) or `transcribe-stream-1` (the default). */
     model?: RealtimeSTTModel;
 }
 

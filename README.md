@@ -277,7 +277,7 @@ for (const turn of result.speaker_turns ?? []) {
 
 #### Realtime
 
-`convertRealtime` streams live audio over a WebSocket and returns the transcript turn by turn, with `transcribe-stream-1` (Preview, the default) or `transcribe-stream-2`. Send 16-bit little-endian mono PCM in chunks of 20–40 ms as you capture it. The returned stream is an async iterable of events; narrow them by `type`.
+`convertRealtime` streams live audio over a WebSocket and returns the transcript turn by turn, with `transcribe-stream-2` (recommended) or `transcribe-stream-1` (the default). Send 16-bit little-endian mono PCM in chunks of 20–40 ms as you capture it. The returned stream is an async iterable of events; narrow them by `type`.
 
 ```typescript
 import { FishAudioClient } from "fish-audio";

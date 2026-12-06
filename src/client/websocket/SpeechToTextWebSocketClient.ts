@@ -20,7 +20,7 @@ export class SpeechToTextWebSocket extends SpeechToText {
     }
 
     /**
-     * Transcribes live audio in realtime (Preview).
+     * Transcribes live audio in realtime.
      *
      * Send 16-bit little-endian mono PCM in chunks of 20–40 ms as you capture
      * it. The SDK opens the session, sends each chunk as the audio source
