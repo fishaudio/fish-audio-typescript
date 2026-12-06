@@ -76,9 +76,11 @@ export interface RealtimeSTTContext {
 }
 
 /**
- * Realtime speech-to-text models: `transcribe-stream-2`, recommended, and
- * `transcribe-stream-1`, the default. Any other value gets a `transcribe-stream-1` session;
- * `session_started.config.model` names the model that serves the session.
+ * Realtime speech-to-text models: `transcribe-stream-2`, the default, and
+ * `transcribe-stream-1`. Any other value gets a `transcribe-stream-1` session, without an
+ * error from the API; `session_started.config.model` names the model that serves the
+ * session, and the SDK emits a Node.js warning (code `FISH_AUDIO_OTHER_MODEL_SERVED`), once per
+ * pair of names, when it is not the model asked for.
  */
 export type RealtimeSTTModel = "transcribe-stream-1" | "transcribe-stream-2" | (string & {});
 
@@ -134,7 +136,7 @@ export interface RealtimeSTTRequest {
     context?: RealtimeSTTContext;
     /** Your own ID for the session (at most 256 characters). Recorded with the session; not sent back. */
     client_reference_id?: string;
-    /** `transcribe-stream-2` (recommended) or `transcribe-stream-1` (the default). */
+    /** `transcribe-stream-2` (the default) or `transcribe-stream-1`. */
     model?: RealtimeSTTModel;
 }
 

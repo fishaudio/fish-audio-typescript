@@ -93,7 +93,7 @@ describe("STT WebSocket handshake", () => {
 
 describe.each([
     ["TTS", tts, "s2.1-pro"],
-    ["STT", stt, "transcribe-stream-1"],
+    ["STT", stt, "transcribe-stream-2"],
 ] as const)("%s WebSocket per-call headers", (_name, open, model) => {
     it("win over the client's, and null removes a client header", async () => {
         const server = await serve();
