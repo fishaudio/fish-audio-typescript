@@ -1,5 +1,5 @@
 import type { IncomingMessage } from "node:http";
-import * as apiErrors from "../../api/errors/index.js";
+import { statusError } from "../../api/errors/toFishAudioError.js";
 import { Headers } from "../../core/fetcher/Headers.js";
 import type { RawResponse } from "../../core/fetcher/RawResponse.js";
 import { FishAudioError } from "../../errors/FishAudioError.js";
@@ -16,9 +16,10 @@ const REFUSAL_BODY_WAIT_MS = 1000;
 
 /**
  * The error for a WebSocket handshake the server answered with an HTTP
- * response instead of an upgrade. An error status gets the message HTTP
- * calls give, from the body only when it was received whole; any other
- * response (a 200 page, a redirect) says the connection was refused.
+ * response instead of an upgrade. An error status gets the class and the
+ * message HTTP calls give, the message from the body only when it was
+ * received whole; any other response (a 200 page, a redirect) says the
+ * connection was refused.
  */
 export function handshakeError(url: string, response: IncomingMessage, body: unknown, complete: boolean): FishAudioError {
     const headers = new Headers();
@@ -38,27 +39,12 @@ export function handshakeError(url: string, response: IncomingMessage, body: unk
     };
     // The message reads only a body received whole; `body` keeps what arrived.
     const shown = complete ? body : undefined;
-    let error: FishAudioError;
-    switch (statusCode) {
-        case 400:
-            error = new apiErrors.BadRequestError(shown as apiErrors.BadRequestErrorBody, rawResponse);
-            break;
-        case 401:
-            error = new apiErrors.UnauthorizedError(shown, rawResponse);
-            break;
-        case 403:
-            error = new apiErrors.ForbiddenError(shown, rawResponse);
-            break;
-        case 404:
-            error = new apiErrors.NotFoundError(shown, rawResponse);
-            break;
-        default: {
-            const status = httpErrorMessage(statusCode, statusCode >= 400 ? shown : undefined, rawResponse.statusText);
-            error = new FishAudioError({
-                message: statusCode >= 400 ? status : `The realtime connection was refused. ${status}`,
-            });
-        }
-    }
+    const error =
+        statusCode >= 400
+            ? statusError(statusCode, shown, rawResponse)
+            : new FishAudioError({
+                  message: `The realtime connection was refused. ${httpErrorMessage(statusCode, undefined, rawResponse.statusText)}`,
+              });
     return withResponse(error, statusCode, body, rawResponse);
 }
 

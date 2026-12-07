@@ -3,6 +3,18 @@
 All notable changes to the `fish-audio` npm package are listed here.
 This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a minor version may contain breaking changes; they are listed under "Upgrade notes".
 
+## [Unreleased]
+
+### Fixes
+
+- **Realtime text to speech stops waiting for a connection that never opens.** Behind a proxy that accepts the connection and never answers the WebSocket handshake, `textToSpeech.convertRealtime()` waited with no event at all. Now `ERROR` comes after 30 s, with a `RealtimeTTSError` (`The realtime connection timed out: it did not open within 30 s.`), then `CLOSE`, as realtime speech to text already did. `timeoutInSeconds` in the fourth argument sets another limit, as on `speechToText.convertRealtime()`. It covers opening the connection only, not the stream, and starts once your API key and header functions have resolved.
+- **A refused realtime connection gives the same error class as an HTTP request with that status.** For both `textToSpeech.convertRealtime()` and `speechToText.convertRealtime()`, 402 is now a `PaymentRequiredError`, 422 an `UnprocessableEntityError`, 425 a `TooEarlyError`, 429 a `TooManyRequestsError` and 500–599 a `ServerError`. Before, these were a plain `FishAudioError`. `statusCode`, `body`, `rawResponse` and the message are unchanged. A refusal whose body is still arriving when the limit passes is reported as the refusal, not as a timeout.
+
+### Upgrade notes
+
+- **A refused realtime connection with 402, 422, 425, 429 or 5xx has a new class and `name`.** Each class is a subclass of `FishAudioError`, so `instanceof FishAudioError` and `statusCode` work as before. Code that checks `err.constructor === FishAudioError` or the error's `name` no longer matches; use `instanceof` or `statusCode`.
+- **A realtime text-to-speech connection that takes longer than 30 s to open now fails.** Pass a larger `timeoutInSeconds` if yours needs more.
+
 ## [0.9.0] - 2026-12-07
 
 ### Features

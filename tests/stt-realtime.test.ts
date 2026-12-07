@@ -8,7 +8,10 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
     FishAudioClient,
     FishAudioError,
+    PaymentRequiredError,
     RealtimeSTTError,
+    ServerError,
+    TooManyRequestsError,
     UnauthorizedError,
     type RealtimeSTTAudioInput,
     type RealtimeSTTEvent,
@@ -767,7 +770,7 @@ describe("realtime STT errors", () => {
             const { error } = await within(2000, failure(stream));
 
             expect(error).toBeInstanceOf(RealtimeSTTError);
-            expect(error.message).toMatch(/timed out/i);
+            expect(error.message).toBe("The realtime connection timed out: it did not open within 0.2 s.");
         } finally {
             sockets.forEach((socket) => socket.destroy());
             await new Promise((resolve) => silent.close(resolve));
@@ -841,8 +844,9 @@ describe("realtime STT errors", () => {
 
     it.each([
         [401, UnauthorizedError],
-        [402, FishAudioError],
-        [429, FishAudioError],
+        [402, PaymentRequiredError],
+        [429, TooManyRequestsError],
+        [500, ServerError],
     ])("a handshake refused with %i throws the SDK's API error", async (status, errorClass) => {
         const server = await serve(() => {}, {
             refuse: { status, body: JSON.stringify({ status, message: "refused" }) },

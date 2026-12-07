@@ -3,11 +3,19 @@ import { decode, encode } from "@msgpack/msgpack";
 import net from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+    BadRequestError,
     FishAudioClient,
     FishAudioError,
+    ForbiddenError,
+    NotFoundError,
+    PaymentRequiredError,
     RealtimeEvents,
     RealtimeTTSError,
+    ServerError,
+    TooEarlyError,
+    TooManyRequestsError,
     UnauthorizedError,
+    UnprocessableEntityError,
     type RealtimeConnection,
 } from "../src/index.js";
 import { startRealtimeServer, type FakeConnection, type FakeServer } from "./realtimeServer.js";
@@ -57,9 +65,9 @@ async function ttsError(baseUrl: string): Promise<Error> {
     return errors[0]!;
 }
 
-async function sttError(baseUrl: string): Promise<FishAudioError> {
+async function sttError(baseUrl: string, options?: { timeoutInSeconds: number }): Promise<FishAudioError> {
     try {
-        for await (const _event of client(baseUrl).speechToText.convertRealtime({}, [new Uint8Array(1280)])) {
+        for await (const _event of client(baseUrl).speechToText.convertRealtime({}, [new Uint8Array(1280)], options)) {
             // No events are expected.
         }
     } catch (error) {
@@ -88,17 +96,31 @@ describe("a refused realtime text-to-speech handshake", () => {
         expect(refused.rawResponse?.headers.get("x-fish-error-code")).toBe("invalid_api_key");
     });
 
-    // One mapping for both realtime clients: the same refusal gives the same error.
-    it.each([400, 401, 402, 403, 404, 422, 429, 500, 503])(
-        "maps %i exactly as realtime speech-to-text does",
-        async (status) => {
+    // One mapping for HTTP requests and both realtime clients: the class of the
+    // status, whichever way the API was called.
+    it.each([
+        [400, BadRequestError],
+        [401, UnauthorizedError],
+        [402, PaymentRequiredError],
+        [403, ForbiddenError],
+        [404, NotFoundError],
+        [418, FishAudioError],
+        [422, UnprocessableEntityError],
+        [425, TooEarlyError],
+        [429, TooManyRequestsError],
+        [500, ServerError],
+        [503, ServerError],
+    ])(
+        "maps %i to its class, exactly as realtime speech-to-text does",
+        async (status, errorClass) => {
             const body = JSON.stringify({ status, message: `reason ${status}` });
             const server = await serve(() => {}, { refuse: { status, body } });
 
             const tts = (await ttsError(server.url)) as FishAudioError;
             const stt = await sttError(server.url);
 
-            expect(tts.constructor).toBe(stt.constructor);
+            expect(tts.constructor).toBe(errorClass);
+            expect(stt.constructor).toBe(errorClass);
             expect(tts.name).toBe(stt.name);
             expect(tts.message).toBe(stt.message);
             expect(tts.message).toBe(`HTTP ${status}: reason ${status}`);
@@ -207,6 +229,71 @@ describe("a refused realtime text-to-speech handshake", () => {
             process.off("unhandledRejection", onRejected);
             for (const listener of uncaughtListeners) process.on("uncaughtException", listener);
             for (const listener of rejectionListeners) process.on("unhandledRejection", listener);
+        }
+    });
+});
+
+describe("a realtime text-to-speech connection that does not open", () => {
+    // A proxy that accepts the connection and never answers the upgrade.
+    it("emits RealtimeTTSError at the limit, then CLOSE, and drops the socket", async () => {
+        let dropped!: () => void;
+        const socketClosed = new Promise<void>((resolve) => (dropped = resolve));
+        const silent = net.createServer((socket) => {
+            socket.resume();
+            socket.on("error", () => {});
+            socket.once("close", dropped);
+        });
+        await new Promise<void>((resolve) => silent.listen(0, "127.0.0.1", resolve));
+        const { port } = silent.address() as net.AddressInfo;
+        try {
+            const connection = await client(`http://127.0.0.1:${port}`).textToSpeech.convertRealtime(
+                { text: "" },
+                ["Hello."],
+                "s3-pro",
+                { timeoutInSeconds: 0.2 },
+            );
+
+            const { errors, events } = await errorsOf(connection);
+
+            expect(events).toEqual(["error", "close"]);
+            expect(errors[0]).toBeInstanceOf(RealtimeTTSError);
+            expect(errors[0]!.message).toBe("The realtime connection timed out: it did not open within 0.2 s.");
+            await socketClosed;
+        } finally {
+            await new Promise<void>((resolve) => silent.close(() => resolve()));
+        }
+    });
+
+    it("does not limit a stream whose connection opened in time", async () => {
+        const server = await serve(async (connection) => {
+            await connection.next();
+            await new Promise((resolve) => setTimeout(resolve, 400));
+            connection.socket.send(encode({ event: "finish", reason: "stop" }));
+        });
+        const connection = await client(server.url).textToSpeech.convertRealtime({ text: "" }, ["Hello."], "s3-pro", {
+            timeoutInSeconds: 0.2,
+        });
+
+        const { events } = await errorsOf(connection);
+        connection.close();
+
+        expect(events).toEqual(["close"]);
+    });
+
+    it("reports a refusal, not the limit, when the limit passes while the refusal's body is coming", async () => {
+        const holding = await holdingRefusal();
+        try {
+            const connection = await client(holding.url).textToSpeech.convertRealtime({ text: "" }, ["Hello."], "s3-pro", {
+                timeoutInSeconds: 0.5,
+            });
+
+            const { errors, events } = await errorsOf(connection);
+
+            expect(events).toEqual(["error", "close"]);
+            expect(errors[0]).toBeInstanceOf(UnauthorizedError);
+            expect(await sttError(holding.url, { timeoutInSeconds: 0.5 })).toBeInstanceOf(UnauthorizedError);
+        } finally {
+            await holding.close();
         }
     });
 });

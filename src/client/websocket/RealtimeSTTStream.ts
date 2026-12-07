@@ -4,6 +4,7 @@ import type { ClientRequest, IncomingMessage } from "node:http";
 import { types } from "node:util";
 import type { RawResponse } from "../../core/fetcher/RawResponse.js";
 import { RealtimeSTTError } from "../../errors/RealtimeSTTError.js";
+import { startConnectTimer } from "./connectTimer.js";
 import { handshakeError, readRefusalBody, upgradeResponse, type RefusalBody } from "./handshakeResponse.js";
 import type {
     RealtimeSTTAudioInput,
@@ -38,9 +39,6 @@ const MAX_WARNED_PAIRS = 100;
  * delivered, so the buffer can briefly hold a little more.
  */
 const EVENT_BUFFER_SIZE = 256;
-
-/** Default for how long the connection may take to open. */
-const DEFAULT_CONNECT_TIMEOUT_MS = 30_000;
 
 /** How long a closing connection may take before it is dropped. */
 const CLOSE_TIMEOUT_MS = 1000;
@@ -196,7 +194,6 @@ export class RealtimeSTTStream implements AsyncIterableIterator<RealtimeSTTEvent
     #restarting: RealtimeSTTErrorEvent | undefined;
     /** The model the handshake asks for. */
     readonly #model: RealtimeSTTModel;
-    readonly #connectTimeoutMs: number;
     /** The audio source's iterator while it may still need to be stopped. */
     #audioIterator: Iterator<unknown> | AsyncIterator<unknown> | undefined;
 
@@ -221,7 +218,6 @@ export class RealtimeSTTStream implements AsyncIterableIterator<RealtimeSTTEvent
             /^[\t ]+|[\t ]+$/g,
             "",
         );
-        this.#connectTimeoutMs = params.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS;
         this.#abortSignal = params.abortSignal;
         if (this.#abortSignal?.aborted) {
             this.#end(this.#abortSignal.reason);
@@ -237,7 +233,7 @@ export class RealtimeSTTStream implements AsyncIterableIterator<RealtimeSTTEvent
             return;
         }
         this.#abortSignal?.addEventListener("abort", this.#onAbort, { once: true });
-        void this.#open(params.connect, config);
+        void this.#open(params.connect, config, params.connectTimeoutMs);
         void this.#sendAudio(params.audio);
     }
 
@@ -376,18 +372,17 @@ export class RealtimeSTTStream implements AsyncIterableIterator<RealtimeSTTEvent
 
     // ----- connection ------------------------------------------------------
 
-    async #open(connect: () => Promise<RealtimeSTTConnectParams>, config: Uint8Array): Promise<void> {
+    async #open(
+        connect: () => Promise<RealtimeSTTConnectParams>,
+        config: Uint8Array,
+        connectTimeoutMs: number | undefined,
+    ): Promise<void> {
         // One deadline for the whole opening: resolving the connection
-        // parameters, connecting, and the WebSocket handshake. Without it, a
-        // peer that accepts the connection and never answers the upgrade (or a
-        // supplier that never resolves) would leave the stream waiting forever.
-        this.#openTimer = setTimeout(() => {
-            this.#end(
-                new RealtimeSTTError({
-                    message: `The realtime connection timed out: it did not open within ${this.#connectTimeoutMs / 1000} s.`,
-                }),
-            );
-        }, this.#connectTimeoutMs);
+        // parameters (a supplier may never resolve), connecting, and the
+        // WebSocket handshake.
+        this.#openTimer = startConnectTimer(connectTimeoutMs, (message) => {
+            this.#end(new RealtimeSTTError({ message }));
+        });
 
         let params: RealtimeSTTConnectParams;
         try {
@@ -449,6 +444,8 @@ export class RealtimeSTTStream implements AsyncIterableIterator<RealtimeSTTEvent
         websocket.on(
             "unexpected-response",
             this.#guarded((request: ClientRequest, response: IncomingMessage) => {
+                // The server has answered: the refusal is the error, not the limit.
+                clearTimeout(this.#openTimer);
                 void readRefusalBody(response).then(
                     this.#guarded(({ body, complete }: RefusalBody) => {
                         request.destroy();
