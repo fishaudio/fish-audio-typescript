@@ -6,6 +6,7 @@ import { types } from "node:util";
 import type { TTSRequest } from "../../api/resources/textToSpeech/requests/TTSRequest.js";
 import { TTS_ENCODE_OPTIONS } from "../../api/resources/textToSpeech/serialize.js";
 import { notifyStreamEnd } from "./streamEnd.js";
+import { startConnectTimer } from "./connectTimer.js";
 import { handshakeError, readRefusalBody, upgradeResponse } from "./handshakeResponse.js";
 import type { RawResponse } from "../../core/fetcher/RawResponse.js";
 import { RealtimeTTSError } from "../../errors/RealtimeTTSError.js";
@@ -136,9 +137,11 @@ export class RealtimeConnection {
      * Used internally by TextToSpeechWebSocket to attach the WebSocket after connection is created.
      *
      * @param url - The address the WebSocket connects to, for the handshake response on errors.
+     * @param timeoutInSeconds - How long the connection may take to open. Default: 30.
      */
-    public setWebSocket(websocket: WebSocket, url: string = ""): void {
+    public setWebSocket(websocket: WebSocket, url: string = "", timeoutInSeconds?: number): void {
         this.websocket = websocket;
+        let connectTimer: ReturnType<typeof setTimeout> | undefined;
 
         this.websocket.on("upgrade", (response: IncomingMessage) => {
             this.rawResponse = upgradeResponse(url, response);
@@ -159,6 +162,8 @@ export class RealtimeConnection {
         // throwing ERROR listener throws an uncaught exception, as the `ws`
         // error did, not an unhandled rejection.
         this.websocket.on("unexpected-response", (request: ClientRequest, response: IncomingMessage) => {
+            // The server has answered: the refusal is the stream's error, not the limit.
+            clearTimeout(connectTimer);
             this.refusal = response;
             void readRefusalBody(response).then(({ body, complete }) => {
                 request.destroy();
@@ -171,9 +176,19 @@ export class RealtimeConnection {
             this.eventEmitter.emit(RealtimeEvents.OPEN);
         } else {
             // Otherwise, wait for the open event
-            const emitOpen = () => this.eventEmitter.emit(RealtimeEvents.OPEN);
+            connectTimer = startConnectTimer(timeoutInSeconds, (message) => {
+                if (!this.streaming || this.closedByCaller) return;
+                this.endStream(this.streamError(message));
+            });
+            const emitOpen = () => {
+                clearTimeout(connectTimer);
+                this.eventEmitter.emit(RealtimeEvents.OPEN);
+            };
             this.websocket.once("open", emitOpen);
-            this.websocket.once("close", () => this.websocket?.off("open", emitOpen));
+            this.websocket.once("close", () => {
+                clearTimeout(connectTimer);
+                this.websocket?.off("open", emitOpen);
+            });
         }
 
         this.websocket.on("message", (data: WebSocket.RawData, isBinary: boolean) => {

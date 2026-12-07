@@ -76,6 +76,8 @@ export class TextToSpeechWebSocket extends TextToSpeech {
      * `autoFlush` (default `true`): when the text source pauses for 300 ms after text that
      * ends a sentence, send one `FlushEvent`, so the server speaks that sentence now
      * instead of waiting for more text.
+     * `timeoutInSeconds` (default 30): the maximum time to wait for the connection to open,
+     * once the header suppliers have resolved. At the limit the stream ends with a `RealtimeTTSError`.
      * @returns A promise that resolves to a RealtimeConnection instance. It rejects
      * when a header supplier of the client or of this call throws.
      *
@@ -95,7 +97,7 @@ export class TextToSpeechWebSocket extends TextToSpeech {
         request: TTSRequest,
         textStream: Iterable<string | FlushEvent> | AsyncIterable<string | FlushEvent>,
         backend: Backends = "s3-pro",
-        requestOptions: Pick<TextToSpeech.RequestOptions, "headers"> & { autoFlush?: boolean } = {},
+        requestOptions: Pick<TextToSpeech.RequestOptions, "headers" | "timeoutInSeconds"> & { autoFlush?: boolean } = {},
     ): Promise<RealtimeConnection> {
         const apiKey = await core.Supplier.get(this._options.apiKey);
         if (!apiKey) {
@@ -122,7 +124,7 @@ export class TextToSpeechWebSocket extends TextToSpeech {
 
             // Attach websocket to connection immediately so error handlers are registered
             // This ensures errors during handshake (like 403) are properly emitted via event emitter
-            connection.setWebSocket(websocket, uri);
+            connection.setWebSocket(websocket, uri, requestOptions.timeoutInSeconds);
 
             // Resolve immediately with connection so users can attach listeners
             resolve(connection);

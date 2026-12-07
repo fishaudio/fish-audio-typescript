@@ -2,7 +2,10 @@ import * as errors from "../../errors/index.js";
 import * as core from "../../core/index.js";
 import { httpErrorMessage, withResponse } from "../../errors/httpErrorMessage.js";
 
-/** HTTP 429: rate limited. The SDK has already retried the request (`maxRetries`, 2 by default). */
+/**
+ * HTTP 429: rate limited. The SDK has already retried an HTTP request
+ * (`maxRetries`, 2 by default); it does not retry a refused realtime connection.
+ */
 export class TooManyRequestsError extends errors.FishAudioError {
     constructor(body?: unknown, rawResponse?: core.RawResponse) {
         super({ message: httpErrorMessage(429, body, rawResponse?.statusText) });

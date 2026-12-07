@@ -649,8 +649,7 @@ describe("a refused realtime transcription handshake", () => {
         expect(viaRealtime.message).toBe(`HTTP ${status}: body.text: Field required`);
         expect(viaHttp.message).toBe(viaRealtime.message);
         expect(viaRealtime.message).not.toContain(SECRET);
-        // The class, status, body and response stay as they were.
-        expect(viaRealtime.constructor).toBe(FishAudioError);
+        expect(viaRealtime.constructor).toBe(viaHttp.constructor);
         expect(viaRealtime.statusCode).toBe(status);
         expect(viaRealtime.body).toEqual(JSON.parse(validation));
         expect(viaRealtime.rawResponse?.status).toBe(status);

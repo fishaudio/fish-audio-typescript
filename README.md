@@ -187,8 +187,9 @@ connection.on(RealtimeEvents.CLOSE, async () => {
 
 The error `ERROR` carries:
 
-- `UnauthorizedError`, or another `FishAudioError` with a `statusCode`, when the server refuses the connection, as for realtime speech to text. The message is the API's reason, such as `HTTP 401: Invalid Token`. A refusal is the stream's only `ERROR`: if the connection is lost while its body is still arriving, the message is the status phrase (`HTTP 401: Unauthorized`) and `body` holds what arrived.
+- The class for the HTTP status, such as `UnauthorizedError` for 401 or `ServerError` for 5xx (see [Errors](#errors)), when the server refuses the connection, as for realtime speech to text. The message is the API's reason, such as `HTTP 401: Invalid Token`. A refusal is the stream's only `ERROR`: if the connection is lost while its body is still arriving, the message is the status phrase (`HTTP 401: Unauthorized`) and `body` holds what arrived.
 - `RealtimeTTSError` when the stream fails after the connection was made: the server sent an error (its `error` message, such as `Reference not found`, or `finish` with reason `error`), or the connection closed before the stream finished (`closeCode`; 1006 means the connection was lost, by whichever side). Its `rawResponse` is the response the server sent to the handshake; its headers carry the trace id.
+- `RealtimeTTSError` with the message `The realtime connection timed out: it did not open within 30 s.` when nothing answers in time, for example behind a proxy that accepts the connection and stays silent. Pass `{ timeoutInSeconds: 10 }` as the fourth argument for another limit. It covers opening the connection only, not the stream.
 - Any other error as it is, not wrapped: the socket's own error when the connection cannot be made (`code` such as `ECONNREFUSED`), the decoder's error for a message that cannot be decoded, your text source's own error when `textStream` throws, and an error from encoding the start request.
 
 After a stream that the server finished, the connection stays open: you can send another `StartEvent` on it, or call `connection.close()` when you no longer need it. After a stream that failed, the SDK closes the connection; call `convertRealtime()` again for the next one. The protocol has no stream id, so the SDK cannot tell a message of one stream that arrives late from a message of the next; messages that arrive while no stream is running are dropped.
@@ -399,8 +400,8 @@ await stream.keepalive(); // a session closes after 30 seconds without any clien
 
 Errors are thrown from the loop:
 
-- `RealtimeSTTError` when the server ends the session or the connection is lost. It carries `errorType` (such as `unsupported_audio`), `statusCode`, `requestId` and the WebSocket `closeCode`.
-- `UnauthorizedError`, or `FishAudioError` with a `statusCode` such as 402 or 429, when the connection is refused.
+- `RealtimeSTTError` when the connection does not open in time (`timeoutInSeconds`, 30 s by default), the server ends the session or the connection is lost. It carries `errorType` (such as `unsupported_audio`), `statusCode`, `requestId` and the WebSocket `closeCode`.
+- The class for the HTTP status, such as `UnauthorizedError` for 401 or `TooManyRequestsError` for 429 (see [Errors](#errors)), when the connection is refused.
 - The audio source's own error when the audio source throws.
 
 An error the session survives arrives as an `error` event with `recoverable: true` instead.
@@ -514,7 +515,7 @@ Not every error is a `FishAudioError`. An invalid argument the SDK checks itself
 
 `instanceof` does not hold between the package's CommonJS and ES module builds: an error thrown by one build (for example through a CommonJS dependency) is not an instance of the class imported from the other. `statusCode` is the check that works across that boundary.
 
-A refused realtime speech-to-text connection throws a `FishAudioError` with `statusCode`, `body` and `rawResponse`, from the loop (`BadRequestError`, `UnauthorizedError`, `ForbiddenError` or `NotFoundError` for 400, 401, 403 and 404). An error status gets its message by the same rule as an HTTP call, read only from a body received whole; `body` holds at most the first 64 KiB. Any other answer, such as a 200 page or a redirect, gives `The realtime connection was refused. HTTP 302: Found`. A compressed refusal body is not decoded, so its message is the status phrase. A refused realtime text-to-speech connection gives the same error, as its `ERROR` event. When you contact support, include the trace id and the error code. Either can be absent.
+A refused realtime speech-to-text connection throws the class the table gives for its status, with `statusCode`, `body` and `rawResponse`, from the loop. The SDK does not retry it. An error status gets its message by the same rule as an HTTP call, read only from a body received whole; `body` holds at most the first 64 KiB. Any other answer, such as a 200 page or a redirect, gives `The realtime connection was refused. HTTP 302: Found`. A compressed refusal body is not decoded, so its message is the status phrase. A refused realtime text-to-speech connection gives the same error, as its `ERROR` event. A realtime connection that does not open within 30 s (`timeoutInSeconds`) gives a `RealtimeSTTError` or a `RealtimeTTSError`, not a `FishAudioTimeoutError`. When you contact support, include the trace id and the error code. Either can be absent.
 
 <!-- example: expects-api-error 404 -->
 ```ts

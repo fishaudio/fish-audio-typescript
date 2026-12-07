@@ -60,8 +60,7 @@ export class SpeechToTextWebSocket extends SpeechToText {
             model,
             audio: audioStream,
             abortSignal: requestOptions.abortSignal,
-            connectTimeoutMs:
-                requestOptions.timeoutInSeconds != null ? requestOptions.timeoutInSeconds * 1000 : undefined,
+            timeoutInSeconds: requestOptions.timeoutInSeconds,
             connect: async () => {
                 const apiKey = await core.Supplier.get(this._options.apiKey);
                 if (!apiKey) {
