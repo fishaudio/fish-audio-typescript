@@ -204,6 +204,12 @@ When a line before a pause does not end with punctuation, put `new FlushEvent()`
 ```typescript
 import { FishAudioClient, FlushEvent } from "fish-audio";
 
+// Stands in for your tool call, which takes a while
+async function lookUpFlight() {
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    return { time: "9:40" };
+}
+
 async function* reply() {
     yield "Let me check that for you";
     yield new FlushEvent(); // spoken now, not after the tool call
@@ -318,6 +324,7 @@ Two more options are `transcribe-stream-2` only:
 
 An option you leave out is not sent. `session_started` shows the settings in effect, and its `config.model` is the model serving the session: the API serves a model name it does not know with `transcribe-stream-1`, without an error. The first time that happens for a name, the SDK emits a Node.js warning (code `FISH_AUDIO_OTHER_MODEL_SERVED`) that names both; read `config.model` to check each session.
 
+<!-- example: skip replaces the call of the example above and uses its audioChunks() -->
 ```typescript
 const stream = fishAudio.speechToText.convertRealtime(
     { text_format: "spoken", primary_speaker: true, language_hints: ["en"] },
@@ -400,6 +407,7 @@ An error the session survives arrives as an `error` event with `recoverable: tru
 
 `timeoutInSeconds` covers opening the connection only. To put a time limit on the whole session, pass an `abortSignal`; when it fires, the loop throws the signal's reason (for `AbortSignal.timeout()`, a `DOMException` named `TimeoutError`):
 
+<!-- example: skip uses audioChunks() of the first realtime example -->
 ```typescript
 const stream = fishAudio.speechToText.convertRealtime({ diarize: false }, audioChunks(), {
     abortSignal: AbortSignal.timeout(60_000), // the whole session, in milliseconds
