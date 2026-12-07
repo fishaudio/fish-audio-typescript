@@ -26,7 +26,7 @@ A release is published to npm by the `Release` workflow (`.github/workflows/rele
     - Add a `## [X.Y.Z] - YYYY-MM-DD` section to `CHANGELOG.md`, with upgrade notes for anything that can break existing code. If there is an `## [Unreleased]` section, rename it.
 2. Merge the pull request.
 3. Optional rehearsal: run the `Release` workflow by hand from the Actions tab on `main`. It tests the package on Node.js 20, 22 and 24 and runs `npm pack --dry-run`, which builds the package and lists the files a publish would upload. It does not ask the registry about the version and uploads nothing, so it works at any time, also right after a release.
-4. Create a GitHub Release from `main` with the tag `vX.Y.Z`. The tag must be `v` followed by the version in `package.json`, or the workflow stops before publishing. The release notes are the version's section of `CHANGELOG.md`; save it as `notes.md` outside the repository.
+4. Create a GitHub Release from `main` with the tag `vX.Y.Z`. The tag must be `v` followed by the version in `package.json`, or the workflow stops before publishing. The release notes are the version's section of `CHANGELOG.md`; save it as `../notes.md`, next to the repository folder, and run the command from the repository root.
 
     ```bash
     gh release create vX.Y.Z --target main --title "vX.Y.Z" --notes-file ../notes.md
