@@ -10,12 +10,12 @@ const DEFAULT_CONNECT_TIMEOUT_MS = 30_000;
  * @param onTimeout - Called at the limit, with the message for the stream's error.
  */
 export function startConnectTimer(
-    timeoutInSeconds: number | undefined,
+    timeoutMs: number | undefined,
     onTimeout: (message: string) => void,
 ): ReturnType<typeof setTimeout> {
-    const timeoutMs = timeoutInSeconds != null ? timeoutInSeconds * 1000 : DEFAULT_CONNECT_TIMEOUT_MS;
+    const limit = timeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS;
     return setTimeout(
-        () => onTimeout(`The realtime connection timed out: it did not open within ${timeoutMs / 1000} s.`),
-        timeoutMs,
+        () => onTimeout(`The realtime connection timed out: it did not open within ${limit / 1000} s.`),
+        limit,
     );
 }

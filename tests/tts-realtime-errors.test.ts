@@ -65,9 +65,9 @@ async function ttsError(baseUrl: string): Promise<Error> {
     return errors[0]!;
 }
 
-async function sttError(baseUrl: string): Promise<FishAudioError> {
+async function sttError(baseUrl: string, options?: { timeoutInSeconds: number }): Promise<FishAudioError> {
     try {
-        for await (const _event of client(baseUrl).speechToText.convertRealtime({}, [new Uint8Array(1280)])) {
+        for await (const _event of client(baseUrl).speechToText.convertRealtime({}, [new Uint8Array(1280)], options)) {
             // No events are expected.
         }
     } catch (error) {
@@ -291,6 +291,7 @@ describe("a realtime text-to-speech connection that does not open", () => {
 
             expect(events).toEqual(["error", "close"]);
             expect(errors[0]).toBeInstanceOf(UnauthorizedError);
+            expect(await sttError(holding.url, { timeoutInSeconds: 0.5 })).toBeInstanceOf(UnauthorizedError);
         } finally {
             await holding.close();
         }

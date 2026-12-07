@@ -137,9 +137,9 @@ export class RealtimeConnection {
      * Used internally by TextToSpeechWebSocket to attach the WebSocket after connection is created.
      *
      * @param url - The address the WebSocket connects to, for the handshake response on errors.
-     * @param timeoutInSeconds - How long the connection may take to open. Default: 30.
+     * @param connectTimeoutMs - How long the connection may take to open. Default: 30 s.
      */
-    public setWebSocket(websocket: WebSocket, url: string = "", timeoutInSeconds?: number): void {
+    public setWebSocket(websocket: WebSocket, url: string = "", connectTimeoutMs?: number): void {
         this.websocket = websocket;
         let connectTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -176,7 +176,7 @@ export class RealtimeConnection {
             this.eventEmitter.emit(RealtimeEvents.OPEN);
         } else {
             // Otherwise, wait for the open event
-            connectTimer = startConnectTimer(timeoutInSeconds, (message) => {
+            connectTimer = startConnectTimer(connectTimeoutMs, (message) => {
                 if (!this.streaming || this.closedByCaller) return;
                 this.endStream(this.streamError(message));
             });
@@ -224,6 +224,8 @@ export class RealtimeConnection {
         });
 
         this.websocket.on("error", (error: Error) => {
+            // Here too: an ERROR listener that throws keeps "close" from coming.
+            clearTimeout(connectTimer);
             // Nothing after a stream's CLOSE, and nothing the caller's own
             // close() caused, such as a close during the handshake.
             if (!this.streaming || this.closedByCaller) return;

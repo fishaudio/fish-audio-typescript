@@ -211,7 +211,7 @@ export class RealtimeSTTStream implements AsyncIterableIterator<RealtimeSTTEvent
         model?: RealtimeSTTModel | undefined;
         audio: Iterable<RealtimeSTTAudioInput> | AsyncIterable<RealtimeSTTAudioInput>;
         abortSignal?: AbortSignal | undefined;
-        timeoutInSeconds?: number | undefined;
+        connectTimeoutMs?: number | undefined;
     }) {
         // As the server reads the header: without the spaces and tabs around it.
         this.#model = (params.model ?? params.request.model ?? DEFAULT_REALTIME_STT_MODEL).replace(
@@ -233,7 +233,7 @@ export class RealtimeSTTStream implements AsyncIterableIterator<RealtimeSTTEvent
             return;
         }
         this.#abortSignal?.addEventListener("abort", this.#onAbort, { once: true });
-        void this.#open(params.connect, config, params.timeoutInSeconds);
+        void this.#open(params.connect, config, params.connectTimeoutMs);
         void this.#sendAudio(params.audio);
     }
 
@@ -375,12 +375,12 @@ export class RealtimeSTTStream implements AsyncIterableIterator<RealtimeSTTEvent
     async #open(
         connect: () => Promise<RealtimeSTTConnectParams>,
         config: Uint8Array,
-        timeoutInSeconds: number | undefined,
+        connectTimeoutMs: number | undefined,
     ): Promise<void> {
         // One deadline for the whole opening: resolving the connection
         // parameters (a supplier may never resolve), connecting, and the
         // WebSocket handshake.
-        this.#openTimer = startConnectTimer(timeoutInSeconds, (message) => {
+        this.#openTimer = startConnectTimer(connectTimeoutMs, (message) => {
             this.#end(new RealtimeSTTError({ message }));
         });
 
@@ -444,6 +444,8 @@ export class RealtimeSTTStream implements AsyncIterableIterator<RealtimeSTTEvent
         websocket.on(
             "unexpected-response",
             this.#guarded((request: ClientRequest, response: IncomingMessage) => {
+                // The server has answered: the refusal is the error, not the limit.
+                clearTimeout(this.#openTimer);
                 void readRefusalBody(response).then(
                     this.#guarded(({ body, complete }: RefusalBody) => {
                         request.destroy();
