@@ -15,7 +15,11 @@ export interface HttpClientOptions {
 
 /** Options for one call. */
 export interface RequestOptions {
-    /** The longest time one attempt may take, until the last byte of the response, in seconds. Defaults to the client's, else 240. */
+    /**
+     * The longest time one attempt may take, until the last byte of the response,
+     * in seconds. Defaults to the client's, else 240. Node itself gives up after
+     * 300 s without an answer, whatever you pass here.
+     */
     timeoutInSeconds?: number | undefined;
     /** Stops the call when it aborts, also between two attempts. */
     abortSignal?: AbortSignal | undefined;
