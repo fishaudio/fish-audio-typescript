@@ -58,6 +58,7 @@ export class BackgroundSounds {
                 path: "/v1/agent/background-sounds/{asset_id}",
                 pathParams: { asset_id: assetId },
                 retry: "never",
+                noContent: true,
             },
             options,
         );

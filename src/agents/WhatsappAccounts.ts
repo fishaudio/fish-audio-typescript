@@ -111,6 +111,7 @@ export class WhatsappAccounts {
                 path: "/v1/agent/whatsapp-accounts/{account_id}",
                 pathParams: { account_id: accountId },
                 retry: "never",
+                noContent: true,
             },
             options,
         );

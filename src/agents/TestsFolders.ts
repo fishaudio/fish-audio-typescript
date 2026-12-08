@@ -90,6 +90,7 @@ export class TestsFolders {
                 path: "/v1/agent/test-folders/{folder_id}",
                 pathParams: { folder_id: folderId },
                 retry: "never",
+                noContent: true,
             },
             options,
         );

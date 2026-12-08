@@ -127,7 +127,7 @@ export class Config {
      */
     update(
         agentId: string,
-        request: types.AgentConfigPatch,
+        request: types.AgentConfigPatch = {},
         options?: RequestOptions,
     ): ResponsePromise<types.AgentConfig> {
         return this._client.request(

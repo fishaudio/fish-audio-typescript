@@ -100,7 +100,7 @@ export class Tools {
      */
     update(
         toolId: string,
-        request: types.AgentToolUpdatePayload,
+        request: types.AgentToolUpdatePayload = {},
         options?: RequestOptions,
     ): ResponsePromise<types.AgentTool> {
         return this._client.request(
@@ -128,6 +128,7 @@ export class Tools {
                 path: "/v1/agent/tools/{tool_id}",
                 pathParams: { tool_id: toolId },
                 retry: "never",
+                noContent: true,
             },
             options,
         );
@@ -207,7 +208,7 @@ export class Tools {
      */
     rotateSigningSecret(
         toolId: string,
-        request: types.AgentWebhookToolSigningSecretRotatePayload,
+        request: types.AgentWebhookToolSigningSecretRotatePayload = {},
         options?: RequestOptions,
     ): ResponsePromise<types.AgentToolSigningSecret> {
         return this._client.request(

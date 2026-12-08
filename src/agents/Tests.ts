@@ -107,7 +107,7 @@ export class Tests {
      */
     update(
         testId: string,
-        request: types.AgentTestUpdatePayload,
+        request: types.AgentTestUpdatePayload = {},
         options?: RequestOptions,
     ): ResponsePromise<types.AgentTest> {
         return this._client.request(
@@ -130,6 +130,7 @@ export class Tests {
                 path: "/v1/agent/tests/{test_id}",
                 pathParams: { test_id: testId },
                 retry: "never",
+                noContent: true,
             },
             options,
         );
@@ -147,6 +148,7 @@ export class Tests {
                 path: "/v1/agent/agents/{agent_id}/tests/{test_id}",
                 pathParams: { agent_id: agentId, test_id: testId },
                 retry: "never",
+                noContent: true,
             },
             options,
         );
@@ -163,6 +165,7 @@ export class Tests {
                 path: "/v1/agent/agents/{agent_id}/tests/{test_id}",
                 pathParams: { agent_id: agentId, test_id: testId },
                 retry: "never",
+                noContent: true,
             },
             options,
         );

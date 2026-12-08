@@ -99,7 +99,7 @@ export class IntegrationsConnections {
      */
     update(
         connectionId: string,
-        request: types.IntegrationConnectionUpdate,
+        request: types.IntegrationConnectionUpdate = {},
         options?: RequestOptions,
     ): ResponsePromise<types.IntegrationConnection> {
         return this._client.request(
@@ -130,6 +130,7 @@ export class IntegrationsConnections {
                 path: "/v1/agent/integration-connections/{connection_id}",
                 pathParams: { connection_id: connectionId },
                 retry: "never",
+                noContent: true,
             },
             options,
         );
@@ -157,7 +158,7 @@ export class IntegrationsConnections {
     attach(
         connectionId: string,
         agentId: string,
-        request: types.IntegrationAttachPayload,
+        request: types.IntegrationAttachPayload = {},
         options?: RequestOptions,
     ): ResponsePromise<types.AgentIntegrationAttachment> {
         return this._client.request(
@@ -188,6 +189,7 @@ export class IntegrationsConnections {
                 path: "/v1/agent/integration-connections/{connection_id}/agents/{agent_id}",
                 pathParams: { connection_id: connectionId, agent_id: agentId },
                 retry: "never",
+                noContent: true,
             },
             options,
         );

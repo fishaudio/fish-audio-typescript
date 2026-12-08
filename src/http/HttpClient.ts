@@ -1,11 +1,12 @@
 import { statusError } from "../api/errors/toFishAudioError.js";
 import { withUserAgent } from "../core/userAgent.js";
 import { FishAudioEnvironment } from "../environments.js";
+import { FishAudioConnectionError } from "../errors/FishAudioConnectionError.js";
 import { FishAudioError } from "../errors/FishAudioError.js";
 import { FishAudioTimeoutError } from "../errors/FishAudioTimeoutError.js";
 import { withResponse } from "../errors/httpErrorMessage.js";
 import { Page, PagePromise } from "./page.js";
-import { ResponsePromise, type RawResponse, type WithRawResponse } from "./response.js";
+import { ResponsePromise, type RawResponse, type WithBody, type WithRawResponse } from "./response.js";
 import type {
     HeaderValues,
     HttpClientOptions,
@@ -21,15 +22,23 @@ const DEFAULT_MAX_RETRIES = 2;
 const MAX_RETRY_AFTER_SECONDS = 60;
 const MAX_TIMER_MS = 2 ** 31 - 1;
 
-/** The request got no complete response. */
-class ConnectionError extends FishAudioError {}
-
 /** Sends the requests of every resource: builds them, retries, and maps errors. */
 export class HttpClient {
     constructor(private readonly options: HttpClientOptions) {}
 
     request<T>(operation: Operation, options: IdempotentRequestOptions = {}): ResponsePromise<T> {
-        return new ResponsePromise(this.send<T>(operation, options));
+        return new ResponsePromise(this.sendObject<T>(operation, options), ({ data }) => data);
+    }
+
+    /** Takes any response: `await` gives its JSON, `withRawResponse()` also a body that is not JSON. */
+    requestAny<T>(operation: Operation, options: RetryableRequestOptions = {}): ResponsePromise<T, WithBody<T>> {
+        return new ResponsePromise(this.sendAny<T>(operation, options), ({ data, rawResponse, body }) => {
+            if (data === undefined && rawResponse.status !== 204 && operation.method !== "HEAD") {
+                const problem = "a body that is not JSON. Await withRawResponse() on the call instead to get it as bytes";
+                throw unexpected(operation, problem, rawResponse, decode(body));
+            }
+            return data as T;
+        });
     }
 
     /** @param itemsKey - The field of the response that holds the items. */
@@ -46,7 +55,10 @@ export class HttpClient {
         itemsKey: string,
         options: RetryableRequestOptions,
     ): Promise<WithRawResponse<Page<Item, Extra>>> {
-        const { data, rawResponse } = await this.send<Record<string, unknown>>(operation, options);
+        const { data, rawResponse } = await this.sendObject<Record<string, unknown>>(operation, options);
+        if (!Array.isArray(data[itemsKey])) {
+            throw unexpected(operation, `no list in "${itemsKey}"`, rawResponse, data);
+        }
         const { cursor: firstCursor } = { ...operation.query, ...options.queryParams } as { cursor?: unknown };
         const page = new Page<Item>(data, itemsKey, firstCursor, async (cursor) => {
             // `cursor` and `page` exclude each other.
@@ -56,7 +68,36 @@ export class HttpClient {
         return { data: page as Page<Item, Extra>, rawResponse };
     }
 
-    private async send<T>(operation: Operation, options: IdempotentRequestOptions): Promise<WithRawResponse<T>> {
+    private async sendObject<T>(operation: Operation, options: IdempotentRequestOptions): Promise<WithRawResponse<T>> {
+        const { rawResponse, body } = await this.send(operation, options);
+        const text = decode(body);
+        const data = parseJson(text);
+        if (operation.noContent && (text === "" || data !== undefined)) {
+            return { data: undefined as T, rawResponse };
+        }
+        if (typeof data !== "object" || data === null || Array.isArray(data)) {
+            throw unexpected(operation, "a body that is not a JSON object", rawResponse, data === undefined ? text : data);
+        }
+        return { data: data as T, rawResponse };
+    }
+
+    private async sendAny<T>(operation: Operation, options: RetryableRequestOptions): Promise<WithBody<T>> {
+        const { path, body, form } = operation;
+        if (!path.startsWith("/") || path.startsWith("//")) {
+            const message = `The path must start with one "/", such as "/v1/agent/agents": ${path}. Set another host as baseUrl of the client.`;
+            throw new FishAudioError({ message });
+        }
+        if (path.includes("?")) {
+            throw new FishAudioError({ message: `Pass the query of the path as { query: { name: value } }: ${path}` });
+        }
+        if (body !== undefined && form !== undefined) {
+            throw new FishAudioError({ message: "Pass body (sent as JSON) or form (sent as multipart/form-data), not both." });
+        }
+        const response = await this.send(operation, options);
+        return { data: parseJson(decode(response.body)) as T | undefined, ...response };
+    }
+
+    private async send(operation: Operation, options: IdempotentRequestOptions): Promise<Received> {
         for (const value of Object.values(options.headers ?? {})) {
             if (value instanceof Promise) {
                 // A call that fails before it reads the header must not leave an unhandled rejection.
@@ -66,15 +107,14 @@ export class HttpClient {
         const call: Call = {
             operation,
             options,
-            endpoint: `${operation.method} ${operation.path}`,
             path: fillPath(operation),
             body: encodeBody(operation, options.bodyParams),
             idempotencyKey: options.idempotencyKey,
         };
-        const maxRetries = operation.retry === "never" ? 0 : (options.maxRetries ?? DEFAULT_MAX_RETRIES);
+        const maxRetries = operation.retry === "never" ? 0 : (options.maxRetries ?? this.options.maxRetries ?? DEFAULT_MAX_RETRIES);
         for (let retries = 0; ; retries++) {
             try {
-                return await this.attempt<T>(call);
+                return await this.attempt(call);
             } catch (error) {
                 const delay = retries < maxRetries ? retryDelay(error, operation, retries) : undefined;
                 if (delay === undefined) {
@@ -85,8 +125,8 @@ export class HttpClient {
         }
     }
 
-    private async attempt<T>(call: Call): Promise<WithRawResponse<T>> {
-        const { response, text, readError } = await this.exchange(call);
+    private async attempt(call: Call): Promise<Received> {
+        const { response, body, readError } = await this.exchange(call);
         const rawResponse: RawResponse = {
             headers: response.headers,
             redirected: response.redirected,
@@ -97,28 +137,22 @@ export class HttpClient {
         };
         const location = response.headers.get("location");
         if (response.status >= 300 && response.status < 400 && location !== null) {
-            const message = `HTTP ${response.status}: ${call.endpoint} is redirected to ${location}, which the SDK does not follow. Check baseUrl.`;
-            throw withResponse(new FishAudioError({ message }), response.status, parseErrorBody(text), rawResponse);
+            const message = `HTTP ${response.status}: ${endpoint(call.operation)} is redirected to ${location}, which the SDK does not follow. Check baseUrl.`;
+            throw withResponse(new FishAudioError({ message }), response.status, errorBody(body), rawResponse);
         }
         if (!response.ok) {
-            throw statusError(response.status, parseErrorBody(text), rawResponse, readError);
+            throw statusError(response.status, errorBody(body), rawResponse, readError);
         }
-        if (response.status === 204 || call.operation.method === "HEAD") {
-            return { data: undefined as T, rawResponse };
-        }
-        try {
-            return { data: JSON.parse(text) as T, rawResponse };
-        } catch (cause) {
-            const message = `${call.endpoint} answered ${response.status} with a body that is not JSON.`;
-            throw withResponse(withCause(new FishAudioError({ message }), cause), response.status, text, rawResponse);
-        }
+        return { rawResponse, body };
     }
 
     /** Sends one request and reads the whole response, within one timeout. */
-    private async exchange(call: Call): Promise<{ response: Response; text: string; readError?: unknown }> {
-        const { operation, options, endpoint } = call;
+    private async exchange(call: Call): Promise<{ response: Response; body: Received["body"]; readError?: unknown }> {
+        const { operation, options } = call;
         const caller = options.abortSignal;
-        const seconds = options.timeoutInSeconds ?? operation.timeoutInSeconds ?? DEFAULT_TIMEOUT_SECONDS;
+        const seconds = 
+            options.timeoutInSeconds ??
+            Math.max(this.options.timeoutInSeconds ?? DEFAULT_TIMEOUT_SECONDS, operation.timeoutInSeconds ?? 0);
         const controller = new AbortController();
         const { signal } = controller;
         let timedOut = false;
@@ -145,30 +179,30 @@ export class HttpClient {
                 ...(call.body !== undefined ? { body: call.body } : {}),
             });
             try {
-                return { response, text: await response.text() };
+                return { response, body: new Uint8Array(await response.arrayBuffer()) };
             } catch (readError) {
                 // The status of a failed request is known, so it is reported without its body.
                 if (response.ok) {
                     throw readError;
                 }
-                return { response, text: "", readError };
+                return { response, body: new Uint8Array(), readError };
             }
         } catch (cause) {
             throwIfAborted(caller);
             if (timedOut) {
                 throw withCause(
                     new FishAudioTimeoutError(
-                        `${endpoint} did not answer within ${seconds} s. Pass a larger timeoutInSeconds to wait longer.`,
+                        `${endpoint(operation)} did not answer within ${seconds} s. Pass a larger timeoutInSeconds to wait longer.`,
                     ),
                     cause,
                 );
             }
             if (sending) {
-                throw withCause(new ConnectionError({ message: `Connection failed on ${endpoint}: ${describe(cause)}` }), cause);
+                throw new FishAudioConnectionError(`Connection failed on ${endpoint(operation)}: ${describe(cause)}`, cause);
             }
             throw cause instanceof FishAudioError
                 ? cause
-                : withCause(new FishAudioError({ message: `Could not build ${endpoint}: ${describe(cause)}` }), cause);
+                : withCause(new FishAudioError({ message: `Could not build ${endpoint(operation)}: ${describe(cause)}` }), cause);
         } finally {
             clearTimeout(timer);
             caller?.removeEventListener("abort", onAbort);
@@ -192,9 +226,12 @@ export class HttpClient {
             values.delete("idempotency-key");
         }
         const [baseUrl, ...resolved] = await Promise.all([
-            resolve(this.options.baseUrl).then((url) => url ?? resolve(this.options.environment)),
+            call.baseUrl ?? resolve(this.options.baseUrl).then((url) => url ?? resolve(this.options.environment)),
             ...[...values].map(async ([name, value]) => [name, await resolve(value)] as const),
         ]);
+
+        // Read once, so that an idempotency key never reaches a second host.
+        call.baseUrl = baseUrl ?? FishAudioEnvironment.Production;
 
         const headers: Record<string, string> = {};
         for (const [name, value] of resolved) {
@@ -213,9 +250,7 @@ export class HttpClient {
             headers["idempotency-key"] = checkedHeader("idempotency-key", call.idempotencyKey);
         }
 
-        const url = new URL(
-            `${(baseUrl ?? FishAudioEnvironment.Production).replace(/\/+$/, "")}/${path.replace(/^\/+/, "")}`,
-        );
+        const url = new URL(call.baseUrl.replace(/\/+$/, "") + path);
         for (const [name, value] of Object.entries({ ...operation.query, ...options.queryParams })) {
             for (const item of Array.isArray(value) ? value : [value]) {
                 if (item != null) {
@@ -243,11 +278,21 @@ export class HttpClient {
 interface Call {
     readonly operation: Operation;
     readonly options: IdempotentRequestOptions;
-    /** Method and path for messages, such as `GET /v1/agent/sessions/{session_id}`. */
-    readonly endpoint: string;
     readonly path: string;
     readonly body: string | FormData | undefined;
     idempotencyKey: string | undefined;
+    baseUrl?: string;
+}
+
+type Received = Pick<WithBody<unknown>, "rawResponse" | "body">;
+
+/** Method and path for messages, such as `GET /v1/agent/sessions/{session_id}`. */
+const endpoint = ({ method, path }: Operation) => `${method} ${path}`;
+
+/** The error for a success status whose body is not what the operation returns. */
+function unexpected(operation: Operation, problem: string, rawResponse: RawResponse, body: unknown): FishAudioError {
+    const message = `${endpoint(operation)} answered ${rawResponse.status} with ${problem}.`;
+    return withResponse(new FishAudioError({ message }), rawResponse.status, body, rawResponse);
 }
 
 async function resolve<T>(value: Supplier<T>): Promise<T> {
@@ -284,7 +329,7 @@ function fillPath({ path, pathParams = {} }: Operation): string {
         }
         const value = String(pathParams[name] ?? "");
         // These would address another resource, such as the whole collection.
-        if (value.trim() === "" || value === "." || value === "..") {
+        if (["", ".", ".."].includes(value.trim())) {
             throw new FishAudioError({ message: `${name} is ${JSON.stringify(value)}, which is not an id (${path}).` });
         }
         return encodeURIComponent(value);
@@ -326,12 +371,21 @@ function withTextType(file: File): File {
     return file.type === "" && type !== "" ? new File([file], file.name, { type }) : file;
 }
 
-function parseErrorBody(text: string): unknown {
+const decode = (body: Uint8Array) => new TextDecoder().decode(body);
+
+/** `undefined` when the text is not JSON. */
+function parseJson(text: string): unknown {
     try {
         return JSON.parse(text);
     } catch {
-        return text === "" ? undefined : text;
+        return undefined;
     }
+}
+
+function errorBody(body: Uint8Array): unknown {
+    const text = decode(body);
+    const data = parseJson(text);
+    return data === undefined && text !== "" ? text : data;
 }
 
 /** How long to wait before sending again, in milliseconds; `undefined` when it must not be sent again. */
@@ -341,7 +395,7 @@ function retryDelay(error: unknown, { retry }: Operation, retries: number): numb
     }
     const { statusCode: status = 0, reason, retryAfter } = error;
     const retryable =
-        error instanceof ConnectionError ||
+        error instanceof FishAudioConnectionError ||
         status === 408 ||
         status === 429 ||
         status >= 500 ||

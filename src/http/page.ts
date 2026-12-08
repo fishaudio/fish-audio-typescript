@@ -15,7 +15,7 @@ class PageBase<Item> {
 
     constructor(body: Record<string, unknown>, itemsKey: string, firstCursor: unknown, fetchPage: FetchPage<Item, unknown>) {
         const { [itemsKey]: items, ...rest } = body;
-        Object.assign(this, { has_more: false, next_cursor: null }, rest, { items: items ?? [] });
+        Object.assign(this, { has_more: false, next_cursor: null }, rest, { items });
         this.#firstCursor = firstCursor;
         this.#fetchPage = fetchPage;
     }
@@ -49,7 +49,7 @@ export const Page = PageBase;
 /** A list call: `await` it for one page, or loop over it with `for await` for every item. */
 export class PagePromise<Item, Extra = unknown> extends ResponsePromise<Page<Item, Extra>> {
     constructor(response: Promise<WithRawResponse<Page<Item, Extra>>>) {
-        super(response);
+        super(response, ({ data }) => data);
     }
 
     async *[Symbol.asyncIterator](): AsyncGenerator<Item, void, undefined> {

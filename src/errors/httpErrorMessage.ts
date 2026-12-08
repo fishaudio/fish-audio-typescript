@@ -36,13 +36,15 @@ function readFields(body: unknown, headers: Pick<Headers, "get"> | undefined): P
     };
 }
 
-/** `Retry-After` is a number of seconds or an HTTP date. */
+/** `Retry-After` is a number of seconds or an HTTP date, which starts with the weekday. Anything else is ignored. */
 function retryAfterSeconds(value: string | null | undefined): number | undefined {
-    if (value == null || value.trim() === "") {
-        return undefined;
+    const text = value?.trim() ?? "";
+    if (/^\d+(\.\d+)?$/.test(text)) {
+        return Number(text);
     }
-    const seconds = /^\s*\d+(\.\d+)?\s*$/.test(value) ? Number(value) : (Date.parse(value) - Date.now()) / 1000;
-    return Number.isNaN(seconds) ? undefined : Math.max(0, seconds);
+    // `Date.parse` alone reads "-1" as a day in 2001.
+    const date = /^(mon|tue|wed|thu|fri|sat|sun)/i.test(text) ? Date.parse(text) : NaN;
+    return Number.isNaN(date) ? undefined : Math.max(0, (date - Date.now()) / 1000);
 }
 
 /** The most characters (code points) of a message after `HTTP 404: `, the ellipsis of a cut one included. */

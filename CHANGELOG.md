@@ -8,7 +8,9 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 ### Features
 
 - **`client.agents`: voice agents from your server.** Agents, their configuration and versions, tools, knowledge sources, tests, phone numbers, outbound calls, integrations, and sessions with their transcripts and recordings. The README has a section that starts from zero. Request and response fields have the names of the API. A list is one page when you `await` it and every item when you loop over it: `for await (const session of client.agents.sessions.list({ agent_id }))`. `agents.tests.batches.wait()` waits for a test batch and returns it with its runs. Reads are sent again after a failed connection, 408, 429 or 5xx, unless the API asks for a wait of more than 60 s; writes are sent once, except `agents.calls.create()`, which sends an `Idempotency-Key` so that a resend cannot place a second call. The types are in one namespace: `import type { agents } from "fish-audio"`.
-- **`client.request(method, path, { query, body, form })` calls an endpoint the SDK has no method for yet**, with the client's key, timeout and errors.
+- **`client.request(method, path, { query, body, form })` calls an endpoint the SDK has no method for yet**, with the client's key, timeout and errors. `await` it for a JSON response; `(await client.request(…).withRawResponse()).body` has the bytes of any other, such as audio.
+- **`new FishAudioClient({ timeoutInSeconds, maxRetries })` sets the defaults of `client.agents` and `client.request()`.** A value passed with a call wins. The other methods take theirs with each call, as before.
+- **`FishAudioConnectionError` is what `client.agents` and `client.request()` throw when the connection cannot be made or is lost.**
 - **Errors carry more of the API's answer.** `FishAudioError` has `reason`, `errors`, `retryAfter` and `requestId`, each set only when the response has it.
 
 ### Fixes

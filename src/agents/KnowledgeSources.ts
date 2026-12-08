@@ -99,7 +99,7 @@ export class KnowledgeSources {
      */
     update(
         sourceId: string,
-        request: types.KnowledgeSourcesUpdateParams,
+        request: types.KnowledgeSourcesUpdateParams = {},
         options?: RequestOptions,
     ): ResponsePromise<types.KnowledgeSource> {
         return this._client.request(
@@ -131,6 +131,7 @@ export class KnowledgeSources {
                 path: "/v1/agent/knowledge-sources/{source_id}",
                 pathParams: { source_id: sourceId },
                 retry: "never",
+                noContent: true,
             },
             options,
         );

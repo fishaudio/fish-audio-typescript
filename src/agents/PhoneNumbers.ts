@@ -123,7 +123,7 @@ export class PhoneNumbers {
      */
     update(
         phoneNumberId: string,
-        request: types.PhoneNumberUpdatePayload,
+        request: types.PhoneNumberUpdatePayload = {},
         options?: RequestOptions,
     ): ResponsePromise<types.PhoneNumber> {
         return this._client.request(
@@ -152,6 +152,7 @@ export class PhoneNumbers {
                 path: "/v1/agent/phone-numbers/{phone_number_id}",
                 pathParams: { phone_number_id: phoneNumberId },
                 retry: "never",
+                noContent: true,
             },
             options,
         );
@@ -167,7 +168,7 @@ export class PhoneNumbers {
      */
     updateSipConfig(
         phoneNumberId: string,
-        request: types.SipNumberConfigPayload,
+        request: types.SipNumberConfigPayload = {},
         options?: RequestOptions,
     ): ResponsePromise<types.PhoneNumber> {
         return this._client.request(

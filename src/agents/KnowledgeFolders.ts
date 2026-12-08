@@ -88,6 +88,7 @@ export class KnowledgeFolders {
                 path: "/v1/agent/knowledge-folders/{folder_id}",
                 pathParams: { folder_id: folderId },
                 retry: "never",
+                noContent: true,
             },
             options,
         );

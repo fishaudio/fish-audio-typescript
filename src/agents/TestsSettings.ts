@@ -34,7 +34,7 @@ export class TestsSettings {
      * started keep the judge they started with.
      */
     update(
-        request: types.TestsSettingsUpdateParams,
+        request: types.TestsSettingsUpdateParams = {},
         options?: RequestOptions,
     ): ResponsePromise<types.AgentTestSettings> {
         const { workspace_id, ...body } = request;

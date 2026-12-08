@@ -9,11 +9,13 @@ export interface HttpClientOptions {
     baseUrl?: Supplier<string>;
     apiKey?: Supplier<string | undefined>;
     headers?: HeaderValues;
+    timeoutInSeconds?: number | undefined;
+    maxRetries?: number | undefined;
 }
 
 /** Options for one call. */
 export interface RequestOptions {
-    /** The longest time one attempt may take, in seconds. Defaults to 240. */
+    /** The longest time one attempt may take, until the last byte of the response, in seconds. Defaults to the client's, else 240. */
     timeoutInSeconds?: number | undefined;
     /** Stops the call when it aborts, also between two attempts. */
     abortSignal?: AbortSignal | undefined;
@@ -30,7 +32,7 @@ export interface RequestOptions {
 /** Options for a call that is sent again when the connection fails or the API answers 408, 429 or 5xx. */
 export interface RetryableRequestOptions extends RequestOptions {
     /**
-     * How many times to send the request again. Defaults to 2. When the API asks
+     * How many times to send the request again. Defaults to the client's, else 2. When the API asks
      * for a wait of more than 60 seconds, the call fails at once and the error's
      * `retryAfter` has the wait.
      */
@@ -66,8 +68,10 @@ export interface Operation {
     /** Sent as `multipart/form-data`. */
     form?: object | undefined;
     retry: RetryClass;
-    /** Replaces the default timeout for a slow operation. */
+    /** For a slow operation: the timeout is at least this, unless the call sets its own. */
     timeoutInSeconds?: number;
+    /** The response has no data: a JSON body is ignored. */
+    noContent?: boolean;
 }
 
 /** A known value, or one the API added after this version of the SDK. */

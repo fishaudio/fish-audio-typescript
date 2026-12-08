@@ -156,7 +156,7 @@ export class Agents {
      */
     update(
         agentId: string,
-        request: types.AgentUpdatePayload,
+        request: types.AgentUpdatePayload = {},
         options?: RequestOptions,
     ): ResponsePromise<types.Agent> {
         return this._client.request(
@@ -182,6 +182,7 @@ export class Agents {
                 path: "/v1/agent/agents/{agent_id}",
                 pathParams: { agent_id: agentId },
                 retry: "never",
+                noContent: true,
             },
             options,
         );

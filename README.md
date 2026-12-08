@@ -648,7 +648,7 @@ if (batch.passed !== batch.run_count) {
 
 - Fields have the names of the [API reference](https://docs.fish.audio/api-reference/introduction). The types are in one namespace: `import type { agents } from "fish-audio"`, then `agents.AgentConfig`.
 - Reads are sent again after a failed connection, 408, 429 or 5xx (`maxRetries`, 2 by default), unless the API asks for a wait of more than 60 s. Writes are sent once, so nothing is created twice. `agents.calls.create()`, which places a phone call, is sent again with the same `Idempotency-Key`, so the phone rings once.
-- The last argument of each method has the options of the call, such as `timeoutInSeconds`, `abortSignal` and `headers`. `queryParams` and `bodyParams` add a field that your version of the SDK does not have yet.
+- The last argument of each method has the options of the call, such as `timeoutInSeconds`, `abortSignal` and `headers`. `timeoutInSeconds` is for one attempt, from the API key to the last byte of the response: 240 by default, longer for a few slow operations. `new FishAudioClient({ timeoutInSeconds, maxRetries })` sets both for all calls of `fishAudio.agents`. `queryParams` and `bodyParams` add a field that your version of the SDK does not have yet.
 - `fishAudio.request("GET", "/v1/new/endpoint")` calls an endpoint that your version of the SDK does not have yet.
 
 ### Errors

@@ -67,7 +67,7 @@ export class Versions {
     update(
         agentId: string,
         versionNumber: number,
-        request: types.AgentVersionUpdatePayload,
+        request: types.AgentVersionUpdatePayload = {},
         options?: RequestOptions,
     ): ResponsePromise<types.AgentVersionSummary> {
         return this._client.request(
