@@ -11,7 +11,7 @@ export interface WithBody<T> {
     /** The body as JSON; `undefined` when it is empty or not JSON. */
     readonly data: T | undefined;
     readonly rawResponse: RawResponse;
-    readonly body: Uint8Array;
+    readonly body: ArrayBuffer;
 }
 
 /** Resolves to the response data; `withRawResponse()` also gives the status and headers. */

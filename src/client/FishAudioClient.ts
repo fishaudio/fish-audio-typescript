@@ -101,7 +101,7 @@ export class FishAudioClient {
      * Sends a request to an API operation that has no method in this SDK yet,
      * with the client's key, headers and errors. `await` it for a JSON response.
      * For any other, such as audio, `withRawResponse()` gives the `body` as
-     * bytes. A GET is sent again as `client.agents` does it; any other method is
+     * an `ArrayBuffer`. A GET is sent again as `client.agents` does it; any other method is
      * sent once.
      *
      * @example
