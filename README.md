@@ -490,6 +490,72 @@ fishAudio.user.get_api_credit()
 fishAudio.user.get_package()
 ```
 
+### Webhooks
+
+A voice agent sends requests to your server: [webhooks](https://docs.fish.audio/agents/monitor/webhooks) when a call ends or its analysis is ready, a request before an inbound call is answered, and [webhook-tool](https://docs.fish.audio/agents/build/webhook-tools) requests during a call. `fish-audio/webhooks` checks that a request comes from Fish Audio and gives you its content. It needs the signing secret of the endpoint or the tool, not an API key, and runs on Node.js, Bun, Workers and the Next.js edge runtime.
+
+In a Next.js route handler:
+
+<!-- example: skip needs a request from the platform -->
+```typescript
+// app/fish/webhooks/route.ts
+import { unwrap, WebhookSignatureError } from "fish-audio/webhooks";
+
+export async function POST(req: Request) {
+    try {
+        // The raw body: the signature cannot be checked on `await req.json()`.
+        const event = await unwrap(await req.arrayBuffer(), req.headers, {
+            secret: process.env.FISH_WEBHOOK_SECRET!,
+        });
+        if (event.kind === "call.ended") {
+            console.log(event.payload.session.session_id, event.payload.ended_reason);
+        }
+        return new Response(null, { status: 204 });
+    } catch (error) {
+        if (error instanceof WebhookSignatureError) return new Response(null, { status: 401 });
+        throw error;
+    }
+}
+```
+
+In Express 5, with `express.raw()` on these routes and before any `express.json()`:
+
+<!-- example: skip needs a web framework and a request from the platform -->
+```typescript
+import express from "express";
+import { unwrap, verify, WebhookSignatureError, type InboundCallResponse } from "fish-audio/webhooks";
+
+const customers: Record<string, string> = { "+15551234567": "Ada" }; // swap for your database
+
+const app = express();
+app.use("/fish", express.raw({ type: "*/*" })); // req.body is the raw body
+
+app.post("/fish/inbound", async (req, res) => {
+    const event = await unwrap(req.body, req.headers, { secret: process.env.FISH_INBOUND_SECRET! });
+    const customer = customers[event.payload.call.caller_number];
+    const answer: InboundCallResponse = { dynamic_variables: customer ? { customer_name: customer } : {} };
+    res.json(answer);
+});
+
+app.post("/fish/tools/lookup-order", async (req, res) => {
+    const args = await verify(req.body, req.headers, { secret: process.env.FISH_TOOL_SECRET! });
+    res.json({ order: args.order_number, status: "shipped" });
+});
+
+app.use("/fish", (error: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (error instanceof WebhookSignatureError) res.sendStatus(401);
+    else next(error);
+});
+
+app.listen(3000);
+```
+
+- `unwrap()` returns an event: `kind` is its name (`call.ended`, `call.analyzed`, `call.llm_fallback`, `phone_call.dial_finished` or `call.inbound`) and `payload` the body as it was sent. An event that is newer than your SDK version has the kind `"unknown"` and does not throw.
+- `verify()` returns the body of a webhook-tool request: the parsed JSON, `null` when it is empty, or the text when its content type is not JSON. The signature covers the body only. Do not rely on a value in the URL of a tool, and prefer POST to GET.
+- `WebhookSignatureError` means that the request is not proven to come from Fish Audio, or is older than 5 minutes. `WebhookPayloadError` means that the signature is right and the body is not what the function reads. Both are a `WebhookError`.
+- While you rotate a secret, requests are signed with the old and the new one. Either works, so you can deploy the new secret at any time in that window.
+- The same webhook can arrive more than once. Store `payload.event_id` and skip the ones you have seen. (`call.inbound` has no `event_id`.)
+
 ### Errors
 
 An HTTP request the API refuses throws a subclass of `FishAudioError` for its status, with the API's reason as the message (`HTTP 404: Model not found`) and `statusCode`, `body` and `rawResponse`:

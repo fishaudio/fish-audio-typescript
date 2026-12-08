@@ -1,0 +1,69 @@
+// The verifier against the vectors shared with fish-audio-python.
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import * as webhooks from "../src/webhooks.js";
+
+interface Vector {
+    name: string;
+    call: "unwrap" | "verify";
+    now: number;
+    secret: string;
+    headers: Record<string, string>;
+    body: string | object;
+    expect: { error?: "signature" | "payload" | "usage" };
+}
+
+const file = readFileSync(new URL("./webhook-vectors.json", import.meta.url));
+// tests/unit/test_webhooks.py in fish-audio-python pins the same value.
+// Change the file and the value in both repositories.
+const FILE_SHA256 = "174122ea5bab8103165caf06015a816b324c14588a373e94882f6c867b22f85c";
+
+const vectors: Vector[] = JSON.parse(file.toString()).vectors;
+
+const errors = {
+    signature: webhooks.WebhookSignatureError,
+    payload: webhooks.WebhookPayloadError,
+    usage: TypeError,
+};
+
+describe("webhooks", () => {
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    it("uses the shared vectors", () => {
+        expect(createHash("sha256").update(file).digest("hex")).toBe(FILE_SHA256);
+    });
+
+    it.each(vectors.map((vector) => [vector.name, vector] as const))(
+        "%s",
+        async (_name, vector) => {
+            vi.useFakeTimers({ now: vector.now * 1000, toFake: ["Date"] });
+            const { body, headers, secret } = vector;
+            const raw = typeof body === "string" ? new TextEncoder().encode(body) : (body as never);
+            const result = webhooks[vector.call](raw, headers, { secret });
+            if (vector.expect.error) {
+                await expect(result).rejects.toBeInstanceOf(errors[vector.expect.error]);
+                return;
+            }
+            const value = await result;
+            expect(vector.call === "unwrap" ? value : { body: value }).toEqual(vector.expect);
+        },
+    );
+
+    it("says what to do when the body was already parsed", async () => {
+        const parsed = { event: "call.ended" } as never;
+        await expect(webhooks.unwrap(parsed, {}, { secret: "secret" })).rejects.toThrow(/not Object.*express\.raw/);
+    });
+
+    it("returns what it verified when the Buffer is part of a pool that is reused meanwhile", async () => {
+        const vector = vectors.find((v) => v.name === "captured from the platform: POST tool request")!;
+        vi.useFakeTimers({ now: vector.now * 1000, toFake: ["Date"] });
+        const pool = Buffer.from(`other request${vector.body as string}other request`);
+        const slice = pool.subarray(13, pool.length - 13);
+        const result = webhooks.verify(slice, vector.headers, { secret: vector.secret });
+        pool.fill(" ");
+        await expect(result).resolves.toEqual((vector.expect as { body: unknown }).body);
+    });
+});

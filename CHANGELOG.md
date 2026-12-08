@@ -5,6 +5,10 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ## [Unreleased]
 
+### Features
+
+- **`fish-audio/webhooks` verifies the requests a voice agent sends to your server.** `unwrap()` takes the raw body and the headers of a webhook or an inbound-call request and returns `{ kind, payload }`; `verify()` does the same for a webhook-tool request and returns its body. A wrong signature throws `WebhookSignatureError`; a signed body that is not what the function reads throws `WebhookPayloadError`. Both secrets of a rotation are accepted. It needs no API key and runs on Node.js, Bun, Workers and other runtimes with Web Crypto. Importing it does not load the rest of the SDK.
+
 ### Fixes
 
 - **An `apiKey` given as a function or a promise now authenticates HTTP requests.** `new FishAudioClient({ apiKey: async () => readKeyFromVault() })` compiled and worked for `convertRealtime()`, but `textToSpeech.convert()`, `speechToText.convert()`, `voices.*`, `voices.ivc.create()` and `user.*` were sent without `Authorization` and failed with 401. Now the key is resolved like a function in `headers`. A key function is called for each attempt, retries included, so it can return a rotated key; a promise gives the same key each time. The function or promise gives the bare key, and the SDK adds `Bearer `. A key function that throws rejects the call; one that returns `undefined` sends no `Authorization`. The `Authorization` sent is chosen as for a string key, first match wins: a per-call `Authorization` header (`null` sends none), a per-call `apiKey`, the client's `apiKey`, a client-level `Authorization` header. `FISH_API_KEY` is read only when the client has no `apiKey`. A key function that is overridden is not called.
