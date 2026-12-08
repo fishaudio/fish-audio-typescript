@@ -1,3 +1,5 @@
+import { Supplier } from "./fetcher/Supplier.js";
+
 /**
  * Single-value headers the SDK sets on HTTP requests itself, by lowercase name,
  * in the SDK's spelling. (The fetcher sets Content-Type from the body and
@@ -46,4 +48,30 @@ export function mergeOnlyDefinedHeaders<THeaderValue>(
     }
 
     return result;
+}
+
+/**
+ * The SDK's `Authorization` for an HTTP request: the call's `apiKey`, else the
+ * client's, else `undefined` (a client-level `Authorization` header is then sent).
+ *
+ * A client key given as a promise or a function becomes a header function, so
+ * the fetcher resolves it where it resolves every other header function: once
+ * per attempt, after the request is built. A key that resolves to `undefined`
+ * sends no `Authorization`; one that throws rejects the call. A per-call
+ * `Authorization` header replaces this one before it is called.
+ */
+export function authorizationHeader(
+    requestApiKey: string | undefined,
+    clientApiKey: Supplier<string | undefined>,
+): string | (() => Promise<string | undefined>) | undefined {
+    if (requestApiKey != null) {
+        return `Bearer ${requestApiKey}`;
+    }
+    if (clientApiKey == null || typeof clientApiKey === "string") {
+        return clientApiKey != null ? `Bearer ${clientApiKey}` : undefined;
+    }
+    return async () => {
+        const key = await Supplier.get(clientApiKey);
+        return key != null ? `Bearer ${key}` : undefined;
+    };
 }

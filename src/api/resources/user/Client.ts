@@ -1,6 +1,6 @@
 import * as environments from "../../../environments.js";
 import * as core from "../../../core/index.js";
-import { mergeHeaders, mergeOnlyDefinedHeaders } from "../../../core/headers.js";
+import { authorizationHeader, mergeHeaders, mergeOnlyDefinedHeaders } from "../../../core/headers.js";
 import * as errors from "../../../errors/index.js";
 import * as apiErrors from "../../../api/errors/index.js";
 import { APICreditResponse } from "./types/APICreditResponse.js";
@@ -55,8 +55,7 @@ export class User {
     }
 
     private async __get_api_credit(requestOptions?: User.RequestOptions): Promise<core.WithRawResponse<APICreditResponse>> {
-        const _apiKey = requestOptions?.apiKey ?? (await core.Supplier.get(this._options?.apiKey));
-        const _authHeader = _apiKey != null ? `Bearer ${_apiKey}` : undefined;
+        const _authHeader = authorizationHeader(requestOptions?.apiKey, this._options?.apiKey);
 
         let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
             this._options?.headers,
@@ -103,8 +102,7 @@ export class User {
     }
 
     private async __get_package(requestOptions?: User.RequestOptions): Promise<core.WithRawResponse<PackageResponse>> {
-        const _apiKey = requestOptions?.apiKey ?? (await core.Supplier.get(this._options?.apiKey));
-        const _authHeader = _apiKey != null ? `Bearer ${_apiKey}` : undefined;
+        const _authHeader = authorizationHeader(requestOptions?.apiKey, this._options?.apiKey);
 
         let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
             this._options?.headers,

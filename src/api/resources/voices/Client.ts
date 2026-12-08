@@ -1,6 +1,6 @@
 import * as environments from "../../../environments.js";
 import * as core from "../../../core/index.js";
-import { mergeHeaders, mergeOnlyDefinedHeaders } from "../../../core/headers.js";
+import { authorizationHeader, mergeHeaders, mergeOnlyDefinedHeaders } from "../../../core/headers.js";
 import * as errors from "../../../errors/index.js";
 import * as apiErrors from "../../../api/errors/index.js";
 import { Ivc } from "./ivc/Client.js";
@@ -84,8 +84,7 @@ export class Voices {
                 _queryParams[key] = value;
             }
         }
-        const _apiKey = requestOptions?.apiKey ?? (await core.Supplier.get(this._options?.apiKey));
-        const _authHeader = _apiKey != null ? `Bearer ${_apiKey}` : undefined;
+        const _authHeader = authorizationHeader(requestOptions?.apiKey, this._options?.apiKey);
 
         let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
             this._options?.headers,
@@ -142,8 +141,7 @@ export class Voices {
         voiceId: string,
         requestOptions?: Voices.RequestOptions,
     ): Promise<core.WithRawResponse<ModelEntity>> {
-        const _apiKey = requestOptions?.apiKey ?? (await core.Supplier.get(this._options?.apiKey));
-        const _authHeader = _apiKey != null ? `Bearer ${_apiKey}` : undefined;
+        const _authHeader = authorizationHeader(requestOptions?.apiKey, this._options?.apiKey);
 
         let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
             this._options?.headers,
@@ -200,8 +198,7 @@ export class Voices {
         voiceId: string,
         requestOptions?: Voices.RequestOptions,
     ): Promise<core.WithRawResponse<DeleteVoiceResponse>> {
-        const _apiKey = requestOptions?.apiKey ?? (await core.Supplier.get(this._options?.apiKey));
-        const _authHeader = _apiKey != null ? `Bearer ${_apiKey}` : undefined;
+        const _authHeader = authorizationHeader(requestOptions?.apiKey, this._options?.apiKey);
 
         let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
             this._options?.headers,
@@ -264,8 +261,6 @@ export class Voices {
         request: UpdateModelRequest,
         requestOptions?: Voices.RequestOptions,
     ): Promise<core.WithRawResponse<UpdateVoiceResponse>> {
-        // Before any file is read, so a key that fails leaves a stream unread.
-        const _apiKey = requestOptions?.apiKey ?? (await core.Supplier.get(this._options?.apiKey));
         const _request = await core.newFormData();
         if (request.title != null) {
             _request.append("title", request.title);
@@ -288,7 +283,7 @@ export class Voices {
         }
 
         const _maybeEncodedRequest = await _request.getRequest();
-        const _authHeader = _apiKey != null ? `Bearer ${_apiKey}` : undefined;
+        const _authHeader = authorizationHeader(requestOptions?.apiKey, this._options?.apiKey);
 
         let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
             this._options?.headers,

@@ -1,6 +1,6 @@
 import * as environments from "../../../environments.js";
 import * as core from "../../../core/index.js";
-import { mergeHeaders, mergeOnlyDefinedHeaders } from "../../../core/headers.js";
+import { authorizationHeader, mergeHeaders, mergeOnlyDefinedHeaders } from "../../../core/headers.js";
 import * as errors from "../../../errors/index.js";
 import * as apiErrors from "../../../api/errors/index.js";
 import { STTRequest } from "./requests/STTRequest.js";
@@ -78,8 +78,6 @@ export class SpeechToText {
         request: STTRequest,
         requestOptions?: SpeechToText.RequestOptions,
     ): Promise<core.WithRawResponse<STTResponse>> {
-        // Before any file is read, so a key that fails leaves a stream unread.
-        const _apiKey = requestOptions?.apiKey ?? (await core.Supplier.get(this._options?.apiKey));
         const _request = await core.newFormData();
         await _request.appendFile("audio", request.audio);
 
@@ -117,7 +115,7 @@ export class SpeechToText {
         }
 
         const _maybeEncodedRequest = await _request.getRequest();
-        const _authHeader = _apiKey != null ? `Bearer ${_apiKey}` : undefined;
+        const _authHeader = authorizationHeader(requestOptions?.apiKey, this._options?.apiKey);
 
         let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
             this._options?.headers,
