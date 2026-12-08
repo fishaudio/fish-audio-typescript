@@ -14,7 +14,7 @@ import { toFishAudioError } from "../../errors/toFishAudioError.js";
  * - `s3-pro`: S3 Pro, the SDK default.
  * - `s2.1-pro`: S2.1 Pro, the SDK default before `s3-pro`.
  * - `s3-pro-free`: free tier of `s3-pro`, the same model at $0 under fair-use limits.
- * - `s2.1-pro-free`: earlier name of `s3-pro-free`, still accepted and served by it.
+ * - `s2.1-pro-free`: replaced by `s3-pro-free`; send `s3-pro-free` instead.
  * - `drama-3`: expressive model directed in plain language.
  * - `s2-pro`: previous generation.
  * - `s1`: deprecated, retires on 2026-12-31; requests that specify it are then

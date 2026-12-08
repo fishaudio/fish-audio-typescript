@@ -43,7 +43,7 @@ const fishAudio = new FishAudioClient({apiKey: "your_api_key", baseUrl: "https:/
 | `s3-pro` | S3 Pro (default) |
 | `s2.1-pro` | S2.1 Pro, the default before `s3-pro` |
 | `s3-pro-free` | Free tier of `s3-pro`: the same model at $0 under fair-use limits |
-| `s2.1-pro-free` | Earlier name of `s3-pro-free`, still accepted and served by it |
+| `s2.1-pro-free` | Replaced by `s3-pro-free`; send `s3-pro-free` instead |
 | `drama-3` | Expressive model you direct in plain language |
 | `s2-pro` | Previous generation |
 | `s1` | Deprecated, retires on 2026-12-31; requests that specify it are then served by `s3-pro` |
