@@ -282,10 +282,13 @@ describe("client.agents.tests.batches.wait", () => {
     const batch = (completed: boolean, runs: unknown[] = []) => json(200, { batch_id: "b", completed, failed: 1, runs });
 
     it("polls without the runs until the batch is complete, then returns it with them", async () => {
-        answer(batch(false), json(503, {}), batch(false), batch(true), batch(true, [{ run_id: "r", status: "failed" }]));
+        const runs = [{ run_id: "r", status: "failed" }];
+        // The fourth answer, with the runs, is older than the third.
+        answer(batch(false), json(503, {}), batch(true), batch(false), batch(true), batch(true, runs));
         const result = await settle(client.agents.tests.batches.wait("a", "b"));
-        expect(result.runs).toEqual([{ run_id: "r", status: "failed" }]);
-        expect([0, 1, 2, 3, 4].map((call) => sent(call).url.search)).toEqual([...Array(4).fill("?include_runs=false"), ""]);
+        expect(result.runs).toEqual(runs);
+        const poll = "?include_runs=false";
+        expect([0, 1, 2, 3, 4, 5].map((call) => sent(call).url.search)).toEqual([poll, poll, poll, "", poll, ""]);
     });
 
     it("gives up after its timeout, and at once when the caller aborts", async () => {

@@ -496,7 +496,7 @@ fishAudio.user.get_package()
 
 #### Create an agent
 
-This agent answers from a knowledge source and looks up orders on your server. `publish` puts it live; until then it takes no conversations.
+This agent answers from a knowledge source and looks up orders on your server. `publish` puts it live; before that, `sessions.create` answers 409.
 
 <!-- example: skip creates an agent, which the runner does not delete -->
 ```typescript
@@ -535,32 +535,38 @@ const agent = await fishAudio.agents.create({
 });
 
 await fishAudio.agents.publish(agent.agent_id);
-console.log(agent.agent_id);
+console.log(`FISH_AGENT_ID=${agent.agent_id}`); // the examples below read it from the environment
 ```
 
 To change it later, send only the fields that change, then publish again:
 
 <!-- example: skip changes the agent you name -->
 ```typescript
+const agentId = process.env.FISH_AGENT_ID!;
 await fishAudio.agents.config.update(agentId, { voice: { speed: 1.1 } });
 await fishAudio.agents.publish(agentId);
 ```
 
 #### Start a conversation
 
-Make one session per conversation in a route of your server, and return it to the browser as it is. Check who is asking first: conversations are billed to you.
+Make one session per conversation in a route of your server, and return it to the browser as it is. Conversations are billed to you, so check who is asking first.
 
 <!-- example: skip needs a web server -->
 ```typescript
 // app/api/voice-session/route.ts (Next.js)
 import { FishAudioClient } from "fish-audio";
+import { getUser } from "@/lib/auth"; // your sign-in check
 
 const fishAudio = new FishAudioClient();
 
-export async function POST() {
+export async function POST(request: Request) {
+    const user = await getUser(request);
+    if (!user) {
+        return Response.json({ error: "Sign in first" }, { status: 401 });
+    }
     const session = await fishAudio.agents.sessions.create({
         agent_id: process.env.FISH_AGENT_ID!,
-        end_user_id: "user_42", // your id for the signed-in user
+        end_user_id: user.id,
     });
     return Response.json(session);
 }
@@ -572,8 +578,14 @@ In the browser, the [web SDK](https://docs.fish.audio/agents/deploy/web-sdk) joi
 ```typescript
 import { AgentSession } from "@fishaudio/agent-client";
 
-const response = await fetch("/api/voice-session", { method: "POST" });
-const session = await AgentSession.start({ sessionToken: await response.json() });
+// Call it from a click: the browser then asks for the microphone.
+async function startCall() {
+    const response = await fetch("/api/voice-session", { method: "POST" });
+    if (!response.ok) {
+        throw new Error(`No session: HTTP ${response.status}`);
+    }
+    return AgentSession.start({ sessionToken: await response.json() });
+}
 ```
 
 #### Read conversations and recordings
@@ -587,21 +599,27 @@ const fishAudio = new FishAudioClient();
 
 for await (const { session_id } of fishAudio.agents.sessions.list({ status: "completed" })) {
     const session = await fishAudio.agents.sessions.get(session_id);
-    console.log(session.duration_seconds, session.analysis?.summary);
+    console.log(session_id, session.duration_seconds, session.analysis?.summary);
+}
+```
 
-    const recording = await fishAudio.agents.sessions.getRecording(session_id);
-    for (const track of recording.tracks) {
-        console.log(track.role, track.url); // "agent" or "user"; the link expires
-    }
+A recording has one track per speaker. A session that was not recorded answers 404:
+
+<!-- example: skip needs a session with a recording -->
+```typescript
+const recording = await fishAudio.agents.sessions.getRecording(sessionId);
+for (const track of recording.tracks) {
+    console.log(track.role, track.url); // "agent" or "user"; the link expires
 }
 ```
 
 #### Test an agent
 
-A test gives the agent a conversation and says what its reply must do. `wait` returns when every run has finished. A failed test does not throw, so a CI job checks the counts. Runs are billed.
+A test gives the agent a conversation and says what its reply must do. Create it once:
 
 <!-- example: skip creates a test, which the runner does not delete -->
 ```typescript
+const agentId = process.env.FISH_AGENT_ID!;
 await fishAudio.agents.tests.create({
     name: "Knows the return policy",
     conversation: [{ role: "user", text: "Can I return my shoes after two weeks?" }],
@@ -610,7 +628,13 @@ await fishAudio.agents.tests.create({
     failure_examples: ["I don't know."],
     agent_ids: [agentId],
 });
+```
 
+Then run all tests of the agent, for example in CI before you publish. `wait` returns when every run has finished. A failed test does not throw, so check the counts. Runs are billed.
+
+<!-- example: skip needs an agent with a test -->
+```typescript
+const agentId = process.env.FISH_AGENT_ID!;
 const { batch_id } = await fishAudio.agents.tests.batches.create(agentId, { all: true });
 const batch = await fishAudio.agents.tests.batches.wait(agentId, batch_id);
 
@@ -623,9 +647,9 @@ if (batch.passed !== batch.run_count) {
 #### Requests and types
 
 - Fields have the names of the [API reference](https://docs.fish.audio/api-reference/introduction). The types are in one namespace: `import type { agents } from "fish-audio"`, then `agents.AgentConfig`.
-- Reads are sent again after a failed connection, 408, 429 or 5xx (`maxRetries`, 2 by default). Writes are sent once, so nothing is created twice. `agents.calls.create()`, which places a phone call, is sent again with the same `Idempotency-Key`, so the phone rings once.
+- Reads are sent again after a failed connection, 408, 429 or 5xx (`maxRetries`, 2 by default), unless the API asks for a wait of more than 60 s. Writes are sent once, so nothing is created twice. `agents.calls.create()`, which places a phone call, is sent again with the same `Idempotency-Key`, so the phone rings once.
 - The last argument of each method has the options of the call, such as `timeoutInSeconds`, `abortSignal` and `headers`. `queryParams` and `bodyParams` add a field that your version of the SDK does not have yet.
-- `fishAudio.request("GET", "/v1/agent/templates")` calls an endpoint that your version of the SDK does not have yet.
+- `fishAudio.request("GET", "/v1/new/endpoint")` calls an endpoint that your version of the SDK does not have yet.
 
 ### Errors
 

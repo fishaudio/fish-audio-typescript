@@ -94,7 +94,7 @@ export class FishAudioClient {
      * method is sent once.
      *
      * @example
-     *     const templates = await client.request("GET", "/v1/agent/templates", { query: { page_size: 10 } });
+     *     const result = await client.request("GET", "/v1/new/endpoint", { query: { page_size: 10 } });
      */
     public request<T = unknown>(
         method: string,

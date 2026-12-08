@@ -148,7 +148,7 @@ export class HttpClient {
                 return { response, text: await response.text() };
             } catch (readError) {
                 // The status of a failed request is known, so it is reported without its body.
-                if (response.ok || caller?.aborted) {
+                if (response.ok) {
                     throw readError;
                 }
                 return { response, text: "", readError };
@@ -322,7 +322,7 @@ function encodeForm(fields: Record<string, unknown>): FormData {
 
 /** A `File` made without a `type` is sent as binary, which the API refuses for a text file. */
 function withTextType(file: File): File {
-    const type = /\.(md|markdown)$/i.test(file.name) ? "text/markdown" : /\.txt$/i.test(file.name) ? "text/plain" : "";
+    const type = /\.(md|markdown)$/i.test(file.name) ? "text/markdown" : /\.(txt|text)$/i.test(file.name) ? "text/plain" : "";
     return file.type === "" && type !== "" ? new File([file], file.name, { type }) : file;
 }
 

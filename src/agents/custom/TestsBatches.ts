@@ -15,7 +15,7 @@ export class TestsBatches extends GeneratedTestsBatches {
      *
      * @param options - `timeoutInSeconds` is for the whole wait here, 1800 by
      *     default. When it passes, the call throws a `FishAudioTimeoutError` and
-     *     the batch goes on running.
+     *     the batch goes on running. A request under way is not cut short.
      *
      * @example
      *     const { batch_id } = await client.agents.tests.batches.create(agentId, { all: true });
@@ -29,7 +29,11 @@ export class TestsBatches extends GeneratedTestsBatches {
         while (true) {
             const { completed } = await this.get(agentId, batchId, { include_runs: false }, requestOptions);
             if (completed) {
-                return this.get(agentId, batchId, {}, requestOptions);
+                const batch = await this.get(agentId, batchId, {}, requestOptions);
+                // The second read can be older than the first.
+                if (batch.completed) {
+                    return batch;
+                }
             }
             const remaining = deadline - Date.now();
             if (remaining <= 0) {
