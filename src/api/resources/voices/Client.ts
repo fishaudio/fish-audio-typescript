@@ -1,6 +1,6 @@
 import * as environments from "../../../environments.js";
 import * as core from "../../../core/index.js";
-import { authorizationHeader, mergeHeaders, mergeOnlyDefinedHeaders } from "../../../core/headers.js";
+import { authorizationHeader, handleRejectionsLater, mergeHeaders, mergeOnlyDefinedHeaders } from "../../../core/headers.js";
 import * as errors from "../../../errors/index.js";
 import * as apiErrors from "../../../api/errors/index.js";
 import { Ivc } from "./ivc/Client.js";
@@ -49,6 +49,7 @@ export class Voices {
 
     constructor(_options: Voices.Options = {}) {
         this._options = _options;
+        handleRejectionsLater(_options.headers, _options.apiKey);
     }
 
     public get ivc(): Ivc {
@@ -78,6 +79,7 @@ export class Voices {
         request: ModelListRequest = {},
         requestOptions?: Voices.RequestOptions,
     ): Promise<core.WithRawResponse<ModelListResponse>> {
+        handleRejectionsLater(requestOptions?.headers);
         const _queryParams: Record<string, string | string[] | object | object[] | null> = {};
         for (const [key, value] of Object.entries(request)) {
             if (value != null) {
@@ -141,6 +143,7 @@ export class Voices {
         voiceId: string,
         requestOptions?: Voices.RequestOptions,
     ): Promise<core.WithRawResponse<ModelEntity>> {
+        handleRejectionsLater(requestOptions?.headers);
         const _authHeader = authorizationHeader(requestOptions?.apiKey, this._options?.apiKey);
 
         let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
@@ -198,6 +201,7 @@ export class Voices {
         voiceId: string,
         requestOptions?: Voices.RequestOptions,
     ): Promise<core.WithRawResponse<DeleteVoiceResponse>> {
+        handleRejectionsLater(requestOptions?.headers);
         const _authHeader = authorizationHeader(requestOptions?.apiKey, this._options?.apiKey);
 
         let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
@@ -261,6 +265,7 @@ export class Voices {
         request: UpdateModelRequest,
         requestOptions?: Voices.RequestOptions,
     ): Promise<core.WithRawResponse<UpdateVoiceResponse>> {
+        handleRejectionsLater(requestOptions?.headers);
         const _request = await core.newFormData();
         if (request.title != null) {
             _request.append("title", request.title);

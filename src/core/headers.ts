@@ -75,3 +75,22 @@ export function authorizationHeader(
         return key != null ? `Bearer ${key}` : undefined;
     };
 }
+
+/**
+ * Marks a promise given as a header value or an API key as handled, so that a
+ * rejection before the SDK awaits it, or in a call that never awaits it (one
+ * aborted early), does not end the process as an unhandled rejection. The
+ * promise itself is kept: a call that awaits it still fails with its error.
+ */
+export function handleRejectionsLater(
+    headers: Record<string, unknown> | null | undefined,
+    apiKey?: unknown,
+): void {
+    // Only plain values: a getter is left to be read once, where the request is built.
+    const values = Object.values(Object.getOwnPropertyDescriptors(headers ?? {})).map((property) => property.value);
+    for (const value of [apiKey, ...values]) {
+        if (value != null && typeof (value as PromiseLike<unknown>).then === "function") {
+            (value as PromiseLike<unknown>).then(undefined, () => {});
+        }
+    }
+}

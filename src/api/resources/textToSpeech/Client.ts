@@ -1,6 +1,6 @@
 import * as environments from "../../../environments.js";
 import * as core from "../../../core/index.js";
-import { authorizationHeader, mergeHeaders, mergeOnlyDefinedHeaders } from "../../../core/headers.js";
+import { authorizationHeader, handleRejectionsLater, mergeHeaders, mergeOnlyDefinedHeaders } from "../../../core/headers.js";
 import * as errors from "../../../errors/index.js";
 import * as apiErrors from "../../../api/errors/index.js";
 import { TTSRequest } from "./requests/TTSRequest.js";
@@ -65,6 +65,7 @@ export class TextToSpeech {
 
     constructor(_options: TextToSpeech.Options = {}) {
         this._options = _options;
+        handleRejectionsLater(_options.headers, _options.apiKey);
     }
 
     /**
@@ -85,6 +86,7 @@ export class TextToSpeech {
         request: TTSRequest,
         requestOptions?: TextToSpeech.RequestOptions,
     ): Promise<core.WithRawResponse<ReadableStream<Uint8Array>>> {
+        handleRejectionsLater(requestOptions?.headers);
         const _authHeader = authorizationHeader(requestOptions?.apiKey, this._options?.apiKey);
 
         let _headers: core.Fetcher.Args["headers"] = mergeHeaders(

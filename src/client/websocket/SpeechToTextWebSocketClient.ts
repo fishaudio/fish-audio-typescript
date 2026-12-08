@@ -5,6 +5,7 @@ import { withUserAgent } from "../../core/userAgent.js";
 import { FishAudioError } from "../../errors/FishAudioError.js";
 import { DEFAULT_REALTIME_STT_MODEL, RealtimeSTTStream } from "./RealtimeSTTStream.js";
 import { handshakeHeaders } from "./handshakeHeaders.js";
+import { handleRejectionsLater } from "../../core/headers.js";
 import type { RealtimeSTTAudioInput, RealtimeSTTRequest, RealtimeSTTRequestOptions } from "./realtimeSTTTypes.js";
 import { realtimeUrl } from "./realtimeUrl.js";
 
@@ -52,6 +53,7 @@ export class SpeechToTextWebSocket extends SpeechToText {
         audioStream: Iterable<RealtimeSTTAudioInput> | AsyncIterable<RealtimeSTTAudioInput>,
         requestOptions: RealtimeSTTRequestOptions = {},
     ): RealtimeSTTStream {
+        handleRejectionsLater(requestOptions.headers);
         // Read once: the handshake and the check of the serving model must agree,
         // also when the caller changes the request object afterwards.
         const model = request.model ?? DEFAULT_REALTIME_STT_MODEL;

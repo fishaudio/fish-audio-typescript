@@ -116,3 +116,33 @@ describe.each(hanging)("stopped while %s is pending", (_name, client) => {
         expect(unhandled).toEqual([]);
     });
 });
+
+describe("a promise given as an API key or a header value", () => {
+    const rejectsSoon = (message: string, ms: number) => sleep(ms).then(() => Promise.reject(new Error(message)));
+
+    it("rejecting after a call that was aborted before it started leaves no unhandled rejection", async () => {
+        const controller = new AbortController();
+        controller.abort();
+        const call = new FishAudioClient({ baseUrl, apiKey: "k" }).user.get_api_credit({
+            abortSignal: controller.signal,
+            headers: { "X-Trace": rejectsSoon("late header", 15) },
+        });
+        expect(await failureWithin(call, 200)).toBeInstanceOf(FishAudioError);
+        await sleep(60);
+        expect(unhandled).toEqual([]);
+    });
+
+    it("rejecting before the SDK awaits it leaves no unhandled rejection", async () => {
+        const client = new FishAudioClient({ baseUrl: () => sleep(50).then(() => baseUrl), apiKey: rejectsSoon("vault down", 5) });
+        const call = client.user.get_api_credit();
+        await sleep(20);
+        expect(unhandled).toEqual([]);
+        await call.catch(() => {});
+    });
+
+    it("still fails the call that awaits it, with its error", async () => {
+        const client = new FishAudioClient({ baseUrl: () => sleep(50).then(() => baseUrl), apiKey: rejectsSoon("vault down", 5) });
+        await expect(client.user.get_api_credit()).rejects.toThrow("vault down");
+        expect(received).toBe(0);
+    });
+});
