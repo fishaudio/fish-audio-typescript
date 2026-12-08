@@ -670,7 +670,7 @@ export interface AgentSession {
     participant_identity?: string | null | undefined;
     agent_participant_identity?: string | null | undefined;
     agent_joined_at?: string | null | undefined;
-    metadata?: Record<string, JsonValue> | undefined;
+    metadata?: Record<string, unknown> | undefined;
     content_purged_at?: string | null | undefined;
     keypad_menu?: AgentSessionKeypadMenu | null | undefined;
     /** The stretches of the session that were billed at the silence rate, oldest first, never overlapping. Each lies inside the seconds billed at the agent rate. Their time adds up to silence_duration_seconds in whole seconds, except for a silence whose position was not recorded, which has no window. Empty when silence_duration_seconds is null. */
@@ -740,8 +740,8 @@ export interface AgentSessionCreatePayload {
     dynamic_variables?: Record<string, string | number | boolean> | null | undefined;
     /** Your identifier for the end user, stored verbatim. Returned on session reads and webhooks, and filterable with `GET /v1/agent/sessions?end_user_id=`. */
     end_user_id?: string | null | undefined;
-    metadata?: Record<string, JsonValue> | null | undefined;
-    llm_extra_body?: Record<string, JsonValue> | null | undefined;
+    metadata?: Record<string, unknown> | null | undefined;
+    llm_extra_body?: Record<string, unknown> | null | undefined;
     tool_events?: boolean | undefined;
     record_audio?: boolean | null | undefined;
 }
@@ -1001,7 +1001,7 @@ export interface AgentSessionSummary {
     participant_identity?: string | null | undefined;
     agent_participant_identity?: string | null | undefined;
     agent_joined_at?: string | null | undefined;
-    metadata?: Record<string, JsonValue> | undefined;
+    metadata?: Record<string, unknown> | undefined;
     content_purged_at?: string | null | undefined;
     keypad_menu?: AgentSessionKeypadMenu | null | undefined;
 }
@@ -1354,8 +1354,6 @@ export interface ConversationInitWebhookPayload {
     timeout_seconds?: number | undefined;
 }
 
-export type JsonValue = unknown;
-
 export interface KnowledgeSource {
     knowledge_source_id: string;
     workspace_id: string;
@@ -1429,8 +1427,8 @@ export interface PhoneCallCreatePayload {
     to_number: string;
     dynamic_variables?: Record<string, string | number | boolean> | null | undefined;
     overrides?: AgentSessionOverridesPayload | null | undefined;
-    metadata?: Record<string, JsonValue> | null | undefined;
-    llm_extra_body?: Record<string, JsonValue> | null | undefined;
+    metadata?: Record<string, unknown> | null | undefined;
+    llm_extra_body?: Record<string, unknown> | null | undefined;
     /** Custom SIP headers for this call's INVITE, imported SIP numbers only. Same rules as the number's termination_headers, and merged over them. */
     sip_headers?: Record<string, string> | null | undefined;
 }
