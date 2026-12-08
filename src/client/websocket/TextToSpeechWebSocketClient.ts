@@ -8,6 +8,7 @@ import { withUserAgent } from "../../core/userAgent.js";
 import { TTSRequest } from "../../api/resources/textToSpeech/requests/TTSRequest.js";
 import { Backends } from "../../api/resources/textToSpeech/Client.js";
 import { handshakeHeaders } from "./handshakeHeaders.js";
+import { handleRejectionsLater } from "../../core/headers.js";
 import { realtimeUrl } from "./realtimeUrl.js";
 import { warnIfDeprecatedModel } from "../../api/resources/deprecatedModels.js";
 
@@ -99,6 +100,7 @@ export class TextToSpeechWebSocket extends TextToSpeech {
         backend: Backends = "s3-pro",
         requestOptions: Pick<TextToSpeech.RequestOptions, "headers" | "timeoutInSeconds"> & { autoFlush?: boolean } = {},
     ): Promise<RealtimeConnection> {
+        handleRejectionsLater(requestOptions.headers);
         const apiKey = await core.Supplier.get(this._options.apiKey);
         if (!apiKey) {
             throw new Error("API key is required");

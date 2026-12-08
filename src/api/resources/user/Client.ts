@@ -1,6 +1,6 @@
 import * as environments from "../../../environments.js";
 import * as core from "../../../core/index.js";
-import { mergeHeaders, mergeOnlyDefinedHeaders } from "../../../core/headers.js";
+import { authorizationHeader, handleRejectionsLater, mergeHeaders, mergeOnlyDefinedHeaders } from "../../../core/headers.js";
 import * as errors from "../../../errors/index.js";
 import * as apiErrors from "../../../api/errors/index.js";
 import { APICreditResponse } from "./types/APICreditResponse.js";
@@ -39,6 +39,7 @@ export class User {
 
     constructor(_options: User.Options = {}) {
         this._options = _options;
+        handleRejectionsLater(_options.headers, _options.apiKey);
     }
 
     /**
@@ -55,12 +56,8 @@ export class User {
     }
 
     private async __get_api_credit(requestOptions?: User.RequestOptions): Promise<core.WithRawResponse<APICreditResponse>> {
-        const _authHeader =
-            requestOptions?.apiKey != null
-                ? `Bearer ${requestOptions.apiKey}`
-                : typeof this._options?.apiKey === "string"
-                    ? `Bearer ${this._options.apiKey}`
-                    : undefined;
+        handleRejectionsLater(requestOptions?.headers);
+        const _authHeader = authorizationHeader(requestOptions?.apiKey, this._options?.apiKey);
 
         let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
             this._options?.headers,
@@ -107,12 +104,8 @@ export class User {
     }
 
     private async __get_package(requestOptions?: User.RequestOptions): Promise<core.WithRawResponse<PackageResponse>> {
-        const _authHeader =
-            requestOptions?.apiKey != null
-                ? `Bearer ${requestOptions.apiKey}`
-                : typeof this._options?.apiKey === "string"
-                    ? `Bearer ${this._options.apiKey}`
-                    : undefined;
+        handleRejectionsLater(requestOptions?.headers);
+        const _authHeader = authorizationHeader(requestOptions?.apiKey, this._options?.apiKey);
 
         let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
             this._options?.headers,

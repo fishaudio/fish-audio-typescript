@@ -1,6 +1,6 @@
 import * as environments from "../../../environments.js";
 import * as core from "../../../core/index.js";
-import { mergeHeaders, mergeOnlyDefinedHeaders } from "../../../core/headers.js";
+import { authorizationHeader, handleRejectionsLater, mergeHeaders, mergeOnlyDefinedHeaders } from "../../../core/headers.js";
 import * as errors from "../../../errors/index.js";
 import * as apiErrors from "../../../api/errors/index.js";
 import { STTRequest } from "./requests/STTRequest.js";
@@ -40,6 +40,7 @@ export class SpeechToText {
 
     constructor(_options: SpeechToText.Options = {}) {
         this._options = _options;
+        handleRejectionsLater(_options.headers, _options.apiKey);
     }
 
     /**
@@ -78,6 +79,7 @@ export class SpeechToText {
         request: STTRequest,
         requestOptions?: SpeechToText.RequestOptions,
     ): Promise<core.WithRawResponse<STTResponse>> {
+        handleRejectionsLater(requestOptions?.headers);
         const _request = await core.newFormData();
         await _request.appendFile("audio", request.audio);
 
@@ -115,12 +117,7 @@ export class SpeechToText {
         }
 
         const _maybeEncodedRequest = await _request.getRequest();
-        const _authHeader =
-            requestOptions?.apiKey != null
-                ? `Bearer ${requestOptions.apiKey}`
-                : typeof this._options?.apiKey === "string"
-                    ? `Bearer ${this._options.apiKey}`
-                    : undefined;
+        const _authHeader = authorizationHeader(requestOptions?.apiKey, this._options?.apiKey);
 
         let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
             this._options?.headers,

@@ -1,5 +1,5 @@
 import * as environments from "../environments.js";
-import { mergeHeaders } from "../core/headers.js";
+import { handleRejectionsLater, mergeHeaders } from "../core/headers.js";
 import { Supplier } from "../core/index.js";
 import * as errors from "../errors/index.js";
 import { TextToSpeechWebSocket } from "./websocket/TextToSpeechWebSocketClient.js";
@@ -42,6 +42,7 @@ export class FishAudioClient {
     protected _user: User | undefined;
 
     constructor(_options: FishAudioClient.Options = {}) {
+        handleRejectionsLater(_options.headers, _options.apiKey);
         const apiKey = _options.apiKey ?? process.env.FISH_API_KEY;
         if (apiKey == null) {
             throw new errors.FishAudioError({

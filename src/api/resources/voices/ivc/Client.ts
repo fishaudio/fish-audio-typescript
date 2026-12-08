@@ -1,6 +1,6 @@
 import * as environments from "../../../../environments.js";
 import * as core from "../../../../core/index.js";
-import { mergeHeaders, mergeOnlyDefinedHeaders } from "../../../../core/headers.js";
+import { authorizationHeader, handleRejectionsLater, mergeHeaders, mergeOnlyDefinedHeaders } from "../../../../core/headers.js";
 import * as errors from "../../../../errors/index.js";
 import * as apiErrors from "../../../../api/errors/index.js";
 import { ModelEntity } from "../types/ModelEntity.js";
@@ -40,6 +40,7 @@ export class Ivc {
 
     constructor(_options: Ivc.Options = {}) {
         this._options = _options;
+        handleRejectionsLater(_options.headers, _options.apiKey);
     }
 
     /**
@@ -69,6 +70,7 @@ export class Ivc {
         request: ModelCreateRequest,
         requestOptions?: Ivc.RequestOptions,
     ): Promise<core.WithRawResponse<ModelEntity>> {
+        handleRejectionsLater(requestOptions?.headers);
         const _request = await core.newFormData();
         _request.append("type", request.type ?? "tts");
         _request.append("title", request.title);
@@ -102,12 +104,7 @@ export class Ivc {
         }
 
         const _maybeEncodedRequest = await _request.getRequest();
-        const _authHeader =
-            requestOptions?.apiKey != null
-                ? `Bearer ${requestOptions.apiKey}`
-                : typeof this._options?.apiKey === "string"
-                    ? `Bearer ${this._options.apiKey}`
-                    : undefined;
+        const _authHeader = authorizationHeader(requestOptions?.apiKey, this._options?.apiKey);
 
         let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
             this._options?.headers,

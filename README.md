@@ -20,6 +20,8 @@ in your environment or pass it in.
 
 Get your API key from [fish.audio/app/api-keys](https://fish.audio/app/api-keys/?utm_source=github&utm_medium=sdk-readme&utm_content=typescript).
 
+`apiKey` can also be a function or a promise, for example one that reads the key from a secret manager. It gives the bare key; the SDK adds `Bearer `. A function is asked again for every request and every retry, so it can return a rotated key; a promise gives the same key each time.
+
 ```typescript
 import { FishAudioClient } from "fish-audio";
 
@@ -509,7 +511,7 @@ An HTTP request the API refuses throws a subclass of `FishAudioError` for its st
 
 After `HTTP 404: ` the message has the first of the JSON body's `message`, its `detail`, its validation entries as `loc: msg` (never their `input`), `detail.message`, `detail.code`, `error` and `code`; else the status phrase (`Not Found`). It is one line of at most 300 characters, with control characters escaped. The message comes from the API's JSON fields or is the status phrase; a non-JSON body is in `error.body`: a plain-text 404 gives `HTTP 404: Not Found`, and `body` keeps the whole response.
 
-An HTTP request answered with 408, 429 or 5xx is retried twice before the error is thrown (`maxRetries`). An HTTP request that gets no response headers within its timeout (`timeoutInSeconds`, 240 s by default) throws `FishAudioTimeoutError` (`name` is `"TimeoutError"`). The timeout applies to each attempt and starts once the header functions have resolved. A request stopped by your `abortSignal` before a status arrives throws a `FishAudioError` with the message `The user aborted a request`; once a status has been received, the status error wins over a later abort, with the abort as `cause`. An error thrown by a header function is wrapped in a `FishAudioError` carrying its message.
+An HTTP request answered with 408, 429 or 5xx is retried twice before the error is thrown (`maxRetries`). An HTTP request that gets no response headers within its timeout (`timeoutInSeconds`, 240 s by default) throws `FishAudioTimeoutError` (`name` is `"TimeoutError"`). The timeout applies to each attempt and covers the header functions, an `apiKey` function included, as well as the request. A request stopped by your `abortSignal` before a status arrives, also while a header function is still running, throws a `FishAudioError` with the message `The user aborted a request`; once a status has been received, the status error wins over a later abort, with the abort as `cause`. An error thrown by a header function is wrapped in a `FishAudioError` carrying its message.
 
 Not every error is a `FishAudioError`. An invalid argument the SDK checks itself, such as a `keyterms` that is not an array, throws a plain `TypeError` before any request. The audio stream that `textToSpeech.convert()` returns is the response body: aborting it, or a connection lost while you read it, surfaces the error of the stream itself, which the runtime decides (for an abort, the runtime's own abort error).
 
