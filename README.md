@@ -550,7 +550,7 @@ app.use("/fish", (error: unknown, _req: express.Request, res: express.Response, 
 app.listen(3000);
 ```
 
-- `unwrap()` returns an event: `kind` is its name (`call.ended`, `call.analyzed`, `call.llm_fallback`, `phone_call.dial_finished` or `call.inbound`) and `payload` the body as it was sent. An event that is newer than your SDK version has the kind `"unknown"` and does not throw.
+- `unwrap()` returns an event: `kind` is its name (`call.ended`, `call.analyzed`, `phone_call.dial_finished` or `call.inbound`) and `payload` the body as it was sent. An event that the SDK does not know has the kind `"unknown"` and does not throw; its name is in `payload.event`.
 - `verify()` returns the body of a webhook-tool request: the parsed JSON, `null` when it is empty, or the text when its content type is not JSON. The signature covers the body only. Do not rely on a value in the URL of a tool, and prefer POST to GET.
 - `WebhookSignatureError` means that the request is not proven to come from Fish Audio, or is older than 5 minutes. `WebhookPayloadError` means that the signature is right and the body is not what the function reads. Both are a `WebhookError`.
 - While you rotate a secret, requests are signed with the old and the new one. Either works, so you can deploy the new secret at any time in that window.

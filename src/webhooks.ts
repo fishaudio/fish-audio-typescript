@@ -8,7 +8,6 @@ const TOLERANCE_SECONDS = 300;
 const KNOWN_EVENTS = [
     "call.ended",
     "call.analyzed",
-    "call.llm_fallback",
     "phone_call.dial_finished",
     "call.inbound",
 ] as const;
