@@ -237,7 +237,6 @@ const audioFile = new File([await readFile("/path/to/your/audio/file.mp3")], "fi
 try {
     const result = await fishAudio.speechToText.convert({
         audio: audioFile,
-        ignore_timestamps: false, // without it, segments is empty
     });
 
     console.log("Transcription:", result.text);
@@ -247,6 +246,8 @@ try {
     console.error("STT request failed:", err);
 }
 ```
+
+`result.segments` has the timing of each word. Pass `ignore_timestamps: true` to leave the timings out.
 
 Unless a `model` header is configured, `convert` runs on the API's default model, `transcribe-1`. `transcribe-1` is deprecated and retires on 2026-12-31; requests it serves are then served by `transcribe-2-pro`. A request that names `transcribe-1` emits a Node.js `DeprecationWarning`, and so does a request that sends no model, because it runs on the API's default model, which is `transcribe-1` until that date; each notice comes once. To silence the second one, pass any model, as the argument or as a `model` header. A model added outside the SDK, such as by a wrapper around the global `fetch` or by a proxy, is not seen, so that request still gets the notice. Pass `model` to choose another one, such as the recommended `transcribe-2-pro`; it takes precedence over a `model` header:
 
@@ -270,13 +271,12 @@ const { text } = await fishAudio.speechToText.convert({
 });
 ```
 
-The Pro models (`transcribe-1-pro`, `transcribe-2-pro`) also take `diarize: "auto"` (the default) or `true`, the speaker-count hints `num_speakers`, `min_speakers` and `max_speakers`, and, on `transcribe-2-pro` only, `text_format` (`"written"` or `"spoken"`), `verbatim` and `keyterms` (up to 128 terms to spell as listed). Other models ignore these fields. The API checks the values and answers an invalid one with a 400 that names the field. With `ignore_timestamps: false` and `diarize` not `false`, the result has `speaker_turns`, who spoke when:
+The Pro models (`transcribe-1-pro`, `transcribe-2-pro`) also take `diarize: "auto"` (the default) or `true`, the speaker-count hints `num_speakers`, `min_speakers` and `max_speakers`, and, on `transcribe-2-pro` only, `text_format` (`"written"` or `"spoken"`), `verbatim` and `keyterms` (up to 128 terms to spell as listed). Other models ignore these fields. The API checks the values and answers an invalid one with a 400 that names the field. The result has `speaker_turns`, who spoke when, unless you set `ignore_timestamps: true` or `diarize: false`:
 
 ```typescript
 const result = await fishAudio.speechToText.convert({
     audio: audioFile,
     model: "transcribe-2-pro",
-    ignore_timestamps: false,
     num_speakers: 2,
 });
 
