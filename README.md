@@ -503,7 +503,7 @@ fishAudio.user.get_package()
 | Let it call your server or another service | `tools`, `integrations` |
 | Test it | `tests`, `tests.batches`, `tests.runs`, `tests.folders`, `tests.settings`, `tests.tools` |
 | Let a user talk to it in the browser | `sessions.create` |
-| Read conversations and recordings, listen in, hang up | `sessions.list`, `get`, `getRecording`, `listen`, `end` |
+| Read conversations and recordings, listen in, hang up | `sessions.list`, `sessions.get`, `sessions.getRecording`, `sessions.listen`, `sessions.end` |
 | Call a phone number, or be called | `calls.create`, `phoneNumbers`, `whatsappAccounts` |
 
 What the docs call a conversation is a `session` here. `sessions.create` returns the token that the browser SDK takes.
@@ -585,6 +585,8 @@ for await (const { is_live, version_number } of agents.versions.list(agent_id)) 
 }
 
 // Clean up, in this order: a tool cannot be deleted while an agent uses it.
+// Leave this out to keep the agent: the examples below need its id.
+console.log(`FISH_AGENT_ID=${agent_id}`);
 await agents.tests.delete(test.test_id);
 await agents.delete(agent_id);
 await agents.tools.delete(tool.tool_id);
@@ -663,7 +665,9 @@ A recording has a `status`. Only a `complete` one has audio, one track per speak
 const recording = await fishAudio.agents.sessions.getRecording(sessionId);
 if (recording.status === "complete") {
     for (const { role, url } of recording.tracks) {
-        console.log(role, url); // "agent" or "user"; the link expires
+        if (url) {
+            console.log(role, url); // "agent" or "user"; the link expires
+        }
     }
 } else {
     // "processing": ask again later. "failed": there is no audio, for example because nobody joined.
@@ -706,11 +710,11 @@ try {
 
 #### Good to know
 
-- **The SDK never sends a write twice**, except `calls.create`, with its key. The API itself does not recognise a repeated create: after a `FishAudioTimeoutError` or `FishAudioConnectionError`, look whether it exists (`agents.list()`) before you create it again.
+- **The SDK never resends a write**, except `calls.create`, with its key. The API itself does not recognise a repeated create: after a `FishAudioTimeoutError` or `FishAudioConnectionError`, look whether it exists (`agents.list()`) before you create it again.
 - **Reads are sent again** after a failed connection, 408, 429 or 5xx (`maxRetries`, 2 by default), but not after a timeout or when the API asks for a wait of more than 60 s (`error.retryAfter`).
 - **`timeoutInSeconds` bounds one attempt**, to the last byte of the response: 240 by default, longer for a few slow operations. Pass it, `maxRetries`, `abortSignal` or `headers` as the last argument of a call, or the first two to `new FishAudioClient()` for all calls of `agents`.
-- **`undefined` is left out, `null` is sent** in a body.
-- **Types** are in one namespace: `import type { agents } from "fish-audio"`, then `agents.AgentConfig`. Where the API has a list of values, the type also takes any other string, so that new values work; a wrong one is answered with a 422 that names the field (`error.errors`).
+- **`undefined` is left out, `null` is sent** in a JSON body. In a query or an upload, both are left out.
+- **Types** are in one namespace: `import type { agents } from "fish-audio"`, then `agents.AgentConfig`. Where the API has a list of values, the type also takes any other string, so that new values work; a wrong one in a body is answered with a 422 that names the field (`error.errors`).
 - **An endpoint or field your version does not have yet**: `fishAudio.request("GET", "/v1/new/endpoint")`, and `queryParams` and `bodyParams` in the last argument of a call.
 
 ### Errors
