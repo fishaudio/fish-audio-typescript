@@ -1,5 +1,5 @@
 // The verifier against the vectors shared with fish-audio-python.
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as webhooks from "../src/webhooks.js";
@@ -65,5 +65,23 @@ describe("webhooks", () => {
         const result = webhooks.verify(slice, vector.headers, { secret: vector.secret });
         pool.fill(" ");
         await expect(result).resolves.toEqual((vector.expect as { body: unknown }).body);
+    });
+
+    const signed = (raw: Uint8Array) => {
+        const t = Math.floor(Date.now() / 1000);
+        const mac = createHmac("sha256", "secret").update(`${t}.`).update(raw).digest("hex");
+        return { "X-Fish-Webhook-Signature": `t=${t},v1=${mac}` };
+    };
+
+    it("takes the raw body as text, as AWS Lambda gives it", async () => {
+        const raw = '{"name": "Zoë ☕"}';
+        const headers = signed(Buffer.from(raw));
+        await expect(webhooks.verify(raw, headers, { secret: "secret" })).resolves.toEqual({ name: "Zoë ☕" });
+    });
+
+    it("reports a signed body that is not UTF-8 as a payload error", async () => {
+        const raw = Uint8Array.of(0xff);
+        const result = webhooks.verify(raw, signed(raw), { secret: "secret" });
+        await expect(result).rejects.toBeInstanceOf(webhooks.WebhookPayloadError);
     });
 });
