@@ -237,6 +237,7 @@ const audioFile = new File([await readFile("/path/to/your/audio/file.mp3")], "fi
 try {
     const result = await fishAudio.speechToText.convert({
         audio: audioFile,
+        ignore_timestamps: false, // without it, segments is empty
     });
 
     console.log("Transcription:", result.text);
