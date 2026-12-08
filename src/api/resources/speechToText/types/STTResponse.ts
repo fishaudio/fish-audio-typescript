@@ -19,7 +19,7 @@ export interface STTSpeakerTurn {
 export interface STTResponse {
     text: string;
     duration: number;
-    /** Word timings. Empty when the request sets `ignore_timestamps: true`. */
+    /** Word timings. Empty with `ignore_timestamps: true`, or when the API has no timings for the recording. */
     segments: ASRSegment[];
     /**
      * Who spoke when, in order. Pro models only; absent with

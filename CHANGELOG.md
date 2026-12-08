@@ -15,7 +15,7 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ### Upgrade notes
 
-- **`speechToText.convert()` without `ignore_timestamps` now fills `segments`, and `speaker_turns` on the Pro models.** Before, `segments` was empty and `speaker_turns` absent. The API reference says timings add latency to recordings shorter than 30 seconds. To keep the earlier result, pass `ignore_timestamps: true`. ([#66](https://github.com/fishaudio/fish-audio-typescript/pull/66))
+- **`speechToText.convert()` without `ignore_timestamps` now fills `segments`, and `speaker_turns` on the Pro models unless `diarize` is `false`.** Before, `segments` was empty and `speaker_turns` absent. The API reference says timings add latency to recordings shorter than 30 seconds. To keep the earlier result, pass `ignore_timestamps: true`. ([#66](https://github.com/fishaudio/fish-audio-typescript/pull/66))
 - **A client with both a key function or promise and an `Authorization` header in `headers` now sends the key.** Before, its HTTP requests sent the header, because the key was ignored; now the key wins, as a string key always did. To keep that credential, return its bare key (without `Bearer `) from the key function, or pass the header with each call.
 - **A refused realtime connection with 402, 422, 425, 429 or 5xx has a new class and `name`.** Each class is a subclass of `FishAudioError`, so `instanceof FishAudioError` and `statusCode` work as before. Code that checks `err.constructor === FishAudioError` or the error's `name` no longer matches; use `instanceof` or `statusCode`.
 - **A realtime text-to-speech connection that takes longer than 30 s to open now fails.** Pass a larger `timeoutInSeconds` if yours needs more.

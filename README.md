@@ -247,7 +247,7 @@ try {
 }
 ```
 
-`result.segments` has the timing of each word. Pass `ignore_timestamps: true` to leave the timings out.
+`result.segments` has the word timings. It can be empty when the API has no timings for a recording. Pass `ignore_timestamps: true` to leave the timings out.
 
 Unless a `model` header is configured, `convert` runs on the API's default model, `transcribe-1`. `transcribe-1` is deprecated and retires on 2026-12-31; requests it serves are then served by `transcribe-2-pro`. A request that names `transcribe-1` emits a Node.js `DeprecationWarning`, and so does a request that sends no model, because it runs on the API's default model, which is `transcribe-1` until that date; each notice comes once. To silence the second one, pass any model, as the argument or as a `model` header. A model added outside the SDK, such as by a wrapper around the global `fetch` or by a proxy, is not seen, so that request still gets the notice. Pass `model` to choose another one, such as the recommended `transcribe-2-pro`; it takes precedence over a `model` header:
 
