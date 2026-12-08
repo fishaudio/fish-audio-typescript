@@ -32,6 +32,7 @@ export class Agents {
                 path: "/v1/agent/agents/{agent_id}",
                 pathParams: { agent_id: agentId },
                 retry: "never",
+                noContent: true,
             },
             options,
         );

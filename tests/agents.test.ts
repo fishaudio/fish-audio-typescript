@@ -144,6 +144,11 @@ describe("client.agents: requests", () => {
         expect(fetchMock).not.toHaveBeenCalled();
     });
 
+    it("sends nothing when client.request() gets both a body and a form", async () => {
+        await expect(client.request("POST", "/v1/x", { body: { a: 1 }, form: { b: 2 } })).rejects.toThrow("not both");
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+
     it("uploads a file with its name, whatever Content-Type the client sets, and names the fix for bytes", async () => {
         const custom = new FishAudioClient({ apiKey: "key", headers: { "Content-Type": "application/json" } });
         answer(json(201, {}));
@@ -224,9 +229,16 @@ describe("client.agents: responses", () => {
         expect(fetchMock.mock.calls[0]![1]?.redirect).toBe("manual");
     });
 
-    it("rejects a success that is not JSON, such as a proxy's page", async () => {
-        answer(new Response("<html>", { status: 200 }));
-        await expect(client.agents.sessions.get("s")).rejects.toMatchObject({ statusCode: 200, body: "<html>" });
+    it("rejects a success that is not what the method returns, such as a proxy's page", async () => {
+        const page = () => new Response("<html>", { status: 200 });
+        answer(page(), page(), json(200, [1]), json(200, null), json(200, null), json(200, { sessions: "ab" }));
+        const { sessions } = client.agents;
+        await expect(sessions.get("s")).rejects.toMatchObject({ statusCode: 200, body: "<html>" });
+        await expect(client.agents.delete("a")).rejects.toMatchObject({ statusCode: 200, body: "<html>" });
+        await expect(sessions.get("s")).rejects.toMatchObject({ statusCode: 200, body: [1] });
+        await expect(sessions.get("s")).rejects.toMatchObject({ statusCode: 200, body: null });
+        await expect(sessions.list()).rejects.toMatchObject({ statusCode: 200, body: null });
+        await expect(sessions.list()).rejects.toMatchObject({ statusCode: 200, body: { sessions: "ab" } });
     });
 
     it("reports a failure once when only withRawResponse() is awaited", async () => {

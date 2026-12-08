@@ -111,6 +111,7 @@ export class Sessions {
                 path: "/v1/agent/sessions/{session_id}/end",
                 pathParams: { session_id: sessionId },
                 retry: "never",
+                noContent: true,
             },
             options,
         );
