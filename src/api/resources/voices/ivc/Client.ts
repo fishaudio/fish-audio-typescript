@@ -69,6 +69,8 @@ export class Ivc {
         request: ModelCreateRequest,
         requestOptions?: Ivc.RequestOptions,
     ): Promise<core.WithRawResponse<ModelEntity>> {
+        // Before any file is read, so a key that fails leaves a stream unread.
+        const _apiKey = requestOptions?.apiKey ?? (await core.Supplier.get(this._options?.apiKey));
         const _request = await core.newFormData();
         _request.append("type", request.type ?? "tts");
         _request.append("title", request.title);
@@ -102,7 +104,6 @@ export class Ivc {
         }
 
         const _maybeEncodedRequest = await _request.getRequest();
-        const _apiKey = requestOptions?.apiKey ?? (await core.Supplier.get(this._options?.apiKey));
         const _authHeader = _apiKey != null ? `Bearer ${_apiKey}` : undefined;
 
         let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
