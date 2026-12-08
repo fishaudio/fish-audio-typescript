@@ -4,9 +4,8 @@ import type { RetryableRequestOptions } from "../../http/types.js";
 import { TestsBatches as GeneratedTestsBatches } from "../TestsBatches.js";
 import type { AgentTestBatch } from "../types.js";
 
-const POLL_SECONDS = 3;
+const POLL_MS = 3000;
 const DEFAULT_WAIT_SECONDS = 1800;
-const REQUEST_SECONDS = 240;
 
 export class TestsBatches extends GeneratedTestsBatches {
     /**
@@ -26,19 +25,19 @@ export class TestsBatches extends GeneratedTestsBatches {
     async wait(agentId: string, batchId: string, options: RetryableRequestOptions = {}): Promise<AgentTestBatch> {
         const seconds = options.timeoutInSeconds ?? DEFAULT_WAIT_SECONDS;
         const deadline = Date.now() + seconds * 1000;
+        const requestOptions = { ...options, timeoutInSeconds: undefined };
         while (true) {
-            const remaining = (deadline - Date.now()) / 1000;
-            const poll = { ...options, timeoutInSeconds: Math.min(remaining, REQUEST_SECONDS) };
-            const { completed } = await this.get(agentId, batchId, { include_runs: false }, poll);
+            const { completed } = await this.get(agentId, batchId, { include_runs: false }, requestOptions);
             if (completed) {
-                return this.get(agentId, batchId, {}, { ...options, timeoutInSeconds: REQUEST_SECONDS });
+                return this.get(agentId, batchId, {}, requestOptions);
             }
-            if (Date.now() + POLL_SECONDS * 1000 >= deadline) {
+            const remaining = deadline - Date.now();
+            if (remaining <= 0) {
                 throw new FishAudioTimeoutError(
                     `Test batch ${batchId} did not finish within ${seconds} s. It goes on running; call wait() again to keep waiting.`,
                 );
             }
-            await sleep(POLL_SECONDS * 1000, options.abortSignal);
+            await sleep(Math.min(POLL_MS, remaining), options.abortSignal);
         }
     }
 }

@@ -293,7 +293,7 @@ describe("client.agents.tests.batches.wait", () => {
         await expect(settle(client.agents.tests.batches.wait("a", "b", { timeoutInSeconds: 10 }))).rejects.toThrow(
             "did not finish within 10 s",
         );
-        expect(fetchMock).toHaveBeenCalledTimes(4);
+        expect(fetchMock).toHaveBeenCalledTimes(5); // at 0, 3, 6, 9 and 10 s
 
         const controller = new AbortController();
         const call = client.agents.tests.batches.wait("a", "b", { abortSignal: controller.signal });
@@ -301,6 +301,6 @@ describe("client.agents.tests.batches.wait", () => {
         await vi.advanceTimersByTimeAsync(1_000);
         controller.abort();
         await expect(call).rejects.toThrow("aborted");
-        expect(fetchMock).toHaveBeenCalledTimes(5);
+        expect(fetchMock).toHaveBeenCalledTimes(6);
     });
 });
