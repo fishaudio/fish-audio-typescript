@@ -84,12 +84,8 @@ export class Voices {
                 _queryParams[key] = value;
             }
         }
-        const _authHeader =
-            requestOptions?.apiKey != null
-                ? `Bearer ${requestOptions.apiKey}`
-                : typeof this._options?.apiKey === "string"
-                    ? `Bearer ${this._options.apiKey}`
-                    : undefined;
+        const _apiKey = requestOptions?.apiKey ?? (await core.Supplier.get(this._options?.apiKey));
+        const _authHeader = _apiKey != null ? `Bearer ${_apiKey}` : undefined;
 
         let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
             this._options?.headers,
@@ -146,12 +142,8 @@ export class Voices {
         voiceId: string,
         requestOptions?: Voices.RequestOptions,
     ): Promise<core.WithRawResponse<ModelEntity>> {
-        const _authHeader =
-            requestOptions?.apiKey != null
-                ? `Bearer ${requestOptions.apiKey}`
-                : typeof this._options?.apiKey === "string"
-                    ? `Bearer ${this._options.apiKey}`
-                    : undefined;
+        const _apiKey = requestOptions?.apiKey ?? (await core.Supplier.get(this._options?.apiKey));
+        const _authHeader = _apiKey != null ? `Bearer ${_apiKey}` : undefined;
 
         let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
             this._options?.headers,
@@ -208,12 +200,8 @@ export class Voices {
         voiceId: string,
         requestOptions?: Voices.RequestOptions,
     ): Promise<core.WithRawResponse<DeleteVoiceResponse>> {
-        const _authHeader =
-            requestOptions?.apiKey != null
-                ? `Bearer ${requestOptions.apiKey}`
-                : typeof this._options?.apiKey === "string"
-                    ? `Bearer ${this._options.apiKey}`
-                    : undefined;
+        const _apiKey = requestOptions?.apiKey ?? (await core.Supplier.get(this._options?.apiKey));
+        const _authHeader = _apiKey != null ? `Bearer ${_apiKey}` : undefined;
 
         let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
             this._options?.headers,
@@ -298,12 +286,8 @@ export class Voices {
         }
 
         const _maybeEncodedRequest = await _request.getRequest();
-        const _authHeader =
-            requestOptions?.apiKey != null
-                ? `Bearer ${requestOptions.apiKey}`
-                : typeof this._options?.apiKey === "string"
-                    ? `Bearer ${this._options.apiKey}`
-                    : undefined;
+        const _apiKey = requestOptions?.apiKey ?? (await core.Supplier.get(this._options?.apiKey));
+        const _authHeader = _apiKey != null ? `Bearer ${_apiKey}` : undefined;
 
         let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
             this._options?.headers,

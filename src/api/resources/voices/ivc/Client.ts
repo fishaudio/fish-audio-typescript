@@ -102,12 +102,8 @@ export class Ivc {
         }
 
         const _maybeEncodedRequest = await _request.getRequest();
-        const _authHeader =
-            requestOptions?.apiKey != null
-                ? `Bearer ${requestOptions.apiKey}`
-                : typeof this._options?.apiKey === "string"
-                    ? `Bearer ${this._options.apiKey}`
-                    : undefined;
+        const _apiKey = requestOptions?.apiKey ?? (await core.Supplier.get(this._options?.apiKey));
+        const _authHeader = _apiKey != null ? `Bearer ${_apiKey}` : undefined;
 
         let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
             this._options?.headers,
