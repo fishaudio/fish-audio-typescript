@@ -71,6 +71,16 @@ export async function main(): Promise<void> {
     // @ts-expect-error delete() resolves to nothing.
     console.log(deleted.status);
     console.log(fromNamespace, sampleAudio, updated);
+
+    // Agent types, which both module systems read from one file.
+    const create: agents.AgentSessionCreatePayload = { agent_id: "agent-id" };
+    const session: agents.AgentSessionToken = await client.agents.sessions.create(create);
+    for await (const item of client.agents.sessions.list({ agent_id: "agent-id" })) {
+        const summary: agents.AgentSessionSummary = item;
+        console.log(summary.session_id, session.token);
+    }
+    // @ts-expect-error agent_id is required.
+    await client.agents.sessions.create({});
 }
 `;
 
@@ -95,11 +105,11 @@ try {
     // skipLibCheck is off so that a type the package needs but does not ship fails here.
     writeFileSync(
         join(dir, "types.cts"),
-        `import fishAudio = require("fish-audio");\nimport type { APICreditResponse, ModelEntity, ModelSample, RealtimeSTTEvent, TTSRequest, voices } from "fish-audio";\nconst { FishAudioClient, RealtimeEvents, RealtimeSTTError, play } = fishAudio;\n${usage}`,
+        `import fishAudio = require("fish-audio");\nimport type { agents, APICreditResponse, ModelEntity, ModelSample, RealtimeSTTEvent, TTSRequest, voices } from "fish-audio";\nconst { FishAudioClient, RealtimeEvents, RealtimeSTTError, play } = fishAudio;\n${usage}`,
     );
     writeFileSync(
         join(dir, "types.mts"),
-        `import { FishAudioClient, RealtimeEvents, RealtimeSTTError, play } from "fish-audio";\nimport type { APICreditResponse, ModelEntity, ModelSample, RealtimeSTTEvent, TTSRequest, voices } from "fish-audio";\n${usage}`,
+        `import { FishAudioClient, RealtimeEvents, RealtimeSTTError, play } from "fish-audio";\nimport type { agents, APICreditResponse, ModelEntity, ModelSample, RealtimeSTTEvent, TTSRequest, voices } from "fish-audio";\n${usage}`,
     );
     writeFileSync(
         join(dir, "tsconfig.json"),

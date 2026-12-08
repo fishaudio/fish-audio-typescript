@@ -2,11 +2,30 @@
 
 import type { HttpClient } from "../http/HttpClient.js";
 import type { ResponsePromise } from "../http/response.js";
-import type { RequestOptions } from "../http/types.js";
+import type { RequestOptions, RetryableRequestOptions } from "../http/types.js";
 import type * as types from "./types.js";
 
 export class Config {
     constructor(private readonly _client: HttpClient) {}
+
+    /**
+     * Read the agent's current draft configuration — the state the next publish
+     * will freeze. Sessions run the live version (`is_live: true` in the versions
+     * endpoints), not the draft, and after a rollback the live version is not
+     * necessarily the newest one. Webhook signing secrets are write-only and
+     * reported as `has_secret`.
+     */
+    get(agentId: string, options?: RetryableRequestOptions): ResponsePromise<types.AgentConfig> {
+        return this._client.request(
+            {
+                method: "GET",
+                path: "/v1/agent/agents/{agent_id}/config",
+                pathParams: { agent_id: agentId },
+                retry: "read",
+            },
+            options,
+        );
+    }
 
     /**
      * Patch the draft configuration section by section; omitted sections keep

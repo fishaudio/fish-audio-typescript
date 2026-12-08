@@ -308,7 +308,7 @@ function encodeForm(fields: Record<string, unknown>): FormData {
     const data = new FormData();
     for (const [name, value] of Object.entries(fields)) {
         if (value instanceof Blob) {
-            data.append(name, value);
+            data.append(name, value instanceof File ? withTextType(value) : value);
         } else if (typeof value === "object" && value !== null) {
             throw new FishAudioError({
                 message: `${name} must be a File, such as new File([bytes], "notes.md", { type: "text/markdown" }).`,
@@ -318,6 +318,12 @@ function encodeForm(fields: Record<string, unknown>): FormData {
         }
     }
     return data;
+}
+
+/** A `File` made without a `type` is sent as binary, which the API refuses for a text file. */
+function withTextType(file: File): File {
+    const type = /\.(md|markdown)$/i.test(file.name) ? "text/markdown" : /\.txt$/i.test(file.name) ? "text/plain" : "";
+    return file.type === "" && type !== "" ? new File([file], file.name, { type }) : file;
 }
 
 function parseErrorBody(text: string): unknown {
@@ -349,7 +355,8 @@ function retryDelay(error: unknown, { retry }: Operation, retries: number): numb
     return 500 * 2 ** Math.min(retries, 4) * (1 - Math.random() / 4);
 }
 
-async function sleep(ms: number, signal: AbortSignal | undefined): Promise<void> {
+/** Waits, or throws as soon as the signal aborts. */
+export async function sleep(ms: number, signal: AbortSignal | undefined): Promise<void> {
     throwIfAborted(signal);
     await new Promise<void>((done) => {
         const finish = () => {

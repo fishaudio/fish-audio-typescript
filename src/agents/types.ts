@@ -2,6 +2,27 @@
 
 import type { OpenEnum } from "../http/types.js";
 
+export interface Agent {
+    agent_id: string;
+    workspace_id: string;
+    name: string;
+    description?: string | undefined;
+    status: OpenEnum<"active" | "archived">;
+    /** `live` once at least one version is published; `draft` agents cannot take sessions yet. */
+    publication_state: OpenEnum<"live" | "draft">;
+    public_enabled?: boolean | undefined;
+    allowed_origins?: string[] | undefined;
+    /** Whether public access is limited to `allowed_origins`. When false, any origin can start a public session. */
+    restrict_origins?: boolean | undefined;
+    overrides_allowed?: OpenEnum<"first_message" | "system_prompt" | "voice_id" | "language" | "asr.model" | "llm.fallback">[] | undefined;
+    /** Custom avatar for the agent: either a two-color gradient orb or an HTTPS image URL. Null when using the built-in default avatar. */
+    avatar?: AgentOrbAvatar | AgentImageAvatar | null | undefined;
+    /** The template this agent was created from, and which version of it. This is a record only: the agent is not kept in sync with later changes to the template. Null when the agent was not created from a template. Set when the agent is created and cannot be changed afterwards. */
+    template: AgentTemplateRef | null;
+    created_at: string;
+    updated_at: string;
+}
+
 export interface AgentAnalysisConfig {
     summary?: AgentAnalysisSummaryConfig | undefined;
     data_fields?: AgentAnalysisDataField[] | undefined;
@@ -87,6 +108,14 @@ export interface AgentBackchannelPatch {
     enabled?: boolean | null | undefined;
     /** How readily the agent backchannels, a whole number from 1 (rarely) to 10 (at nearly every pause). null (default): the speech engine's own setting, 6 on live3. Send null to go back to it. Not used while enabled is false. */
     strength?: number | null | undefined;
+}
+
+export interface AgentBackgroundSound {
+    _id: string;
+    name: string;
+    duration_seconds: number;
+    size_bytes: number;
+    created_at: string;
 }
 
 /**
@@ -225,6 +254,75 @@ export interface AgentConversationPatch {
     turn_detector?: AgentTurnDetectorPatch | null | undefined;
 }
 
+export interface AgentCreatePayload {
+    name: string;
+    description?: string | undefined;
+    /** Start from a published template. The agent's config is laid in this order, each layer over the one before: the platform defaults, the template's `config` in `template.language`, then this request's `config` (a setting you send replaces the template's setting, a list replaces the whole list, `variables.defaults` replaces the whole map, and `llm.custom`, `llm.fallback` and `webhooks.conversation_init` are replaced whole; a `null` means what it means in the config PATCH, which is to leave the template's value except where the PATCH clears the setting). The field values in `template.fields` are written into `variables.defaults` last, key by key. The result goes through the same checks as a `config` sent without a template, before anything is created. The agent records `{key, version}` and returns it as `template`. The console's own rules (speaking language, engine, voice, opener mode, summary language) are not added: write them in `config`. The template's test cases are not created. */
+    template?: AgentCreateTemplate | null | undefined;
+    /** Optional initial draft configuration, applied atop the platform defaults (and atop the template's config, when `template` is sent); one call provisions a fully configured agent. */
+    config?: AgentConfigPatch | null | undefined;
+    /** Optional custom avatar for the agent: either a two-color gradient orb or an HTTPS image URL. Omit or send null for the default avatar. */
+    avatar?: AgentOrbAvatar | AgentImageAvatar | null | undefined;
+}
+
+/**
+ * The template to start a new agent from. The server lays the template's
+ * config for one conversation language under the request's `config`, and
+ * records the template on the agent.
+ */
+export interface AgentCreateTemplate {
+    /** Key of a published template, as `GET /v1/agent/templates` lists it. An unknown or unpublished key is a 422. */
+    key: string;
+    /** The template version you read. Optional. Only the latest version is supported for now: when sent it must equal the template's current version, else 409 with the current version in the message. Reading and creating from an earlier version will be supported later. */
+    version?: number | null | undefined;
+    /** The conversation language whose content of the template is used. Default `"en"`. A language the template has no content in is a 422 that lists the ones it has. */
+    language?: OpenEnum<"en" | "ja" | "zh" | "ko" | "es" | "fr" | "de" | "pt" | "it" | "nl" | "ar" | "hi" | "id" | "tr" | "ru" | "bg" | "sr" | "hr" | "cs" | "sk" | "pl" | "uk" | "ro" | "hu" | "el" | "sv" | "da" | "no" | "fi" | "et" | "lv" | "lt" | "ca" | "he" | "fa" | "ur" | "kk" | "ka" | "hy" | "bn" | "ta" | "te" | "kn" | "mr" | "gu" | "pa" | "ne" | "th" | "vi" | "ms" | "tl" | "af"> | null | undefined;
+    /** Values for the fields the template declares (`GET /v1/agent/templates/{key}` lists them), by field key. A key the template does not declare is a 422, and so is a required field that is missing or only whitespace. Each value is written into `config.variables.defaults` under its key, over the default of the same name; an optional field left out is written as an empty string, so its `{{placeholder}}` renders as empty text. */
+    fields?: Record<string, string> | null | undefined;
+}
+
+/**
+ * Result of testing a custom LLM endpoint. A problem with your endpoint is
+ * reported here, not as an HTTP error: `error` explains it and `type` and
+ * `reason` name it.
+ */
+export interface AgentCustomLLMTestResult {
+    /** HTTP status your endpoint returned; null when it was never reached. */
+    status_code?: number | null | undefined;
+    /** True when your endpoint streamed at least one chunk with text or a tool call. */
+    streams_content?: boolean | undefined;
+    /** Number of the agent's tools included in the request, in OpenAI function format. */
+    tools_sent?: number | undefined;
+    /** Number of distinct tool calls your endpoint streamed back. */
+    tool_calls_returned?: number | undefined;
+    /** Milliseconds from sending the request to the first chunk with text or a tool call; null when none arrived. */
+    ttft_ms?: number | null | undefined;
+    /** Total test time in milliseconds. */
+    latency_ms: number;
+    /** Readable explanation when the test failed; null on success. It is written for people and may change, so branch on `type` and `reason` instead. */
+    error?: string | null | undefined;
+    /** Kind of failure, with the same values as `type` in a session's `llm_endpoint_errors`: `http_error` (your endpoint answered with a non-2xx status), `timeout`, `connection_error` (no answer) or `invalid_response` (a 2xx reply that was not usable). Null when the test succeeded. */
+    type?: OpenEnum<"http_error" | "timeout" | "connection_error" | "invalid_response"> | null | undefined;
+    /** Detail for `connection_error` and `invalid_response`, with the same values as `reason` in `llm_endpoint_errors`. For `connection_error`: `dns_failed`, `connection_refused`, `connection_reset`, `tls_failed`, `address_not_allowed` (an address Fish does not call) or `unknown`. For `invalid_response`: `not_event_stream` (the reply was not a stream), `empty_reply` (no text and no tool call) or `unknown` (the stream carried an error). Null otherwise. */
+    reason?: OpenEnum<"dns_failed" | "connection_refused" | "connection_reset" | "tls_failed" | "address_not_allowed" | "not_event_stream" | "stream_incomplete" | "empty_reply" | "refused" | "unknown"> | null | undefined;
+}
+
+/** One change of the live version. */
+export interface AgentDeployment {
+    deployment_id: string;
+    /** `publish`: a published draft became a new version and went live. `rollback`: the live version moved to an existing version. */
+    action: OpenEnum<"publish" | "rollback">;
+    /** The version that went live. */
+    version_number: number;
+    /** The version that was live before; null on the first publish. */
+    previous_version_number?: number | null | undefined;
+    /** Where the change was made. `unknown` marks changes from before deployments were recorded. */
+    source: OpenEnum<"console" | "api" | "unknown">;
+    /** The `reason` given on a rollback; null otherwise. */
+    reason?: string | null | undefined;
+    created_at: string;
+}
+
 /** Echo guard per call channel: true on, false off, null uses the default. */
 export interface AgentEchoGuard {
     /** Voice calls in a browser or app (web widget, SDK, test calls). Null uses the default (on). */
@@ -256,6 +354,12 @@ export interface AgentGuardrailsPatch {
     pre_tool_speech?: boolean | null | undefined;
 }
 
+export interface AgentImageAvatar {
+    type: "image";
+    /** HTTPS image URL displayed in place of the default avatar (`https://` only, no embedded credentials or whitespace, up to 2,048 characters). */
+    url: string;
+}
+
 /**
  * An integration connection mounted on the agent, as it was when it was
  * mounted. Read-only here: mount and unmount through the connection.
@@ -277,6 +381,20 @@ export interface AgentIntegration {
     pre_tool_speech: AgentIntegrationPreToolSpeech;
     /** This mount's overrides of the connection's settings, as set when mounted. No credentials are stored here. */
     settings: Record<string, unknown>;
+}
+
+export interface AgentIntegrationAttachment {
+    connection_id: string;
+    provider_key: string;
+    connection_name: string;
+    account_email: string;
+    status?: OpenEnum<"active" | "refresh_failed" | "revoked" | "credential_invalid"> | null | undefined;
+    enabled_tools: string[];
+    confirm_before_write: boolean;
+    /** What the caller hears as one of this attachment's tools starts, one setting for all of them. `auto` (the default for a new attachment): the platform decides for each call whether a line is worth saying, and the model writes the line when one is said. `off`: nothing (what an attachment made before this field reads as). */
+    pre_tool_speech: AgentIntegrationPreToolSpeech;
+    settings: Record<string, unknown>;
+    agent_id: string;
 }
 
 /**
@@ -501,6 +619,14 @@ export interface AgentLLMTimeoutsPayload {
     total_timeout_ms?: number | null | undefined;
 }
 
+export interface AgentOrbAvatar {
+    type: "orb";
+    /** Primary orb gradient color as a 6-digit hex value (e.g. `#7cc4ff`). */
+    color_1: string;
+    /** Secondary orb gradient color as a 6-digit hex value (e.g. `#0a3f8f`). */
+    color_2: string;
+}
+
 /**
  * Settings for outbound phone calls. `voicemail_detection` is the one in
  * use. `amd_enabled` and `voicemail` are deprecated (2026-09-07), kept for
@@ -574,6 +700,20 @@ export interface AgentPromptPatch {
     first_message_interruptible?: boolean | null | undefined;
 }
 
+export interface AgentPublishResult {
+    version_number: number;
+    version_title?: string | null | undefined;
+    version_description?: string | null | undefined;
+    config_hash: string;
+    published_at: string;
+    /** Whether this is the version new sessions run. Exactly one version of an agent is live, and after a rollback it is not necessarily the highest version_number. */
+    is_live: boolean;
+    /** The immutable configuration snapshot this version pinned at publish time. */
+    config: AgentConfig;
+    /** Whether this call created a new version. False when the draft already matched the live version, which is returned unchanged. */
+    created: boolean;
+}
+
 /**
  * Silence follow-ups. The defaults are the legacy values, what the
  * runtime did before the object existed, so a stored config without it
@@ -629,6 +769,15 @@ export interface AgentReengageStepPatch {
     after_seconds: number;
     /** Text the agent says word for word as this follow-up, at most 500 characters. `{{variable}}` placeholders are filled in for each session. "" (default) lets the agent word the follow-up itself. */
     message?: string | undefined;
+}
+
+export interface AgentRollbackResult {
+    /** The version that is live now (`is_live: true`). */
+    version: AgentVersionSummary;
+    /** The version that was live before the call. */
+    previous_version_number: number;
+    /** Whether the live version moved. False when the target was already live; nothing is written then. */
+    changed: boolean;
 }
 
 export interface AgentSession {
@@ -827,6 +976,15 @@ export interface AgentSessionLatencySummary {
     voice_to_voice_ms?: number | null | undefined;
 }
 
+/** Read-only live monitor credentials for an active session. */
+export interface AgentSessionListenToken {
+    session_id: string;
+    expires_at: string;
+    transport?: "livekit" | undefined;
+    livekit_url: string;
+    token: string;
+}
+
 export interface AgentSessionLlmCustomRef {
     base_url: string;
     model: string;
@@ -948,6 +1106,28 @@ export interface AgentSessionOverridesPayload {
     language?: OpenEnum<"en" | "ja" | "zh" | "ko" | "es" | "fr" | "de" | "pt" | "it" | "nl" | "ar" | "hi" | "id" | "tr" | "ru" | "bg" | "sr" | "hr" | "cs" | "sk" | "pl" | "uk" | "ro" | "hu" | "el" | "sv" | "da" | "no" | "fi" | "et" | "lv" | "lt" | "ca" | "he" | "fa" | "ur" | "kk" | "ka" | "hy" | "bn" | "ta" | "te" | "kn" | "mr" | "gu" | "pa" | "ne" | "th" | "vi" | "ms" | "tl" | "af"> | null | undefined;
     asr?: AgentSessionAsrOverridesPayload | null | undefined;
     llm?: AgentSessionLlmOverridesPayload | null | undefined;
+}
+
+export interface AgentSessionRecording {
+    session_id: string;
+    status: OpenEnum<"processing" | "complete" | "failed">;
+    tracks: AgentSessionRecordingTrack[];
+    transfers?: AgentSessionTransferRecording[] | undefined;
+    error?: string | null | undefined;
+    error_code?: string | null | undefined;
+    error_message?: string | null | undefined;
+}
+
+export interface AgentSessionRecordingTrack {
+    role: OpenEnum<"agent" | "user" | "human">;
+    status: OpenEnum<"requested" | "active" | "complete" | "failed">;
+    url?: string | null | undefined;
+    expires_at?: string | null | undefined;
+    duration_ms?: number | null | undefined;
+    started_at?: string | null | undefined;
+    ended_at?: string | null | undefined;
+    error?: string | null | undefined;
+    error_code?: string | null | undefined;
 }
 
 /** One stretch of a session that was billed at the silence rate. */
@@ -1123,6 +1303,16 @@ export interface AgentSessionTransferMessage {
 }
 
 /**
+ * A warm transfer's consult call, recorded apart from the caller, who
+ * was on hold meanwhile. `transfer_id` is the transfer item's `call_id`.
+ */
+export interface AgentSessionTransferRecording {
+    transfer_id: string;
+    status: OpenEnum<"processing" | "complete" | "failed">;
+    tracks: AgentSessionRecordingTrack[];
+}
+
+/**
  * What the platform measured for one conversation turn. The turn's
  * messages are in `items`, matched by `turn_id`.
  */
@@ -1138,6 +1328,782 @@ export interface AgentSystemToolsConfig {
     hang_up_call_refuse_questions?: boolean | undefined;
     /** Beta. Key presses on outbound phone calls, for calls that reach an automated phone menu before a person. */
     press_keys?: AgentPressKeysConfig | undefined;
+}
+
+export interface AgentTemplate {
+    key: string;
+    /** Starts at 1 and goes up when the template's fields, text or content change. */
+    version: number;
+    direction: OpenEnum<"inbound" | "outbound">;
+    industry: string | null;
+    /** A lucide icon name. */
+    icon: string;
+    /** The conversation languages the template has content in, sorted. */
+    languages: OpenEnum<"en" | "ja" | "zh" | "ko" | "es" | "fr" | "de" | "pt" | "it" | "nl" | "ar" | "hi" | "id" | "tr" | "ru" | "bg" | "sr" | "hr" | "cs" | "sk" | "pl" | "uk" | "ro" | "hu" | "el" | "sv" | "da" | "no" | "fi" | "et" | "lv" | "lt" | "ca" | "he" | "fa" | "ur" | "kk" | "ka" | "hy" | "bn" | "ta" | "te" | "kn" | "mr" | "gu" | "pa" | "ne" | "th" | "vi" | "ms" | "tl" | "af">[];
+    /** The template's text in each UI language it has. A language may leave a field's label out, then the `en` label stands in. */
+    i18n: Record<string, AgentTemplateLocaleText>;
+    /** The values to give when creating an agent from the template. */
+    fields: AgentTemplateField[];
+    /** What an agent made from the template has, by conversation language. */
+    content: Record<string, AgentTemplateContent>;
+}
+
+export interface AgentTemplateCardText {
+    name: string;
+    description: string;
+    tags: string[];
+}
+
+export interface AgentTemplateContent {
+    /** The agent config of the template in this conversation language, in the shape of the body of `PATCH /v1/agent/agents/{agent_id}/config`. Only the settings the template sets are present. */
+    config: TemplateConfig;
+    /** Simulation tests that suit an agent made from the template. */
+    tests: AgentTemplateTest[];
+}
+
+export interface AgentTemplateField {
+    /** The key of the field, as `fields` in a create names it. */
+    key: string;
+    required: boolean;
+}
+
+export interface AgentTemplateFieldText {
+    label: string;
+    placeholder?: string | undefined;
+}
+
+/** Gallery and setup-form text in one UI locale, already localized. */
+export interface AgentTemplateLocaleText {
+    name: string;
+    description: string;
+    agent_name: string;
+    tags?: string[] | undefined;
+    setup_items?: string[] | undefined;
+    notes?: string[] | undefined;
+    fields?: Record<string, AgentTemplateFieldText> | undefined;
+}
+
+/** Where an agent came from: the template and the template revision. */
+export interface AgentTemplateRef {
+    /** Identifier of the template the agent was created from. */
+    key: string;
+    /** Template revision the agent was created from. */
+    version: number;
+}
+
+export interface AgentTemplateSummary {
+    key: string;
+    /** Starts at 1 and goes up when the template's fields, text or content change. */
+    version: number;
+    direction: OpenEnum<"inbound" | "outbound">;
+    industry: string | null;
+    /** A lucide icon name. */
+    icon: string;
+    /** The conversation languages the template has content in, sorted. */
+    languages: OpenEnum<"en" | "ja" | "zh" | "ko" | "es" | "fr" | "de" | "pt" | "it" | "nl" | "ar" | "hi" | "id" | "tr" | "ru" | "bg" | "sr" | "hr" | "cs" | "sk" | "pl" | "uk" | "ro" | "hu" | "el" | "sv" | "da" | "no" | "fi" | "et" | "lv" | "lt" | "ca" | "he" | "fa" | "ur" | "kk" | "ka" | "hy" | "bn" | "ta" | "te" | "kn" | "mr" | "gu" | "pa" | "ne" | "th" | "vi" | "ms" | "tl" | "af">[];
+    /** Name, description and tags in each UI language the template has. */
+    i18n: Record<string, AgentTemplateCardText>;
+}
+
+/**
+ * A simulation test created with the agent. Limits are the agent tests'
+ * (testing/schemas.py); success conditions are the simulation's own
+ * `{name, description}` conditions.
+ */
+export interface AgentTemplateTest {
+    name: string;
+    scenario: string;
+    success_conditions: AgentTestSuccessCondition[];
+}
+
+export interface AgentTest {
+    test_id: string;
+    workspace_id: string;
+    name: string;
+    test_type: OpenEnum<"next_reply" | "tool" | "simulation">;
+    /** The test folder the test is in (`/v1/agent/test-folders`), null outside any folder. */
+    folder_id?: string | null | undefined;
+    created_at: string;
+    updated_at: string;
+    conversation?: AgentTestMessage[] | undefined;
+    expectation?: string | undefined;
+    success_examples?: string[] | undefined;
+    failure_examples?: string[] | undefined;
+    referenced_tool?: AgentTestReferencedTool | null | undefined;
+    tool_parameters?: AgentTestToolParameter[] | undefined;
+    verify_absence?: boolean | undefined;
+    simulation?: AgentTestSimulationConfig | null | undefined;
+    /** The channel a Single Turn or Tool test plays. null is web_voice. A Simulation test has its own in simulation.channel. */
+    channel?: OpenEnum<"web_voice" | "phone_inbound" | "phone_outbound"> | null | undefined;
+    dynamic_variables?: Record<string, string | number | boolean> | undefined;
+    /** The judge of a `next_reply` or `simulation` test. Null follows the workspace's Tests settings (`GET /v1/agent/test-settings`). A `tool` test has no judge, it is null there. */
+    judge?: AgentTestJudge | null | undefined;
+    /** Agents this test is attached to. */
+    agent_ids?: string[] | undefined;
+}
+
+export interface AgentTestAssertionResult {
+    kind: OpenEnum<"tool_call" | "forbidden_tool" | "ended_by">;
+    target: string;
+    tool_id?: string | null | undefined;
+    tool_type?: OpenEnum<"webhook" | "client" | "integration" | "system"> | null | undefined;
+    passed: boolean;
+    detail?: string | undefined;
+}
+
+export interface AgentTestBatch {
+    batch_id: string;
+    agent_id: string;
+    /** The name of the batch, null when it has none. */
+    name?: string | null | undefined;
+    /** running until every run has finished. */
+    status: OpenEnum<"running" | "completed">;
+    completed: boolean;
+    /** Every run of the batch, one per test and repeat. It is `queued` + `running` + `passed` + `failed` + `errors` + `cancelled`. */
+    run_count: number;
+    /** Runs that have not started. */
+    queued: number;
+    /** Runs in progress. */
+    running: number;
+    passed: number;
+    failed: number;
+    /** Runs in status `error`, which finished without a verdict. */
+    errors: number;
+    /** Runs in status `cancelled`. They are not counted in `errors`. */
+    cancelled: number;
+    /** passed / (passed + failed), null until a run passed or failed. Runs without a verdict (`error`, `cancelled`) never judged the agent and are left out. */
+    pass_rate?: number | null | undefined;
+    /** When the batch was first cancelled, null if it never was. */
+    cancelled_at?: string | null | undefined;
+    /** Where the batch was started: the console or the API. */
+    trigger_source: OpenEnum<"console" | "api">;
+    /** When the first run was created. */
+    created_at: string;
+    /** When the last run finished, null until the batch completed. */
+    finished_at?: string | null | undefined;
+    /** The runs of the batch. The list is empty where the runs are left out, with `include_runs=false` and in the answers to a cancel and to an update. */
+    runs: AgentTestBatchRun[];
+}
+
+/** A run as a batch lists it: the run detail without its turn results. */
+export interface AgentTestBatchRun {
+    run_id: string;
+    test_id: string;
+    agent_id: string;
+    batch_id?: string | null | undefined;
+    test_type: OpenEnum<"next_reply" | "tool" | "simulation">;
+    /** Which repeat of the test in its batch this run is. */
+    repeat_index?: number | undefined;
+    status: OpenEnum<"queued" | "running" | "passed" | "failed" | "error" | "cancelled">;
+    /** The judge could not decide, or a tool call had no mock answer. */
+    needs_review?: boolean | undefined;
+    error?: string | undefined;
+    /** The model that judged the run and the reasoning level it judged at. Null on a `tool` test, which has no judge, on a run that ended before its judge was asked, and on `next_reply` runs from before the field existed. Simulation runs from before the judge could be chosen have a null level. */
+    judge?: AgentTestJudge | null | undefined;
+    usage?: AgentTestRunUsage | undefined;
+    created_at: string;
+    started_at?: string | null | undefined;
+    finished_at?: string | null | undefined;
+    /** The reply a scripted test judged. */
+    agent_reply?: string | undefined;
+    judge_reasoning?: string | undefined;
+    /** The agent draft's config hash the run tested. */
+    config_hash?: string | undefined;
+    latency_ms?: number | undefined;
+    simulation_result?: AgentTestSimulationResult | null | undefined;
+    /** The channel the run played. */
+    channel?: OpenEnum<"web_voice" | "phone_inbound" | "phone_outbound"> | null | undefined;
+    turns_used?: number | undefined;
+    ended_by?: OpenEnum<"agent" | "user" | "transfer" | "max_turns" | "timeout" | "error"> | null | undefined;
+    mock_gaps?: AgentTestMockGap[] | undefined;
+}
+
+export interface AgentTestBatchSummary {
+    batch_id: string;
+    agent_id: string;
+    /** The name of the batch, null when it has none. */
+    name?: string | null | undefined;
+    /** running until every run has finished. */
+    status: OpenEnum<"running" | "completed">;
+    completed: boolean;
+    /** Every run of the batch, one per test and repeat. It is `queued` + `running` + `passed` + `failed` + `errors` + `cancelled`. */
+    run_count: number;
+    /** Runs that have not started. */
+    queued: number;
+    /** Runs in progress. */
+    running: number;
+    passed: number;
+    failed: number;
+    /** Runs in status `error`, which finished without a verdict. */
+    errors: number;
+    /** Runs in status `cancelled`. They are not counted in `errors`. */
+    cancelled: number;
+    /** passed / (passed + failed), null until a run passed or failed. Runs without a verdict (`error`, `cancelled`) never judged the agent and are left out. */
+    pass_rate?: number | null | undefined;
+    /** When the batch was first cancelled, null if it never was. */
+    cancelled_at?: string | null | undefined;
+    /** Where the batch was started: the console or the API. */
+    trigger_source: OpenEnum<"console" | "api">;
+    /** When the first run was created. */
+    created_at: string;
+    /** When the last run finished, null until the batch completed. */
+    finished_at?: string | null | undefined;
+}
+
+export interface AgentTestBatchUpdatePayload {
+    /** The new name. 1 to 120 characters after leading and trailing whitespace is removed, and a blank name is rejected. null removes the name. */
+    name: string | null;
+}
+
+export interface AgentTestConditionResult {
+    name: string;
+    result: OpenEnum<"success" | "failure" | "unknown">;
+    rationale?: string | undefined;
+}
+
+export interface AgentTestCreatePayload {
+    name: string;
+    test_type?: OpenEnum<"next_reply" | "tool" | "simulation"> | undefined;
+    /** The test folder to put the test in (`/v1/agent/test-folders`). null, an empty value and `root` all mean outside any folder. An id that is not a folder of the workspace the test is created in is ignored, and the test is created outside any folder. */
+    folder_id?: string | null | undefined;
+    conversation?: AgentTestMessagePayload[] | undefined;
+    expectation?: string | undefined;
+    success_examples?: string[] | undefined;
+    failure_examples?: string[] | undefined;
+    referenced_tool?: AgentTestReferencedTool | null | undefined;
+    tool_parameters?: AgentTestToolParameter[] | undefined;
+    verify_absence?: boolean | undefined;
+    simulation?: AgentTestSimulationConfig | null | undefined;
+    /** The channel a `next_reply` or `tool` test plays, `web_voice` when left out. The agent speaks and has the tools as on that channel: client tools on `web_voice` only, `_transfer_call` on the two phone channels, `_press_keys` and `_skip_turn` on `phone_outbound`. A `tool` test cannot reference a tool its channel lacks. A `simulation` test has its own in `simulation.channel`. */
+    channel?: OpenEnum<"web_voice" | "phone_inbound" | "phone_outbound"> | null | undefined;
+    dynamic_variables?: Record<string, string | number | boolean> | undefined;
+    /** The judge of a `next_reply` or `simulation` test. Null follows the workspace's Tests settings (`GET /v1/agent/test-settings`). A `tool` test has no judge, it is null there. */
+    judge?: AgentTestJudge | null | undefined;
+    /** Agents to attach the test to. They must all be in one workspace, and the test is created there. Without agents the test goes into the API key owner's default workspace. */
+    agent_ids?: string[] | undefined;
+}
+
+/**
+ * The model that judges a `next_reply` or `simulation` test, and how much
+ * it reasons before its verdict.
+ */
+export interface AgentTestJudge {
+    /** One of the models `GET /v1/agent/llm-models` lists with `test_judge`. */
+    model: string;
+    /** One of the levels `test_judge.reasoning_levels` lists for the model. Null reasons at the model's default level. */
+    reasoning_level?: OpenEnum<"off" | "low" | "medium" | "high" | "very_high"> | null | undefined;
+}
+
+export interface AgentTestMessage {
+    role: OpenEnum<"agent" | "user">;
+    text: string;
+}
+
+export interface AgentTestMessagePayload {
+    role: OpenEnum<"agent" | "user">;
+    text: string;
+}
+
+/**
+ * Calls of one tool the test prepared no answer for. A run with a
+ * gap never passes cleanly: it fails with needs_review.
+ */
+export interface AgentTestMockGap {
+    tool_name: string;
+    tool_id?: string | null | undefined;
+    tool_type?: OpenEnum<"webhook" | "client" | "integration" | "system"> | null | undefined;
+    source: OpenEnum<"missing" | "unmatched">;
+    calls?: number | undefined;
+}
+
+/**
+ * How one tool argument is compared: exact string equality, a regular
+ * expression searched in the value, or mere presence. Regexes are
+ * JavaScript without flags, mock conditions run in the runtime as written
+ * and assertions are translated to Python for scoring.
+ */
+export interface AgentTestParamMatcher {
+    type?: OpenEnum<"exact" | "regex" | "any"> | undefined;
+    value?: string | null | undefined;
+}
+
+/**
+ * Tool the runner should (or should not) observe on the next turn. A
+ * webhook or client tool is referenced by its library id, an integration
+ * tool by "<provider_key>:<tool_name>" (for example
+ * "google_calendar:create_event"), a system tool by its tool name (for
+ * example "_end_call"). `name` may be left out for a system tool.
+ */
+export interface AgentTestReferencedTool {
+    id: string;
+    name: string;
+    type?: OpenEnum<"webhook" | "client" | "integration" | "system"> | undefined;
+    description?: string | undefined;
+}
+
+export interface AgentTestRun {
+    run_id: string;
+    test_id: string;
+    agent_id: string;
+    batch_id?: string | null | undefined;
+    test_type: OpenEnum<"next_reply" | "tool" | "simulation">;
+    /** Which repeat of the test in its batch this run is. */
+    repeat_index?: number | undefined;
+    status: OpenEnum<"queued" | "running" | "passed" | "failed" | "error" | "cancelled">;
+    /** The judge could not decide, or a tool call had no mock answer. */
+    needs_review?: boolean | undefined;
+    error?: string | undefined;
+    /** The model that judged the run and the reasoning level it judged at. Null on a `tool` test, which has no judge, on a run that ended before its judge was asked, and on `next_reply` runs from before the field existed. Simulation runs from before the judge could be chosen have a null level. */
+    judge?: AgentTestJudge | null | undefined;
+    usage?: AgentTestRunUsage | undefined;
+    created_at: string;
+    started_at?: string | null | undefined;
+    finished_at?: string | null | undefined;
+    /** The reply a scripted test judged. */
+    agent_reply?: string | undefined;
+    judge_reasoning?: string | undefined;
+    /** The agent draft's config hash the run tested. */
+    config_hash?: string | undefined;
+    latency_ms?: number | undefined;
+    simulation_result?: AgentTestSimulationResult | null | undefined;
+    /** The channel the run played. */
+    channel?: OpenEnum<"web_voice" | "phone_inbound" | "phone_outbound"> | null | undefined;
+    turns_used?: number | undefined;
+    ended_by?: OpenEnum<"agent" | "user" | "transfer" | "max_turns" | "timeout" | "error"> | null | undefined;
+    mock_gaps?: AgentTestMockGap[] | undefined;
+    /** The models a `simulation` run played with. Null on a `next_reply` or `tool` run: the judge is in `judge`, and the agent's own model is the one in its configuration. */
+    models?: AgentTestRunModels | null | undefined;
+    /** What the agent said and the tools it ran in the tested turn of a `next_reply` run, in the entries of `simulation_result`. A `tool` or `simulation` run, and a run that has not executed (queued, failed to prepare, cancelled before it started), have null. */
+    next_reply_result?: AgentTestSingleStepResult | null | undefined;
+    /** What the agent said and the tools it ran in the tested turn of a `tool` run, in the entries of `simulation_result`. A `next_reply` or `simulation` run, and a run that has not executed, have null. A tool call's `mocked` is null: a single-step run does not report mocks. */
+    tool_result?: AgentTestSingleStepResult | null | undefined;
+    /** The test as it was when the run started, as `GET /v1/agent/tests/{test_id}` reads a test, without `agent_ids`. Dynamic variables stay the `{{name}}` placeholders the test holds. Compare the snapshots of two runs to see what changed in the test between them. It stays after the test is deleted. null on a run from before snapshots were kept. */
+    test_snapshot?: AgentTestSnapshot | null | undefined;
+}
+
+export interface AgentTestRunLLMCharge {
+    /** Whose tokens: the agent, the simulated user, or the judge. */
+    participant: OpenEnum<"agent" | "simulated_user" | "judge">;
+    model: string;
+    /** What these tokens charged, in USD. */
+    amount_usd: string;
+    input?: AgentTestRunTokenCharge | null | undefined;
+    cache_read?: AgentTestRunTokenCharge | null | undefined;
+    cache_write_5m?: AgentTestRunTokenCharge | null | undefined;
+    cache_write_1h?: AgentTestRunTokenCharge | null | undefined;
+    output?: AgentTestRunTokenCharge | null | undefined;
+}
+
+export interface AgentTestRunModels {
+    /** The model the agent draft was configured with when the run started, as `llm.model` names it; on a custom LLM the model name of its endpoint. A run recorded before the configured model was kept gives the model name it stored: as stored on a custom LLM, a model id where it maps to one, otherwise null. */
+    agent?: string | null | undefined;
+    /** The model id that played the simulated user. Null when the run did not get as far as naming it. */
+    simulated_user?: string | null | undefined;
+}
+
+export interface AgentTestRunPlatformFee {
+    /** USD per agent reply. */
+    rate_usd: string;
+    /** `agent_replies` times `rate_usd`. */
+    amount_usd: string;
+}
+
+export interface AgentTestRunSummary {
+    run_id: string;
+    test_id: string;
+    agent_id: string;
+    batch_id?: string | null | undefined;
+    test_type: OpenEnum<"next_reply" | "tool" | "simulation">;
+    /** Which repeat of the test in its batch this run is. */
+    repeat_index?: number | undefined;
+    status: OpenEnum<"queued" | "running" | "passed" | "failed" | "error" | "cancelled">;
+    /** The judge could not decide, or a tool call had no mock answer. */
+    needs_review?: boolean | undefined;
+    error?: string | undefined;
+    /** The model that judged the run and the reasoning level it judged at. Null on a `tool` test, which has no judge, on a run that ended before its judge was asked, and on `next_reply` runs from before the field existed. Simulation runs from before the judge could be chosen have a null level. */
+    judge?: AgentTestJudge | null | undefined;
+    usage?: AgentTestRunUsage | undefined;
+    created_at: string;
+    started_at?: string | null | undefined;
+    finished_at?: string | null | undefined;
+}
+
+export interface AgentTestRunTokenCharge {
+    tokens: number;
+    amount_usd: string;
+}
+
+export interface AgentTestRunUsage {
+    agent_replies?: number | undefined;
+    /** What the run was charged in USD. `0` on a finished run that is not charged. Null until the run's charge is settled. */
+    cost_usd?: string | null | undefined;
+    /** The fee per agent reply. Null unless charged. */
+    platform_fee?: AgentTestRunPlatformFee | null | undefined;
+    /** LLM tokens, one entry per participant and model, by token category. With `platform_fee` they add up to `cost_usd`. Empty unless charged. */
+    llm?: AgentTestRunLLMCharge[] | undefined;
+}
+
+/** The Tests settings of a workspace, shared by every test in it. */
+export interface AgentTestSettings {
+    /** The workspace these settings belong to. */
+    workspace_id: string;
+    /** The judge of a Single Turn or Simulation test that names no `judge` of its own, with the reasoning level it judges at. Always the judge such a test is judged by. */
+    judge: AgentTestJudge;
+    /** True while the workspace has not set `judge` and reads the platform default. */
+    judge_is_default: boolean;
+}
+
+/** Only the fields sent change. */
+export interface AgentTestSettingsPatch {
+    /** Null goes back to the platform default. Left out, unchanged. */
+    judge?: AgentTestJudge | null | undefined;
+}
+
+/** Deterministic checks run before the judge, no LLM involved. */
+export interface AgentTestSimulationAssertions {
+    tool_calls?: AgentTestToolCallAssertion[] | undefined;
+    forbidden_tools?: AgentTestReferencedTool[] | undefined;
+    ended_by?: OpenEnum<"agent" | "user" | "transfer" | "any"> | null | undefined;
+}
+
+export interface AgentTestSimulationConfig {
+    scenario: string;
+    max_turns?: number | undefined;
+    success_conditions: AgentTestSuccessCondition[];
+    assertions?: AgentTestSimulationAssertions | undefined;
+    tool_mocks?: AgentTestToolMocks | undefined;
+    simulated_user_model?: string | null | undefined;
+    repeat_count?: number | undefined;
+    channel?: OpenEnum<"web_voice" | "phone_inbound" | "phone_outbound"> | null | undefined;
+    context?: AgentTestSimulationContext | undefined;
+}
+
+/**
+ * The run's platform context switches, the agent config's `context`
+ * section for a test. Off so a date pinned in the prompt holds.
+ */
+export interface AgentTestSimulationContext {
+    current_time?: boolean | undefined;
+}
+
+/**
+ * The simulation run's result: what was said, what the agent called,
+ * the deterministic assertions and the judge's per-condition verdicts.
+ */
+export interface AgentTestSimulationResult {
+    transcript?: AgentTestTranscriptMessage[] | undefined;
+    tool_calls?: AgentTestToolCallRecord[] | undefined;
+    assertions?: AgentTestAssertionResult[] | undefined;
+    conditions?: AgentTestConditionResult[] | undefined;
+    summary?: string | undefined;
+    passed?: boolean | undefined;
+    llm_endpoint_errors?: AgentSessionLlmEndpointError[] | undefined;
+    llm_fallbacks?: AgentSessionLlmFallback[] | undefined;
+}
+
+/**
+ * A Single Turn or Tool run's tested turn: what the agent said and the
+ * tools it ran, in the entries a simulation result has.
+ */
+export interface AgentTestSingleStepResult {
+    transcript?: AgentTestTranscriptMessage[] | undefined;
+    tool_calls?: AgentTestToolCallRecord[] | undefined;
+}
+
+/**
+ * A test as the public API reads it, less the agents it is attached to.
+ * A run keeps one from when it started.
+ */
+export interface AgentTestSnapshot {
+    test_id: string;
+    workspace_id: string;
+    name: string;
+    test_type: OpenEnum<"next_reply" | "tool" | "simulation">;
+    /** The test folder the test is in (`/v1/agent/test-folders`), null outside any folder. */
+    folder_id?: string | null | undefined;
+    created_at: string;
+    updated_at: string;
+    conversation?: AgentTestMessage[] | undefined;
+    expectation?: string | undefined;
+    success_examples?: string[] | undefined;
+    failure_examples?: string[] | undefined;
+    referenced_tool?: AgentTestReferencedTool | null | undefined;
+    tool_parameters?: AgentTestToolParameter[] | undefined;
+    verify_absence?: boolean | undefined;
+    simulation?: AgentTestSimulationConfig | null | undefined;
+    /** The channel a Single Turn or Tool test plays. null is web_voice. A Simulation test has its own in simulation.channel. */
+    channel?: OpenEnum<"web_voice" | "phone_inbound" | "phone_outbound"> | null | undefined;
+    dynamic_variables?: Record<string, string | number | boolean> | undefined;
+    /** The judge of a `next_reply` or `simulation` test. Null follows the workspace's Tests settings (`GET /v1/agent/test-settings`). A `tool` test has no judge, it is null there. */
+    judge?: AgentTestJudge | null | undefined;
+}
+
+/** One natural-language criterion the judge scores on the whole conversation. */
+export interface AgentTestSuccessCondition {
+    name: string;
+    description: string;
+}
+
+export interface AgentTestSummary {
+    test_id: string;
+    workspace_id: string;
+    name: string;
+    test_type: OpenEnum<"next_reply" | "tool" | "simulation">;
+    /** The test folder the test is in (`/v1/agent/test-folders`), null outside any folder. */
+    folder_id?: string | null | undefined;
+    /** Agents this test is attached to. */
+    agent_ids?: string[] | undefined;
+    created_at: string;
+    updated_at: string;
+}
+
+export interface AgentTestTool {
+    /** The id to reference in tests. Webhook and client tools use their tool id, integration tools use <provider_key>:<tool_name>, system tools use their tool name, such as _end_call. */
+    id: string;
+    name: string;
+    type: OpenEnum<"webhook" | "client" | "integration" | "system">;
+    description?: string | undefined;
+    /** The integration provider, integration tools only. */
+    provider_key?: string | null | undefined;
+    /** An integration tool that changes data. It cannot run for real in a test. */
+    writes?: boolean | undefined;
+    /** The tool answers from its own mock when a simulation mocks every tool and the test has no entry for it. Always true for a system tool, which never takes a mock. */
+    has_own_mock?: boolean | undefined;
+    /** False for a client tool that does not wait for an answer, which cannot be mocked. */
+    expects_response?: boolean | undefined;
+    /** False for client tools, which need a client and never run on phone calls. */
+    available_on_phone?: boolean | undefined;
+    /** The channels the agent has the tool on. Client tools are on web_voice only, _transfer_call on the two phone channels, _press_keys and _skip_turn on phone_outbound. */
+    channels?: OpenEnum<"web_voice" | "phone_inbound" | "phone_outbound">[] | undefined;
+}
+
+/**
+ * The agent must have called this tool, optionally with matching
+ * arguments, between min_calls and max_calls times (calls that match).
+ */
+export interface AgentTestToolCallAssertion {
+    tool: AgentTestReferencedTool;
+    params?: Record<string, AgentTestParamMatcher> | undefined;
+    min_calls?: number | undefined;
+    max_calls?: number | null | undefined;
+}
+
+/** One tool the agent invoked in a test run, as the runtime recorded it. */
+export interface AgentTestToolCallRecord {
+    id?: string | undefined;
+    tool_name?: string | undefined;
+    tool_source?: string | undefined;
+    input?: Record<string, unknown> | undefined;
+    status?: string | undefined;
+    output?: string | null | undefined;
+    error?: string | null | undefined;
+    mocked?: boolean | null | undefined;
+    mock_source?: OpenEnum<"test" | "tool" | "missing" | "unmatched" | "real"> | null | undefined;
+    node_id?: string | undefined;
+    turn_id?: number | null | undefined;
+    created_at?: string | null | undefined;
+    seq?: number | null | undefined;
+}
+
+/**
+ * A canned result for one library or integration tool, optionally gated
+ * on the call arguments. A system tool takes no mock.
+ */
+export interface AgentTestToolMock {
+    tool: AgentTestReferencedTool;
+    result?: unknown | undefined;
+    status?: number | null | undefined;
+    when?: Record<string, AgentTestParamMatcher> | null | undefined;
+    error?: boolean | undefined;
+}
+
+/**
+ * all: every tool answers from a mock, except real_tools, which run for
+ * real. selected: only the listed tools do, the rest follow fallback.
+ * none: every tool hits its real endpoint.
+ */
+export interface AgentTestToolMocks {
+    strategy?: OpenEnum<"all" | "selected" | "none"> | undefined;
+    fallback?: OpenEnum<"error" | "real"> | undefined;
+    tools?: AgentTestToolMock[] | undefined;
+    real_tools?: AgentTestReferencedTool[] | undefined;
+}
+
+export interface AgentTestToolParameter {
+    name: string;
+    value: string | number | boolean;
+    type?: OpenEnum<"string" | "number" | "boolean"> | null | undefined;
+}
+
+export interface AgentTestTranscriptMessage {
+    role: OpenEnum<"user" | "agent">;
+    text?: string | undefined;
+    turn_id?: number | null | undefined;
+    node_id?: string | null | undefined;
+    created_at?: string | null | undefined;
+    seq?: number | null | undefined;
+    answered_by_model?: AgentSessionLlmModelRef | null | undefined;
+    tool_line?: boolean | null | undefined;
+}
+
+export interface AgentTestUpdatePayload {
+    name?: string | null | undefined;
+    test_type?: OpenEnum<"next_reply" | "tool" | "simulation"> | null | undefined;
+    /** The test folder to put the test in (`/v1/agent/test-folders`). null, an empty value and `root` all mean outside any folder. Leave it out to keep the test where it is. A folder that does not exist is a 404. */
+    folder_id?: string | null | undefined;
+    conversation?: AgentTestMessagePayload[] | null | undefined;
+    expectation?: string | null | undefined;
+    success_examples?: string[] | null | undefined;
+    failure_examples?: string[] | null | undefined;
+    referenced_tool?: AgentTestReferencedTool | null | undefined;
+    tool_parameters?: AgentTestToolParameter[] | null | undefined;
+    verify_absence?: boolean | null | undefined;
+    simulation?: AgentTestSimulationConfig | null | undefined;
+    /** The channel a `next_reply` or `tool` test plays. `null` puts it back on `web_voice`. */
+    channel?: OpenEnum<"web_voice" | "phone_inbound" | "phone_outbound"> | null | undefined;
+    dynamic_variables?: Record<string, string | number | boolean> | null | undefined;
+    /** The judge of a `next_reply` or `simulation` test. Null follows the workspace's Tests settings (`GET /v1/agent/test-settings`). A `tool` test has no judge, it is null there. Left out, the test keeps its judge. */
+    judge?: AgentTestJudge | null | undefined;
+}
+
+export interface AgentTool {
+    tool_id: string;
+    workspace_id: string;
+    name: string;
+    description?: string | undefined;
+    tool_type: OpenEnum<"webhook" | "client">;
+    method: OpenEnum<"GET" | "POST" | "PUT" | "PATCH" | "DELETE">;
+    url: string;
+    /** How many agents reference this tool in their draft configuration. */
+    used_by?: number | undefined;
+    created_at: string;
+    updated_at: string;
+    /** Older shape of `parameters`: each entry becomes a required string parameter. Mutually exclusive with `parameters` in one request. Reads return both, `arguments` being the string parameters of the schema. */
+    arguments?: AgentWebhookArgumentPayload[] | undefined;
+    /** Call parameters as a JSON Schema object (draft 2020-12): `type: object` (filled in when omitted), `properties`, `required`. Standard meaning throughout: `required` means the key must be present, `type: ["string", "null"]` allows null, `minLength: 1` makes a string non-empty, `enum` and `pattern` constrain the value, `default` fills a key the model left out. Mutually exclusive with `arguments` in one request. A tool created with `parameters` starts in `parameter_mode: strict`. */
+    parameters: Record<string, unknown>;
+    /** Whether the agent runtime checks each call's arguments against `parameters` before running the tool. `legacy` (the default for tools created with `arguments`, and every tool from before this field existed): no check, the model's arguments run as sent. `strict` (the default for tools created with `parameters`): a call that does not satisfy the schema is refused and the model is told to ask the caller for the missing information, and the LLM provider's constrained decoding is turned on where the model supports it (OpenAI models and a custom OpenAI-compatible endpoint receive the tool with `strict: true`, Gemini on the platform's native channel runs validated function calling). Changing `parameters` never changes the mode, and the mode can be changed on its own. */
+    parameter_mode?: OpenEnum<"legacy" | "strict"> | undefined;
+    content_type: string;
+    body_template?: string | undefined;
+    headers?: ToolHeader[] | undefined;
+    timeout_seconds: number;
+    error_handling: OpenEnum<"passthrough" | "hide">;
+    mock_responses?: AgentWebhookMockResponsePayload[] | undefined;
+    expects_response?: boolean | undefined;
+    execution_mode?: OpenEnum<"blocking" | "fire_and_forget" | "background"> | undefined;
+    /** What the caller hears as this tool starts, when the agent's own reply has not said anything yet. `auto` (the default for a new tool): the platform decides for each call whether a line is worth saying, and the model writes the line when one is said. `static`: the agent says `message` as written (required, one language). `off`: nothing (what a tool created before this field reads as). Applies to blocking webhook tools and to client tools with `expects_response: true`. It is stored but not used for other tools. */
+    pre_tool_speech?: AgentToolPreToolSpeech | undefined;
+    /** Request signing state. Secrets are write-only: rotate returns the new one once. */
+    signing?: AgentWebhookToolSigningStatus | undefined;
+    /** Problems with a saved tool that do not stop it from being saved. Empty when there are none. */
+    warnings?: AgentToolWarning[] | undefined;
+}
+
+/** Console payload minus the folder concept (folders are console-only). */
+export interface AgentToolCreatePayload {
+    name: string;
+    description?: string | undefined;
+    tool_type?: OpenEnum<"webhook" | "client"> | undefined;
+    /** Older shape of `parameters`: each entry becomes a required string parameter. Mutually exclusive with `parameters` in one request. Reads return both, `arguments` being the string parameters of the schema. */
+    arguments?: AgentWebhookArgumentPayload[] | undefined;
+    /** Call parameters as a JSON Schema object (draft 2020-12): `type: object` (filled in when omitted), `properties`, `required`. Standard meaning throughout: `required` means the key must be present, `type: ["string", "null"]` allows null, `minLength: 1` makes a string non-empty, `enum` and `pattern` constrain the value, `default` fills a key the model left out. Mutually exclusive with `arguments` in one request. A tool created with `parameters` starts in `parameter_mode: strict`. */
+    parameters?: Record<string, unknown> | null | undefined;
+    /** Whether the agent runtime checks each call's arguments against `parameters` before running the tool. `legacy` (the default for tools created with `arguments`, and every tool from before this field existed): no check, the model's arguments run as sent. `strict` (the default for tools created with `parameters`): a call that does not satisfy the schema is refused and the model is told to ask the caller for the missing information, and the LLM provider's constrained decoding is turned on where the model supports it (OpenAI models and a custom OpenAI-compatible endpoint receive the tool with `strict: true`, Gemini on the platform's native channel runs validated function calling). Changing `parameters` never changes the mode, and the mode can be changed on its own. */
+    parameter_mode?: OpenEnum<"legacy" | "strict"> | null | undefined;
+    method?: OpenEnum<"GET" | "POST" | "PUT" | "PATCH" | "DELETE"> | undefined;
+    url?: string | undefined;
+    content_type?: string | undefined;
+    /** Request body sent for non-GET calls. `{{argument}}`, `{{system.*}}` and custom session variable placeholders are filled in at call time; a missing or null value becomes empty, except outside a JSON string, as described next. When the body's content type is JSON (the default `application/json`, any `+json` type, or a `Content-Type` header saying so), a placeholder inside a JSON string, such as `{"note": "{{note}}"}`, is JSON-escaped, so quotes, backslashes and newlines in the value keep the body valid JSON. A placeholder outside a string, such as `{"count": {{count}}}`, is inserted as is, so it can carry a number, boolean or object; when its value is missing or null it becomes `null`, as in `{"count": null}`, so an optional parameter the agent leaves out keeps the body valid JSON; a template that is only one placeholder sends no body then. Other content types are filled in as is. The body is only this template: parameters are not added on their own. With an empty template a non-GET call sends no body, and a parameter that `url` and `headers` do not reference either never reaches the endpoint. */
+    body_template?: string | undefined;
+    headers?: AgentWebhookHeaderPayload[] | undefined;
+    timeout_seconds?: number | undefined;
+    error_handling?: OpenEnum<"passthrough" | "hide"> | undefined;
+    mock_responses?: AgentWebhookMockResponsePayload[] | undefined;
+    expects_response?: boolean | undefined;
+    execution_mode?: OpenEnum<"blocking" | "fire_and_forget" | "background"> | undefined;
+    /** What the caller hears as this tool starts, when the agent's own reply has not said anything yet. `auto` (the default for a new tool): the platform decides for each call whether a line is worth saying, and the model writes the line when one is said. `static`: the agent says `message` as written (required, one language). `off`: nothing (what a tool created before this field reads as). Applies to blocking webhook tools and to client tools with `expects_response: true`. It is stored but not used for other tools. */
+    pre_tool_speech?: AgentToolPreToolSpeech | null | undefined;
+}
+
+export interface AgentToolPreToolSpeech {
+    mode: OpenEnum<"auto" | "off" | "static">;
+    /** What to say. Required, and only used, when `mode` is `static`. */
+    message?: string | undefined;
+}
+
+export interface AgentToolSigningSecret {
+    /** The new signing secret. Store it now: it is never returned again. */
+    secret: string;
+    signing: AgentWebhookToolSigningStatus;
+}
+
+export interface AgentToolSummary {
+    tool_id: string;
+    workspace_id: string;
+    name: string;
+    description?: string | undefined;
+    tool_type: OpenEnum<"webhook" | "client">;
+    method: OpenEnum<"GET" | "POST" | "PUT" | "PATCH" | "DELETE">;
+    url: string;
+    /** How many agents reference this tool in their draft configuration. */
+    used_by?: number | undefined;
+    created_at: string;
+    updated_at: string;
+}
+
+/**
+ * Result of one real request to a webhook tool's endpoint. A failure to
+ * reach your endpoint is reported in `error`, not as an HTTP error.
+ */
+export interface AgentToolTestResult {
+    /** HTTP status your endpoint returned; null when it was never reached. */
+    status_code?: number | null | undefined;
+    /** Reason phrase that came with the status, if any. */
+    status_text?: string | undefined;
+    /** Time from sending the request to the response, in milliseconds. */
+    latency_ms: number;
+    /** Response body as text, cut to a size limit (see `response_truncated`). */
+    response_body?: string | undefined;
+    /** Response headers from your endpoint. */
+    response_headers?: Record<string, string> | undefined;
+    /** True when `response_body` was cut because the response was larger than the limit. */
+    response_truncated?: boolean | undefined;
+    /** Short reason when the request could not be completed; null when your endpoint answered. */
+    error?: string | null | undefined;
+}
+
+export interface AgentToolUpdatePayload {
+    name?: string | null | undefined;
+    description?: string | null | undefined;
+    /** Older shape of `parameters`: each entry becomes a required string parameter. Mutually exclusive with `parameters` in one request. Reads return both, `arguments` being the string parameters of the schema. */
+    arguments?: AgentWebhookArgumentPayload[] | null | undefined;
+    /** Call parameters as a JSON Schema object (draft 2020-12): `type: object` (filled in when omitted), `properties`, `required`. Standard meaning throughout: `required` means the key must be present, `type: ["string", "null"]` allows null, `minLength: 1` makes a string non-empty, `enum` and `pattern` constrain the value, `default` fills a key the model left out. Mutually exclusive with `arguments` in one request. A tool created with `parameters` starts in `parameter_mode: strict`. */
+    parameters?: Record<string, unknown> | null | undefined;
+    /** Whether the agent runtime checks each call's arguments against `parameters` before running the tool. `legacy` (the default for tools created with `arguments`, and every tool from before this field existed): no check, the model's arguments run as sent. `strict` (the default for tools created with `parameters`): a call that does not satisfy the schema is refused and the model is told to ask the caller for the missing information, and the LLM provider's constrained decoding is turned on where the model supports it (OpenAI models and a custom OpenAI-compatible endpoint receive the tool with `strict: true`, Gemini on the platform's native channel runs validated function calling). Changing `parameters` never changes the mode, and the mode can be changed on its own. */
+    parameter_mode?: OpenEnum<"legacy" | "strict"> | null | undefined;
+    method?: OpenEnum<"GET" | "POST" | "PUT" | "PATCH" | "DELETE"> | null | undefined;
+    url?: string | null | undefined;
+    content_type?: string | null | undefined;
+    /** Request body sent for non-GET calls. `{{argument}}`, `{{system.*}}` and custom session variable placeholders are filled in at call time; a missing or null value becomes empty, except outside a JSON string, as described next. When the body's content type is JSON (the default `application/json`, any `+json` type, or a `Content-Type` header saying so), a placeholder inside a JSON string, such as `{"note": "{{note}}"}`, is JSON-escaped, so quotes, backslashes and newlines in the value keep the body valid JSON. A placeholder outside a string, such as `{"count": {{count}}}`, is inserted as is, so it can carry a number, boolean or object; when its value is missing or null it becomes `null`, as in `{"count": null}`, so an optional parameter the agent leaves out keeps the body valid JSON; a template that is only one placeholder sends no body then. Other content types are filled in as is. The body is only this template: parameters are not added on their own. With an empty template a non-GET call sends no body, and a parameter that `url` and `headers` do not reference either never reaches the endpoint. */
+    body_template?: string | null | undefined;
+    /** Replaces the whole header list; a header left out is deleted. Send back what Get Tool returned, changed where you want: a write-only header read back with `value: null` keeps its stored value. */
+    headers?: ToolHeaderInput[] | null | undefined;
+    timeout_seconds?: number | null | undefined;
+    error_handling?: OpenEnum<"passthrough" | "hide"> | null | undefined;
+    mock_responses?: AgentWebhookMockResponsePayload[] | null | undefined;
+    expects_response?: boolean | null | undefined;
+    execution_mode?: OpenEnum<"blocking" | "fire_and_forget" | "background"> | null | undefined;
+    /** What the caller hears as this tool starts, when the agent's own reply has not said anything yet. `auto` (the default for a new tool): the platform decides for each call whether a line is worth saying, and the model writes the line when one is said. `static`: the agent says `message` as written (required, one language). `off`: nothing (what a tool created before this field reads as). Applies to blocking webhook tools and to client tools with `expects_response: true`. It is stored but not used for other tools. */
+    pre_tool_speech?: AgentToolPreToolSpeech | null | undefined;
+}
+
+export interface AgentToolWarning {
+    /** `parameters_not_sent`: the tool sends a request body but has no `body_template`, and these parameters appear in neither `url` nor `headers`, so they never reach the endpoint. */
+    code: "parameters_not_sent";
+    /** Names of the parameters the endpoint will not receive. */
+    parameters: string[];
+    message: string;
 }
 
 export interface AgentToolsConfig {
@@ -1249,6 +2215,22 @@ export interface AgentTurnDetectorPatch {
     model?: OpenEnum<"fish" | "legacy"> | null | undefined;
 }
 
+export interface AgentUpdatePayload {
+    name?: string | null | undefined;
+    description?: string | null | undefined;
+    status?: OpenEnum<"active" | "archived"> | null | undefined;
+    /** Allow keyless session creation from the browser SDK. Any origin can start a session unless restrict_origins is true. */
+    public_enabled?: boolean | null | undefined;
+    /** Origins that may start public sessions while restrict_origins is true. Setting this without restrict_origins on an agent that never chose it turns the restriction on. */
+    allowed_origins?: string[] | null | undefined;
+    /** Limit public access to allowed_origins. With an empty list, every public request is rejected. */
+    restrict_origins?: boolean | null | undefined;
+    /** Which session-creation overrides callers may use. An empty list rejects all overrides. */
+    overrides_allowed?: OpenEnum<"first_message" | "system_prompt" | "voice_id" | "language" | "asr.model" | "llm.fallback">[] | null | undefined;
+    /** Custom avatar for the agent: either a two-color gradient orb or an HTTPS image URL. Omit to keep the current value; send null to reset to the default avatar. */
+    avatar?: AgentOrbAvatar | AgentImageAvatar | null | undefined;
+}
+
 /** Defaults for `{{name}}` placeholders and what a placeholder without a value does. */
 export interface AgentVariablesConfig {
     defaults?: Record<string, string | number | boolean> | undefined;
@@ -1258,6 +2240,37 @@ export interface AgentVariablesConfig {
 export interface AgentVariablesPatch {
     defaults?: Record<string, string | number | boolean> | null | undefined;
     on_missing?: OpenEnum<"keep" | "empty" | "reject"> | null | undefined;
+}
+
+export interface AgentVersion {
+    version_number: number;
+    version_title?: string | null | undefined;
+    version_description?: string | null | undefined;
+    config_hash: string;
+    published_at: string;
+    /** Whether this is the version new sessions run. Exactly one version of an agent is live, and after a rollback it is not necessarily the highest version_number. */
+    is_live: boolean;
+    /** The immutable configuration snapshot this version pinned at publish time. */
+    config: AgentConfig;
+}
+
+export interface AgentVersionSummary {
+    version_number: number;
+    version_title?: string | null | undefined;
+    version_description?: string | null | undefined;
+    config_hash: string;
+    published_at: string;
+    /** Whether this is the version new sessions run. Exactly one version of an agent is live, and after a rollback it is not necessarily the highest version_number. */
+    is_live: boolean;
+}
+
+/**
+ * Version label edit. Explicit null clears a label, an omitted field keeps
+ * it; `{}` writes nothing.
+ */
+export interface AgentVersionUpdatePayload {
+    version_title?: string | null | undefined;
+    version_description?: string | null | undefined;
 }
 
 /**
@@ -1323,6 +2336,43 @@ export interface AgentVoicemailDetectionPatch {
     message?: string | null | undefined;
 }
 
+export interface AgentWebhookArgumentPayload {
+    name: string;
+    description?: string | undefined;
+}
+
+export interface AgentWebhookHeaderPayload {
+    name: string;
+    value: string;
+    kind?: OpenEnum<"custom" | "authorization_bearer" | "authorization_basic"> | undefined;
+}
+
+export interface AgentWebhookMockResponsePayload {
+    name?: string | undefined;
+    status_code?: number | undefined;
+    content_type?: string | undefined;
+    body?: string | undefined;
+}
+
+export interface AgentWebhookToolSigningSecretRotatePayload {
+    /** The new signing secret. Omit it to have one generated (`whsec_` plus 256 random bits), which is the recommended way. */
+    secret?: string | null | undefined;
+    /** How long the replaced secret keeps signing next to the new one, as a second `v1`. Default 24 hours, at most 7 days. 0 switches at once. Ignored when signing was off. */
+    previous_secret_expires_in_seconds?: number | undefined;
+}
+
+/**
+ * Request signing state of a webhook tool. Secret values never appear in
+ * reads: the rotate call returns the new secret once.
+ */
+export interface AgentWebhookToolSigningStatus {
+    /** Whether requests carry `X-Fish-Webhook-Signature` (HMAC-SHA256 over `{t}.{body}`, the post-call webhook scheme). */
+    enabled?: boolean | undefined;
+    secret_created_at?: string | null | undefined;
+    /** Set while the rotated-out secret still signs as a second `v1`; null once it expired or was revoked. */
+    previous_secret_expires_at?: string | null | undefined;
+}
+
 export interface AgentWebhooksConfig {
     conversation_init?: ConversationInitWebhook | null | undefined;
     post_call?: PostCallWebhook[] | undefined;
@@ -1333,6 +2383,79 @@ export interface AgentWebhooksPatch {
     conversation_init?: ConversationInitWebhookPayload | null | undefined;
     /** Up to 5 endpoints, each receiving every post-call event. Replaces the configured list wholesale; a single object is still accepted and is stored as a one-element list, and null (or an empty list) clears every endpoint. URLs must be unique. */
     post_call?: PostCallWebhookPayload[] | null | undefined;
+}
+
+/**
+ * Display config for the embeddable `<fish-agent>` widget.
+ *
+ * Served without authentication for public agents; HTML attributes on the
+ * embed tag override every field. Grows alongside the Builder widget tab
+ * (greeting, policy switches, styles) — additions only, never renames.
+ */
+export interface AgentWidget {
+    agent_name: string;
+    /** Custom avatar for the widget: either a two-color gradient orb or an HTTPS image URL. Null when the widget uses its built-in default orb. */
+    avatar?: AgentOrbAvatar | AgentImageAvatar | null | undefined;
+}
+
+export interface AgentsCloneParams {
+    /** Name of the copy. Omitted, the copy is named `<source name> copy`. */
+    name?: string | undefined;
+}
+
+export interface AgentsListParams {
+    /** Case-insensitive match on name and description. */
+    search?: string | undefined;
+    include_archived?: boolean | undefined;
+    /** `live` = has a published version; `draft` = never published. */
+    publication_state?: OpenEnum<"all" | "live" | "draft"> | undefined;
+    cursor?: string | undefined;
+    /** 1-based page number (offset pagination). Returns total; mutually exclusive with cursor. */
+    page?: number | undefined;
+    /** Also count the filtered set on the cursor path. */
+    include_total?: boolean | undefined;
+    page_size?: number | undefined;
+}
+
+export interface AgentsPublishParams {
+    /** Optional label shown in the version history. */
+    version_title?: string | undefined;
+    /** Optional longer note for audit and rollback context. */
+    version_description?: string | undefined;
+    /** Publish only while the draft has this config_hash. Otherwise 409 with reason `draft_changed` and nothing is written. */
+    expected_config_hash?: string | undefined;
+    /** Draft changes to apply before publishing, same shape as Update Draft Config. The write and the publish succeed or fail together. */
+    config?: AgentConfigPatch | undefined;
+}
+
+export interface BackgroundSoundsCreateParams {
+    file: File;
+}
+
+export interface CallAnalyzedEvent {
+    event: "call.analyzed";
+    /** The same on every endpoint and every retry of this event. Use it to drop duplicates. */
+    event_id: string;
+    session: WebhookSession;
+    analysis: WebhookAnalysis;
+    /** The timeline of the call, as in `GET /v1/agent/sessions/{session_id}`. Null when it could not be read. */
+    items: (AgentSessionMessageItem | AgentSessionToolCallItem | AgentSessionTransferItem | AgentSessionToolResultItem)[] | null;
+}
+
+export interface CallEndedEvent {
+    event: "call.ended";
+    /** The same on every endpoint and every retry of this event. Use it to drop duplicates. */
+    event_id: string;
+    session: WebhookSession;
+    /** The same value as `session.end_reason`. Null in the rare case it is not settled at delivery time. */
+    ended_reason: OpenEnum<"user_hangup" | "api_hangup" | "agent_hangup" | "escalated" | "conversation_timeout" | "heartbeat_timeout" | "agent_join_timeout" | "internal_error" | "llm_endpoint_failure" | "room_join_timeout" | "cancelled" | "dial_failed" | "call_rejected" | "out_of_credit"> | null;
+    /** Failures of your custom LLM endpoint during the session. Empty on platform models, null when they could not be read. */
+    llm_endpoint_errors: AgentSessionLlmEndpointError[] | null;
+}
+
+export interface CallInboundEvent {
+    event: "call.inbound";
+    call: InboundCall;
 }
 
 export interface ConversationInitWebhook {
@@ -1354,6 +2477,176 @@ export interface ConversationInitWebhookPayload {
     timeout_seconds?: number | undefined;
 }
 
+export interface DependentAgent {
+    agent_id: string;
+    name: string;
+}
+
+export interface DeploymentsListParams {
+    cursor?: string | undefined;
+    /** 1-based page number; mutually exclusive with cursor. */
+    page?: number | undefined;
+    include_total?: boolean | undefined;
+    page_size?: number | undefined;
+}
+
+export interface InboundCall {
+    /** E.164. An empty string when the caller's number is withheld. */
+    caller_number: string;
+    caller_id_withheld: boolean;
+    /** E.164. */
+    dialed_number: string;
+    agent_id: string;
+    phone_number_id: string;
+    /** Twilio's CallSid. An empty string when the call did not come through a Twilio number. */
+    call_sid: string;
+    /** The id the call's session gets once the call connects. */
+    session_id: string;
+}
+
+/** The console attach payload; on this surface null never means "keep". */
+export interface IntegrationAttachPayload {
+    enabled_tools?: string[] | null | undefined;
+    confirm_before_write?: boolean | null | undefined;
+    /** What the caller hears as one of this attachment's tools starts, one setting for all of them. `auto` (the default for a new attachment): the platform decides for each call whether a line is worth saying, and the model writes the line when one is said. `off`: nothing (what an attachment made before this field reads as). */
+    pre_tool_speech?: AgentIntegrationPreToolSpeech | null | undefined;
+    settings?: Record<string, unknown> | null | undefined;
+}
+
+export interface IntegrationConnection {
+    connection_id: string;
+    workspace_id: string;
+    provider_key: string;
+    name: string;
+    auth_kind: string;
+    status: OpenEnum<"active" | "refresh_failed" | "revoked" | "credential_invalid">;
+    status_detail?: string | null | undefined;
+    status_updated_at: string;
+    account_email?: string | null | undefined;
+    account_name?: string | null | undefined;
+    granted_scopes: string[];
+    settings: Record<string, unknown>;
+    used_by: IntegrationConnectionUsedByAgent[];
+    created_at: string;
+    updated_at: string;
+    last_used_at?: string | null | undefined;
+}
+
+/**
+ * Connect Cal.com or Calendly with a pasted token. The provider goes in
+ * the body; unknown fields are rejected.
+ */
+export interface IntegrationConnectionCreate {
+    name?: string | null | undefined;
+    credential: string;
+    options?: Record<string, unknown> | null | undefined;
+    /** `calcom` or `calendly`. `google_calendar` connects through OAuth in the dashboard. */
+    provider_key: string;
+}
+
+/**
+ * `name` and `settings` are both optional; send at least what you want to
+ * change. Unknown fields are rejected.
+ */
+export interface IntegrationConnectionUpdate {
+    name?: string | null | undefined;
+    settings?: Record<string, unknown> | null | undefined;
+}
+
+export interface IntegrationConnectionUsedByAgent {
+    agent_id: string;
+    agent_name: string;
+}
+
+/** Static-credential providers: what the connect form asks for. */
+export interface IntegrationCredential {
+    label: string;
+    help_url: string;
+    help_text: string;
+    placeholder: string;
+    required_scopes: string[];
+}
+
+/**
+ * Swap the stored token of a static-credential connection in place: the
+ * connection id and every agent attachment survive; the new token must
+ * belong to the same provider account.
+ */
+export interface IntegrationCredentialReplacePayload {
+    credential: string;
+}
+
+/**
+ * A provider-declared switch the dashboard renders without knowing the
+ * provider: connect options are stored in connection settings, attachment
+ * options in the agent attachment settings, both under `key`.
+ */
+export interface IntegrationOption {
+    key: string;
+    kind: OpenEnum<"boolean" | "choice">;
+    label: string;
+    description: string;
+    default: boolean | string | null;
+    choices: IntegrationOptionChoice[];
+}
+
+export interface IntegrationOptionChoice {
+    value: string;
+    label: string;
+    description: string;
+}
+
+export interface IntegrationProvider {
+    provider_key: string;
+    display_name: string;
+    description: string;
+    auth_kind: string;
+    credential?: IntegrationCredential | null | undefined;
+    tools: IntegrationProviderTool[];
+    recommended_prompt: string;
+    connect_options: IntegrationOption[];
+    attachment_options: IntegrationOption[];
+}
+
+export interface IntegrationProviderTool {
+    name: string;
+    display_name: string;
+    description: string;
+    risk: OpenEnum<"read" | "write">;
+    default_enabled: boolean;
+}
+
+export interface IntegrationsConnectionsListParams {
+    /** Only connections of this provider, e.g. `calcom`. */
+    provider_key?: string | undefined;
+    cursor?: string | undefined;
+    /** 1-based page number; mutually exclusive with cursor. */
+    page?: number | undefined;
+    include_total?: boolean | undefined;
+    page_size?: number | undefined;
+}
+
+export interface KnowledgeFolder {
+    folder_id: string;
+    workspace_id: string;
+    name: string;
+    created_at: string;
+    updated_at: string;
+}
+
+export interface KnowledgeFolderPayload {
+    /** 1-120 characters after leading and trailing whitespace is removed (a blank name is rejected). Unique within the workspace, case-sensitive. */
+    name: string;
+}
+
+export interface KnowledgeFoldersListParams {
+    cursor?: string | undefined;
+    /** 1-based page number; mutually exclusive with cursor. */
+    page?: number | undefined;
+    include_total?: boolean | undefined;
+    page_size?: number | undefined;
+}
+
 export interface KnowledgeSource {
     knowledge_source_id: string;
     workspace_id: string;
@@ -1372,6 +2665,22 @@ export interface KnowledgeSource {
     content: string;
 }
 
+export interface KnowledgeSourceSummary {
+    knowledge_source_id: string;
+    workspace_id: string;
+    name: string;
+    description?: string | undefined;
+    /** The knowledge folder this source is in; null at the root. Folders are managed with `/v1/agent/knowledge-folders`. */
+    folder_id?: string | null | undefined;
+    file_name: string;
+    size_bytes: number;
+    chunk_count: number;
+    /** Increments every time the content is replaced. Drafts always use the newest revision; published versions pin the revision current at publish time. */
+    revision_number: number;
+    created_at: string;
+    updated_at: string;
+}
+
 export interface KnowledgeSourcesCreateParams {
     source: File;
     name?: string | undefined;
@@ -1380,6 +2689,32 @@ export interface KnowledgeSourcesCreateParams {
     folder_id?: string | undefined;
     /** Create the source as a private knowledge source of this agent, in the agent's own workspace: it is appended to the agent's draft `knowledge_base.knowledge_source_ids` and the draft's `knowledge_base.enabled` is turned on. It reaches the live agent only after the next publish. 404 if the agent does not exist in your team; 400 if the draft already holds the maximum of 100 knowledge sources (nothing is created). Omit it to create a shared knowledge source in your default workspace. */
     agent_id?: string | undefined;
+}
+
+export interface KnowledgeSourcesListParams {
+    /** Case-insensitive match on name and file name. */
+    search?: string | undefined;
+    /** Only sources in this knowledge folder. Omit it, or pass `root` (an empty value counts as omitted), to list every source across all workspaces, in a folder or not; sources outside any folder have a null `folder_id`. An unknown or deleted folder id gives an empty list. Combines with `search`. */
+    folder_id?: string | undefined;
+    cursor?: string | undefined;
+    /** 1-based page number; mutually exclusive with cursor. */
+    page?: number | undefined;
+    include_total?: boolean | undefined;
+    page_size?: number | undefined;
+}
+
+export interface KnowledgeSourcesUpdateParams {
+    source?: File | undefined;
+    name?: string | undefined;
+    description?: string | undefined;
+    /** Move the source into this knowledge folder, which must be in the source's own workspace. `root` (or an empty value) takes it out of its folder; omit to leave it where it is. Moving never creates a new revision. 404 if the folder does not exist there. A private knowledge source cannot be moved into a folder (400); `root` is accepted. */
+    folder_id?: string | undefined;
+}
+
+export interface LLMLongContextRates {
+    /** A request whose prompt is larger than this many tokens bills at these rates. The prompt is its input, cache read and cache write tokens together. */
+    over_prompt_tokens: number;
+    usd_per_million_tokens: LLMTokenRates;
 }
 
 export interface LLMMessageTokenCost {
@@ -1407,6 +2742,45 @@ export interface LLMMessageUsage {
     tokens?: LLMMessageTokenCost[] | undefined;
 }
 
+export interface LLMModel {
+    /** The model id, as set in `llm.model` on an agent's config. */
+    id: OpenEnum<"google/gemini-3.5-flash-lite" | "google/gemini-3.6-flash" | "google/gemini-3.8-flash" | "google/gemini-3.6-flash-priority" | "google/gemini-3.8-flash-priority" | "google/gemini-3.5-flash-lite-priority" | "google/gemini-4-hydrogen" | "google/gemini-4-neon" | "google/gemini-4-hydrogen-priority" | "google/gemini-4-neon-priority" | "google/gemini-2.5-flash" | "google/gemma-4-26b-a4b-it" | "anthropic/claude-haiku-4.5" | "anthropic/claude-sonnet-4.6" | "anthropic/claude-sonnet-5.5" | "anthropic/claude-opus-5.5" | "anthropic/claude-fable-5.1" | "anthropic/claude-fable-5.2" | "openai/gpt-5.6-luna" | "openai/gpt-6-luna" | "openai/gpt-5" | "openai/gpt-6.1-sol" | "openai/gpt-6.1-terra" | "openai/gpt-6-astra" | "openai/gpt-6.2-sol" | "openai/gpt-4o" | "openai/gpt-4.1" | "openai/gpt-5.6-luna-fast" | "openai/gpt-6-luna-fast" | "openai/gpt-6.1-terra-fast" | "openai/gpt-6.1-sol-fast" | "openai/gpt-6-astra-fast" | "openai/gpt-6.2-sol-fast" | "openai/gpt-4o-fast" | "openai/gpt-4.1-fast">;
+    /** Whether the conversation rate covers this model's tokens. When true, a conversation on the model has no LLM charge, and its rates apply where no conversation rate is charged, such as Simulation tests. */
+    included_in_conversation_rate: boolean;
+    /** What the model's tokens cost in USD per one million tokens, by token category, as decimal strings. */
+    usd_per_million_tokens: LLMTokenRates;
+    /** Rates that replace `usd_per_million_tokens` on a request with a long prompt. Null when the model has no such tier. */
+    long_context: LLMLongContextRates | null;
+    /** A reference time to the model's first token on a voice turn, in milliseconds. It is a measured median for comparing models, and the latency of a call varies with its prompt and the time of day. Null when the model has no measurement. */
+    reference_latency_ms: number | null;
+    /** The longest `prompt.system_prompt` an agent on this model can save, in o200k_base tokens. A longer one is rejected with 422. */
+    max_system_prompt_tokens: number;
+    /** How the model judges `next_reply` and `simulation` tests, as the `judge` of a test or of a workspace's Tests settings. Null when it cannot judge them. */
+    test_judge: LLMTestJudge | null;
+}
+
+export interface LLMTestJudge {
+    /** The reasoning levels a judge of this model may name. */
+    reasoning_levels: LLMTestJudgeLevel[];
+}
+
+export interface LLMTestJudgeLevel {
+    level: OpenEnum<"off" | "low" | "medium" | "high" | "very_high">;
+    /** The level the model judges at when a judge names none. */
+    default: boolean;
+}
+
+export interface LLMTokenRates {
+    /** Input tokens neither read from nor written to the prompt cache. */
+    input: string;
+    /** Input tokens read from the prompt cache. */
+    cache_read: string;
+    /** Input tokens written to the prompt cache. Null when the model has no cache write charge. */
+    cache_write_5m: string | null;
+    /** Output tokens, reasoning tokens included. */
+    output: string;
+}
+
 export interface PhoneCall {
     session_id: string;
     status?: "queued" | undefined;
@@ -1431,6 +2805,173 @@ export interface PhoneCallCreatePayload {
     llm_extra_body?: Record<string, unknown> | null | undefined;
     /** Custom SIP headers for this call's INVITE, imported SIP numbers only. Same rules as the number's termination_headers, and merged over them. */
     sip_headers?: Record<string, string> | null | undefined;
+}
+
+export interface PhoneCallDialFinishedEvent {
+    event: "phone_call.dial_finished";
+    /** The same on every endpoint and every retry of this event. Use it to drop duplicates. */
+    event_id: string;
+    session: WebhookSession;
+    dial_status: OpenEnum<"answered" | "busy" | "no_answer" | "failed">;
+    dial_sip_status: number | null;
+    dial_sip_reason: string | null;
+    /**
+     * Answering-machine detection has been removed. `unknown` once the call is answered, null before.
+     *
+     * @deprecated
+     */
+    answered_by: OpenEnum<"human" | "voicemail" | "unknown"> | null;
+}
+
+export interface PhoneNumber {
+    phone_number_id: string;
+    workspace_id: string;
+    /** E.164, e.g. +14155550123. */
+    phone_number: string;
+    provider: OpenEnum<"livekit" | "twilio" | "sip" | "whatsapp">;
+    label?: string | undefined;
+    /** Inbound calls route to this agent; unbound numbers ring busy. */
+    agent_id: string | null;
+    /** Managed `twilio` numbers: the caller ID a transfer target sees, on cold and warm transfers alike. `agent_number` shows this number, `original_caller` shows the caller's own number (a warm transfer falls back to this number when the caller withholds theirs). `null` for imported `sip` numbers, whose carrier decides. */
+    transfer_caller_id?: OpenEnum<"agent_number" | "original_caller"> | null | undefined;
+    /**
+     * Deprecated, read `transfer_caller_id`. True when it is `original_caller`.
+     *
+     * @deprecated
+     */
+    cold_transfer_use_original_caller?: boolean | null | undefined;
+    /**
+     * Deprecated, read `caller_id_sync_status`. Whether the carrier has confirmed the original caller policy for cold transfers, `null` while unknown.
+     *
+     * @deprecated
+     */
+    cold_transfer_use_original_caller_effective?: boolean | null | undefined;
+    /** `synced` once the carrier confirmed the policy, `pending` while it is being applied, `error` when the last attempt failed (send `retry_caller_id_sync`), `carrier_managed` for imported `sip` numbers. */
+    caller_id_sync_status?: OpenEnum<"synced" | "pending" | "error" | "carrier_managed"> | undefined;
+    /** Why the last synchronization failed; empty otherwise. */
+    caller_id_sync_error?: string | undefined;
+    status: OpenEnum<"provisioning" | "active" | "error" | "released">;
+    /** Why the number is in `error`, `null` in every other status. `out_of_credit` means the API credit balance could not pay the number's daily fee, so the number is suspended and refuses calls. Top up API credit and it resumes by itself. A number left unpaid for 30 days is released. `provisioning_failed` means buying or importing the number did not finish and it cannot take calls. Release it, then buy or import the number again. `released_by_carrier` means the carrier took the number back, so it can no longer place or take calls, and its daily fee has stopped. Release it and buy another number. More values may be added, so treat an unknown one as a generic error. */
+    status_reason?: OpenEnum<"out_of_credit" | "provisioning_failed" | "released_by_carrier"> | null | undefined;
+    /** What failed when status is `error`; empty otherwise. */
+    status_detail?: string | undefined;
+    /** Whether the number can place calls (outbound and warm-transfer consult legs): managed `twilio` always, imported `sip` only when a termination was configured. */
+    supports_outbound?: boolean | undefined;
+    /** Imported `sip` numbers: the customer trunk's termination host. */
+    termination_uri?: string | null | undefined;
+    /** Imported `sip` numbers: the inbound digest username. Passwords are never echoed. */
+    inbound_auth_username?: string | null | undefined;
+    /** Imported `sip` numbers: allowed source IPs/CIDRs. */
+    inbound_allowed_addresses?: string[] | undefined;
+    /** Imported `sip` numbers: termination transport. */
+    termination_transport?: string | null | undefined;
+    /** Imported `sip` numbers: the termination digest username. Passwords are never echoed. */
+    termination_auth_username?: string | null | undefined;
+    /** Imported `sip` numbers: custom SIP headers added to every outbound INVITE through the termination. */
+    termination_headers?: Record<string, string> | undefined;
+    /** `whatsapp` numbers: the phone number id at Meta (the one in the Meta app's WhatsApp settings). `null` for every other provider. */
+    whatsapp_phone_number_id?: string | null | undefined;
+    /** `whatsapp` numbers: id of the WhatsApp account (WABA connection) this number belongs to. `null` for every other provider. */
+    whatsapp_account_id?: string | null | undefined;
+    /** `whatsapp` numbers: the four switches, all keys always present (a key never set reads as its default: calling, messaging and typing indicator on, audio reply off). Change them with `PATCH /v1/agent/phone-numbers/{phone_number_id}`. `null` for every other provider. */
+    whatsapp_settings?: WhatsAppSettings | null | undefined;
+    /** Imported `sip` numbers: point your trunk's origination (inbound calls) at this address. `null` for other numbers. */
+    sip_origination_uri?: string | null | undefined;
+    created_at: string;
+    updated_at: string;
+}
+
+export interface PhoneNumberPurchasePayload {
+    /** `twilio` buys from the managed inventory (supports call transfer); `sip` imports a number you already own at your carrier; see the `sip` request variant. */
+    provider: "twilio";
+    /** E.164 number from `GET /v1/agent/available-phone-numbers`, e.g. +14155550123. */
+    phone_number: string;
+    label?: string | undefined;
+    /** Bind an agent to answer inbound calls right away. */
+    agent_id?: string | null | undefined;
+}
+
+export interface PhoneNumberSummary {
+    phone_number_id: string;
+    workspace_id: string;
+    /** E.164, e.g. +14155550123. */
+    phone_number: string;
+    provider: OpenEnum<"livekit" | "twilio" | "sip" | "whatsapp">;
+    label?: string | undefined;
+    /** Inbound calls route to this agent; unbound numbers ring busy. */
+    agent_id: string | null;
+    /** Managed `twilio` numbers: the caller ID a transfer target sees, on cold and warm transfers alike. `agent_number` shows this number, `original_caller` shows the caller's own number (a warm transfer falls back to this number when the caller withholds theirs). `null` for imported `sip` numbers, whose carrier decides. */
+    transfer_caller_id?: OpenEnum<"agent_number" | "original_caller"> | null | undefined;
+    /** `synced` once the carrier confirmed the policy, `pending` while it is being applied, `error` when the last attempt failed (send `retry_caller_id_sync`), `carrier_managed` for imported `sip` numbers. */
+    caller_id_sync_status?: OpenEnum<"synced" | "pending" | "error" | "carrier_managed"> | undefined;
+    /** Why the last synchronization failed; empty otherwise. */
+    caller_id_sync_error?: string | undefined;
+    status: OpenEnum<"provisioning" | "active" | "error" | "released">;
+    /** Why the number is in `error`, `null` in every other status. `out_of_credit` means the API credit balance could not pay the number's daily fee, so the number is suspended and refuses calls. Top up API credit and it resumes by itself. A number left unpaid for 30 days is released. `provisioning_failed` means buying or importing the number did not finish and it cannot take calls. Release it, then buy or import the number again. `released_by_carrier` means the carrier took the number back, so it can no longer place or take calls, and its daily fee has stopped. Release it and buy another number. More values may be added, so treat an unknown one as a generic error. */
+    status_reason?: OpenEnum<"out_of_credit" | "provisioning_failed" | "released_by_carrier"> | null | undefined;
+    /** What failed when status is `error`; empty otherwise. */
+    status_detail?: string | undefined;
+    /** Whether the number can place calls (outbound and warm-transfer consult legs): managed `twilio` always, imported `sip` only when a termination was configured. */
+    supports_outbound?: boolean | undefined;
+    /** Imported `sip` numbers: the customer trunk's termination host. */
+    termination_uri?: string | null | undefined;
+    /** Imported `sip` numbers: the inbound digest username. Passwords are never echoed. */
+    inbound_auth_username?: string | null | undefined;
+    /** Imported `sip` numbers: allowed source IPs/CIDRs. */
+    inbound_allowed_addresses?: string[] | undefined;
+    /** Imported `sip` numbers: termination transport. */
+    termination_transport?: string | null | undefined;
+    /** Imported `sip` numbers: the termination digest username. Passwords are never echoed. */
+    termination_auth_username?: string | null | undefined;
+    /** Imported `sip` numbers: custom SIP headers added to every outbound INVITE through the termination. */
+    termination_headers?: Record<string, string> | undefined;
+    /** `whatsapp` numbers: the phone number id at Meta (the one in the Meta app's WhatsApp settings). `null` for every other provider. */
+    whatsapp_phone_number_id?: string | null | undefined;
+    /** `whatsapp` numbers: id of the WhatsApp account (WABA connection) this number belongs to. `null` for every other provider. */
+    whatsapp_account_id?: string | null | undefined;
+    /** `whatsapp` numbers: the four switches, all keys always present (a key never set reads as its default: calling, messaging and typing indicator on, audio reply off). Change them with `PATCH /v1/agent/phone-numbers/{phone_number_id}`. `null` for every other provider. */
+    whatsapp_settings?: WhatsAppSettings | null | undefined;
+    /** Imported `sip` numbers: point your trunk's origination (inbound calls) at this address. `null` for other numbers. */
+    sip_origination_uri?: string | null | undefined;
+    created_at: string;
+    updated_at: string;
+}
+
+export interface PhoneNumberUpdatePayload {
+    label?: string | null | undefined;
+    /** Agent that answers this number's inbound calls. Explicit null unbinds; omit the field to keep the current binding. */
+    agent_id?: string | null | undefined;
+    /** Managed `twilio` numbers only: the caller ID a transfer target sees, `agent_number` (this number) or `original_caller` (the caller's own number). Applies to cold and warm transfers. It is a number setting, not agent config: no publish is needed and agent rollbacks leave it alone. Warm transfers follow it from the next call, cold transfers once `caller_id_sync_status` is `synced`. The deprecated boolean `cold_transfer_use_original_caller` is still accepted in its place. */
+    transfer_caller_id?: OpenEnum<"agent_number" | "original_caller"> | null | undefined;
+    /** Re-apply the current caller ID policy after a failed synchronization. */
+    retry_caller_id_sync?: boolean | undefined;
+    /** `whatsapp` numbers only: a partial object of switches (`calling_enabled`, `messaging_enabled`, `audio_reply_enabled`, `typing_indicator_enabled`). Keys you send change, keys you omit or send as `null` stay. Turning calling on or off is also applied at Meta. The field itself cannot be `null`; omit it to change no switch. */
+    whatsapp_settings?: WhatsAppSettingsPayload | null | undefined;
+}
+
+export interface PhoneNumbersAvailableListParams {
+    /** ISO 3166-1 alpha-2 country code; `US` or `CA`. */
+    country_code?: string | undefined;
+    /** Restrict to one area code, e.g. 415. */
+    area_code?: string | undefined;
+    /** The managed inventory is US/CA local numbers only; `toll_free` currently returns 400. */
+    number_type?: OpenEnum<"local" | "toll_free"> | undefined;
+    /** Inventory to search. Only the managed `twilio` inventory (call-transfer support) is available; the parameter is kept so importing your own numbers can extend it later. */
+    provider?: "twilio" | undefined;
+}
+
+export type PhoneNumbersCreateParams = PhoneNumberPurchasePayload | SipNumberImportPayload;
+
+export interface PhoneNumbersListParams {
+    /** Exact E.164 match, e.g. +14155550123. */
+    phone_number?: string | undefined;
+    /** Only numbers bound to this agent. */
+    agent_id?: string | undefined;
+    cursor?: string | undefined;
+    /** 1-based page number; mutually exclusive with cursor. */
+    page?: number | undefined;
+    include_total?: boolean | undefined;
+    page_size?: number | undefined;
 }
 
 export interface PostCallWebhook {
@@ -1489,6 +3030,48 @@ export interface SessionsListParams {
     page_size?: number | undefined;
 }
 
+/**
+ * Full desired trunk config for PUT /v1/agent/phone-numbers/{id}/sip-config.
+ * Send the complete configuration; leaving a password empty beside a set
+ * username keeps the stored one. `termination_headers` replaces the whole
+ * header map (send `{}` to remove all custom headers).
+ */
+export interface SipNumberConfigPayload {
+    inbound_auth_username?: string | undefined;
+    inbound_auth_password?: string | undefined;
+    inbound_allowed_addresses?: string[] | undefined;
+    termination_uri?: string | undefined;
+    termination_transport?: OpenEnum<"auto" | "udp" | "tcp" | "tls"> | undefined;
+    termination_auth_username?: string | undefined;
+    termination_auth_password?: string | undefined;
+    termination_headers?: Record<string, string> | undefined;
+}
+
+/**
+ * The `sip` variant of POST /v1/agent/phone-numbers: import a number that
+ * stays at your carrier. Point your trunk's origination at our SIP host,
+ * give inbound at least one authentication factor (digest and/or source
+ * CIDRs), and optionally a termination host + credentials (plus custom
+ * `X-` headers for every outbound INVITE) so the number can place calls.
+ * Nothing is rented: carrier charges stay on your account, and
+ * imported numbers carry no telephony charges at all: no monthly fee, no
+ * phone surcharge, no transfer fees; you pay agent minutes only.
+ */
+export interface SipNumberImportPayload {
+    inbound_auth_username?: string | undefined;
+    inbound_auth_password?: string | undefined;
+    inbound_allowed_addresses?: string[] | undefined;
+    termination_uri?: string | undefined;
+    termination_transport?: OpenEnum<"auto" | "udp" | "tcp" | "tls"> | undefined;
+    termination_auth_username?: string | undefined;
+    termination_auth_password?: string | undefined;
+    termination_headers?: Record<string, string> | undefined;
+    phone_number: string;
+    label?: string | undefined;
+    agent_id?: string | null | undefined;
+    provider: "sip";
+}
+
 export interface SystemToolsPatch {
     hang_up_call?: boolean | null | undefined;
     hang_up_call_farewell_mode?: OpenEnum<"generated" | "fixed" | "off"> | null | undefined;
@@ -1496,4 +3079,305 @@ export interface SystemToolsPatch {
     hang_up_call_refuse_questions?: boolean | null | undefined;
     /** Beta. Key presses on outbound phone calls, for calls that reach an automated phone menu before a person. The fields sent are written, the others stay as they are. */
     press_keys?: PressKeysPatch | null | undefined;
+}
+
+/**
+ * A template's config in the shape of the body of
+ * `PATCH /v1/agent/agents/{agent_id}/config`. Only the settings the template
+ * sets are present.
+ */
+export interface TemplateConfig {
+    prompt?: AgentPromptPatch | null | undefined;
+    voice?: AgentVoicePatch | null | undefined;
+    asr?: AgentAsrPatch | null | undefined;
+    conversation?: AgentConversationPatch | null | undefined;
+    tools?: AgentToolsPatch | null | undefined;
+    webhooks?: AgentWebhooksPatch | null | undefined;
+    knowledge_base?: AgentKnowledgeBasePatch | null | undefined;
+    analysis?: AgentAnalysisPatch | null | undefined;
+    guardrails?: AgentGuardrailsPatch | null | undefined;
+    context?: AgentContextPatch | null | undefined;
+    llm?: AgentLLMPatch | null | undefined;
+    /** Default values for the {{placeholders}} in the configured text, used when the session supplies none (the map replaces as a whole), and on_missing for a placeholder with neither: keep leaves it as written (default), empty renders it as empty text, reject refuses the session. */
+    variables?: AgentVariablesPatch | null | undefined;
+}
+
+export interface TestFolder {
+    folder_id: string;
+    workspace_id: string;
+    name: string;
+    created_at: string;
+    updated_at: string;
+}
+
+export interface TestFolderPayload {
+    /** 1-120 characters after leading and trailing whitespace is removed (a blank name is rejected). Unique within the workspace, case-sensitive. */
+    name: string;
+}
+
+export interface TestsBatchesCreateParams {
+    /** Set to `true` to run every test attached to the agent. `false` is not accepted. Cannot be combined with `test_ids` or `folder_id`. */
+    all?: true | undefined;
+    /** Run only these tests, which must be attached to the agent. Cannot be combined with `all` or `folder_id`. */
+    test_ids?: string[] | undefined;
+    /** Run only the tests of this test folder that are attached to the agent. Cannot be combined with `all` or `test_ids`. */
+    folder_id?: string | undefined;
+    /** Run every selected test this many times in this batch, in place of each test's own repeat count. */
+    repeat_count?: number | undefined;
+    /** A name for the batch, shown in the run history. 1 to 120 characters after leading and trailing whitespace is removed. Left out or null, the batch has no name. It does not select tests and goes with any of `all`, `test_ids` and `folder_id`. */
+    name?: string | null | undefined;
+}
+
+export interface TestsBatchesGetParams {
+    /** false leaves the runs out. `runs` is then an empty list and the answer is the counts alone, which is all a poll needs. */
+    include_runs?: boolean | undefined;
+}
+
+export interface TestsBatchesListParams {
+    cursor?: string | undefined;
+    page_size?: number | undefined;
+}
+
+export interface TestsFoldersListParams {
+    cursor?: string | undefined;
+    /** 1-based page number; mutually exclusive with cursor. */
+    page?: number | undefined;
+    include_total?: boolean | undefined;
+    page_size?: number | undefined;
+}
+
+export interface TestsListParams {
+    /** Case-insensitive match on name. */
+    search?: string | undefined;
+    /** Only tests attached to this agent. */
+    agent_id?: string | undefined;
+    /** Only tests in this test folder. `root` or an empty value does not filter. An id that is not a folder lists nothing. */
+    folder_id?: string | undefined;
+    test_type?: OpenEnum<"next_reply" | "tool" | "simulation"> | undefined;
+    cursor?: string | undefined;
+    /** 1-based page number, mutually exclusive with cursor. */
+    page?: number | undefined;
+    include_total?: boolean | undefined;
+    page_size?: number | undefined;
+}
+
+export interface TestsRunsListParams {
+    agent_id?: string | undefined;
+    test_id?: string | undefined;
+    batch_id?: string | undefined;
+    status?: OpenEnum<"queued" | "running" | "passed" | "failed" | "error" | "cancelled"> | undefined;
+    test_type?: OpenEnum<"next_reply" | "tool" | "simulation"> | undefined;
+    cursor?: string | undefined;
+    /** 1-based page number, mutually exclusive with cursor. */
+    page?: number | undefined;
+    include_total?: boolean | undefined;
+    page_size?: number | undefined;
+}
+
+export interface TestsSettingsGetParams {
+    /** The workspace whose settings to use. Required when your team has more than one workspace. */
+    workspace_id?: string | undefined;
+}
+
+export interface TestsSettingsUpdateParams {
+    /** The workspace whose settings to use. Required when your team has more than one workspace. */
+    workspace_id?: string | undefined;
+    /** Null goes back to the platform default. Left out, unchanged. */
+    judge?: AgentTestJudge | null | undefined;
+}
+
+export interface ToolHeader {
+    name: string;
+    kind: OpenEnum<"custom" | "authorization_bearer" | "authorization_basic">;
+    /** Header value; null for write-only headers: the credential kinds (authorization_bearer / authorization_basic) and custom headers whose name looks like a credential (containing auth, token, secret, password, cookie, signature, credential, bearer, jwt, api-key or a standalone key). */
+    value?: string | null | undefined;
+    /** Whether a write-only header has a stored value; the value itself is never returned. */
+    has_secret?: boolean | undefined;
+}
+
+/**
+ * A header on the PATCH request: same as the create payload except that
+ * `value` may be null.
+ */
+export interface ToolHeaderInput {
+    name: string;
+    /** Header value, always present. A string sets the value (up to 4000 characters, may contain `{{variables}}`); an empty string clears it; null keeps the value already stored for the header with the same name (case-insensitive) and kind, so a header read back from Get Tool with `value: null` can be sent back unchanged. null is accepted only for write-only headers: the credential kinds (authorization_bearer / authorization_basic) and custom headers whose name looks like a credential (containing auth, token, secret, password, cookie, signature, credential, bearer, jwt, api-key or a standalone key). Returns 422 when null is sent for any other header, when the same name appears twice alongside a null, or when no stored header has that name and kind. */
+    value: string | null;
+    kind?: OpenEnum<"custom" | "authorization_bearer" | "authorization_basic"> | undefined;
+}
+
+export interface ToolsListParams {
+    /** Case-insensitive match on name. */
+    search?: string | undefined;
+    /** Only tools attached to this agent's draft config. */
+    agent_id?: string | undefined;
+    cursor?: string | undefined;
+    /** 1-based page number; mutually exclusive with cursor. */
+    page?: number | undefined;
+    include_total?: boolean | undefined;
+    page_size?: number | undefined;
+}
+
+export interface ToolsTestParams {
+    /** Values for the tool's arguments, as the agent would supply them during a call. Omit for none. */
+    arguments?: Record<string, unknown> | undefined;
+}
+
+export interface VersionsListParams {
+    cursor?: string | undefined;
+    /** 1-based page number; mutually exclusive with cursor. */
+    page?: number | undefined;
+    include_total?: boolean | undefined;
+    page_size?: number | undefined;
+}
+
+export interface VersionsRollbackParams {
+    /** Switch only while this is the live version number. Otherwise 409 with reason `live_changed` and nothing is written. */
+    expected_live_version?: number | undefined;
+    /** Why the live version is moving. Kept on the deployment record. */
+    reason?: string | undefined;
+}
+
+export interface WebhookAnalysis {
+    status: OpenEnum<"queued" | "running" | "completed" | "skipped" | "error">;
+    summary: string | null;
+    data: AgentSessionAnalysisDataValue[];
+    criteria_results: AgentSessionAnalysisCriterionResult[];
+    error: string | null;
+    transcript_incomplete: boolean;
+    /** The analysis reached its output length limit. Completed entries are kept; unreached data fields are null and unreached criteria are `unknown`. */
+    output_limit_reached: boolean;
+    finished_at: string | null;
+}
+
+/** The payload of a webhook. Compare `event` to find out which one it is. */
+export type WebhookPayload =
+    | CallEndedEvent
+    | CallAnalyzedEvent
+    | PhoneCallDialFinishedEvent
+    | CallInboundEvent;
+
+export interface WebhookSession {
+    session_id: string;
+    agent_id: string;
+    source: OpenEnum<"api_key" | "dashboard" | "public" | "phone" | "whatsapp">;
+    status: OpenEnum<"pending" | "active" | "completed" | "failed" | "unknown">;
+    end_reason?: OpenEnum<"user_hangup" | "api_hangup" | "agent_hangup" | "escalated" | "conversation_timeout" | "heartbeat_timeout" | "agent_join_timeout" | "internal_error" | "llm_endpoint_failure" | "room_join_timeout" | "cancelled" | "dial_failed" | "call_rejected" | "out_of_credit"> | null | undefined;
+    direction: OpenEnum<"inbound" | "outbound">;
+    dial_status: OpenEnum<"answered" | "busy" | "no_answer" | "failed"> | null;
+    dial_sip_status: number | null;
+    dial_sip_reason: string | null;
+    /** @deprecated */
+    answered_by: OpenEnum<"human" | "voicemail" | "unknown"> | null;
+    /** E.164. An empty string on web sessions and when the number is withheld. */
+    caller_number: string;
+    caller_id_withheld: boolean | null;
+    dialed_number: string;
+    sip_call_id: string;
+    call_sid: string;
+    /** Reserved. Always null today. */
+    batch_call_id: string | null;
+    /** UTC with a `Z` suffix. The sessions API writes the same instant with an offset. */
+    started_at: string | null;
+    ended_at: string | null;
+    duration_seconds: number | null;
+    end_user_id: string;
+    metadata: Record<string, unknown>;
+    agent_name: string;
+    config_hash: string;
+    keypad_menu?: AgentSessionKeypadMenu | null | undefined;
+    /**
+     * Use `session_id`.
+     *
+     * @deprecated
+     */
+    id: string;
+    /**
+     * Internal identifier.
+     *
+     * @deprecated
+     */
+    branch_id: string;
+    /**
+     * Use `started_at`.
+     *
+     * @deprecated
+     */
+    conversation_started_at: string | null;
+    /**
+     * Use `ended_at`.
+     *
+     * @deprecated
+     */
+    conversation_ended_at: string | null;
+}
+
+export interface WhatsAppAccount {
+    account_id: string;
+    workspace_id: string;
+    /** Id of the WhatsApp Business Account at Meta. */
+    waba_id: string;
+    /** Id of the Meta app the account was connected with. */
+    meta_app_id: string;
+    /** The business's verified name at Meta; empty if Meta has none. */
+    display_name: string;
+    /** `error` means the credentials stopped working (for example the access token was revoked); `status_detail` says why. Connecting another number of the same WABA with fresh credentials brings it back to `active`. */
+    status: OpenEnum<"active" | "error">;
+    /** Why the account is in `error`; empty otherwise. */
+    status_detail: string;
+    /** The callback URL to enter in your Meta app's WhatsApp webhook settings. Empty (`""`) when this deployment has no public origin configured. */
+    webhook_callback_url: string;
+    /** The verify token to enter next to the callback URL in your Meta app's webhook settings. Not a secret of the platform: it is the handshake value Meta sends back. */
+    webhook_verify_token: string;
+    /** When Meta's webhook handshake last succeeded. `null` until you have entered the callback URL and verify token in Meta and Meta has verified them; calls cannot reach your agent before that. */
+    webhook_verified_at: string | null;
+    /** The account's connected numbers, newest first. */
+    phone_numbers: PhoneNumberSummary[];
+    created_at: string;
+}
+
+export interface WhatsAppAccountConnectPayload {
+    /** Id of your Meta app (the one whose webhook you will configure). */
+    app_id: string;
+    /** Secret of your Meta app. Write-only: stored encrypted, used to verify Meta's webhook signatures, never returned. */
+    app_secret: string;
+    /** Id of the WhatsApp Business Account (WABA) the number belongs to. */
+    waba_id: string;
+    /** Meta's id of the phone number to connect. */
+    phone_number_id: string;
+    /** System User access token issued for your Meta app, with the `whatsapp_business_management` and `whatsapp_business_messaging` permissions. Write-only: stored encrypted, never returned. */
+    access_token: string;
+    /** Label of the number. Defaults to the verified business name. */
+    label?: string | undefined;
+    /** Agent to bind to the number. It must live in your default workspace, where the account is created. */
+    agent_id?: string | null | undefined;
+    /** Six-digit two-step verification PIN. Send it only when the number still needs to be registered for the Cloud API. */
+    pin?: string | null | undefined;
+}
+
+/** The four switches of a WhatsApp number, always all present. */
+export interface WhatsAppSettings {
+    /** Whether the number takes WhatsApp calls. Changing it also turns calling on or off at Meta, and Meta may refuse (Business Verification, messaging limit). */
+    calling_enabled: boolean;
+    /** Whether the agent replies to WhatsApp messages sent to this number. */
+    messaging_enabled: boolean;
+    /** Reply to messages with a voice note instead of text. Off by default. */
+    audio_reply_enabled: boolean;
+    /** Show the typing indicator while the agent prepares a reply. */
+    typing_indicator_enabled: boolean;
+}
+
+/**
+ * Partial update of a WhatsApp number's switches: a key you send changes,
+ * a key you omit (or send as `null`) keeps its value.
+ */
+export interface WhatsAppSettingsPayload {
+    /** Turn calling on or off. Also applied at Meta, so it can fail with 502 or 503, and returns 409 while the WhatsApp account is not `active`. */
+    calling_enabled?: boolean | null | undefined;
+    /** Turn text-message replies on or off. */
+    messaging_enabled?: boolean | null | undefined;
+    /** Reply with voice notes (`true`) or text (`false`). */
+    audio_reply_enabled?: boolean | null | undefined;
+    /** Show or hide the typing indicator. */
+    typing_indicator_enabled?: boolean | null | undefined;
 }

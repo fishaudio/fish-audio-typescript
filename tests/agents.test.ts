@@ -144,13 +144,13 @@ describe("client.agents: requests", () => {
         expect(fetchMock).not.toHaveBeenCalled();
     });
 
-    it("uploads a file with its name, whatever Content-Type the client sets, and names the fix for bytes", async () => {
+    it("uploads a file with its name and type, whatever Content-Type the client sets, and names the fix for bytes", async () => {
         const custom = new FishAudioClient({ apiKey: "key", headers: { "Content-Type": "application/json" } });
         answer(json(201, {}));
         await custom.agents.knowledge.sources.create({ source: new File(["hi"], "returns.md"), name: undefined });
         const form = sent(0).body as FormData;
         expect([...form.keys()]).toEqual(["source"]);
-        expect((form.get("source") as File).name).toBe("returns.md");
+        expect(form.get("source")).toMatchObject({ name: "returns.md", type: "text/markdown" });
         expect(sent(0).headers.has("content-type")).toBe(false);
 
         const source = new Uint8Array(2) as unknown as File;
@@ -275,5 +275,32 @@ describe("client.agents: lists", () => {
             note: "kept",
         });
         expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe("client.agents.tests.batches.wait", () => {
+    const batch = (completed: boolean, runs: unknown[] = []) => json(200, { batch_id: "b", completed, failed: 1, runs });
+
+    it("polls without the runs until the batch is complete, then returns it with them", async () => {
+        answer(batch(false), json(503, {}), batch(false), batch(true), batch(true, [{ run_id: "r", status: "failed" }]));
+        const result = await settle(client.agents.tests.batches.wait("a", "b"));
+        expect(result.runs).toEqual([{ run_id: "r", status: "failed" }]);
+        expect([0, 1, 2, 3, 4].map((call) => sent(call).url.search)).toEqual([...Array(4).fill("?include_runs=false"), ""]);
+    });
+
+    it("gives up after its timeout, and at once when the caller aborts", async () => {
+        fetchMock.mockImplementation(async () => batch(false));
+        await expect(settle(client.agents.tests.batches.wait("a", "b", { timeoutInSeconds: 10 }))).rejects.toThrow(
+            "did not finish within 10 s",
+        );
+        expect(fetchMock).toHaveBeenCalledTimes(4);
+
+        const controller = new AbortController();
+        const call = client.agents.tests.batches.wait("a", "b", { abortSignal: controller.signal });
+        call.catch(() => {});
+        await vi.advanceTimersByTimeAsync(1_000);
+        controller.abort();
+        await expect(call).rejects.toThrow("aborted");
+        expect(fetchMock).toHaveBeenCalledTimes(5);
     });
 });

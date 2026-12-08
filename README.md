@@ -490,6 +490,143 @@ fishAudio.user.get_api_credit()
 fishAudio.user.get_package()
 ```
 
+### Agents
+
+`fishAudio.agents` creates and runs [voice agents](https://docs.fish.audio/agents/overview). Use it on your server: it needs your API key. The browser joins a conversation with a token that your server makes.
+
+#### Create an agent
+
+This agent answers from a knowledge source and looks up orders on your server. `publish` puts it live; until then it takes no conversations.
+
+<!-- example: skip creates an agent, which the runner does not delete -->
+```typescript
+import { FishAudioClient } from "fish-audio";
+
+const fishAudio = new FishAudioClient();
+
+const source = await fishAudio.agents.knowledge.sources.create({
+    source: new File(["# Returns\nShoes can be returned within 30 days."], "returns.md"),
+});
+
+const tool = await fishAudio.agents.tools.create({
+    name: "get_order_status",
+    description: "Looks up an order. Use it when the caller asks where their order is.",
+    method: "POST",
+    url: "https://example.com/orders/status", // your server
+    parameters: {
+        type: "object",
+        properties: { order_number: { type: "string", description: "The order number" } },
+        required: ["order_number"],
+    },
+    body_template: '{"order_number": "{{order_number}}"}',
+});
+
+const agent = await fishAudio.agents.create({
+    name: "Shoe shop",
+    config: {
+        prompt: {
+            system_prompt: "You are the assistant of a shoe shop. Answer in one or two short sentences.",
+            first_message_mode: "fixed",
+            first_message: "Hello, how can I help?",
+        },
+        knowledge_base: { knowledge_source_ids: [source.knowledge_source_id] },
+        tools: { enabled: true, tool_ids: [tool.tool_id] },
+    },
+});
+
+await fishAudio.agents.publish(agent.agent_id);
+console.log(agent.agent_id);
+```
+
+To change it later, send only the fields that change, then publish again:
+
+<!-- example: skip changes the agent you name -->
+```typescript
+await fishAudio.agents.config.update(agentId, { voice: { speed: 1.1 } });
+await fishAudio.agents.publish(agentId);
+```
+
+#### Start a conversation
+
+Make one session per conversation in a route of your server, and return it to the browser as it is. Check who is asking first: conversations are billed to you.
+
+<!-- example: skip needs a web server -->
+```typescript
+// app/api/voice-session/route.ts (Next.js)
+import { FishAudioClient } from "fish-audio";
+
+const fishAudio = new FishAudioClient();
+
+export async function POST() {
+    const session = await fishAudio.agents.sessions.create({
+        agent_id: process.env.FISH_AGENT_ID!,
+        end_user_id: "user_42", // your id for the signed-in user
+    });
+    return Response.json(session);
+}
+```
+
+In the browser, the [web SDK](https://docs.fish.audio/agents/deploy/web-sdk) joins with it:
+
+<!-- example: skip needs a browser and a microphone -->
+```typescript
+import { AgentSession } from "@fishaudio/agent-client";
+
+const response = await fetch("/api/voice-session", { method: "POST" });
+const session = await AgentSession.start({ sessionToken: await response.json() });
+```
+
+#### Read conversations and recordings
+
+Loop over a list to get every item; the SDK requests the next page when the loop reaches it. `await` the same call to get one page, with `items`, `has_more` and `next_cursor`.
+
+```typescript
+import { FishAudioClient } from "fish-audio";
+
+const fishAudio = new FishAudioClient();
+
+for await (const { session_id } of fishAudio.agents.sessions.list({ status: "completed" })) {
+    const session = await fishAudio.agents.sessions.get(session_id);
+    console.log(session.duration_seconds, session.analysis?.summary);
+
+    const recording = await fishAudio.agents.sessions.getRecording(session_id);
+    for (const track of recording.tracks) {
+        console.log(track.role, track.url); // "agent" or "user"; the link expires
+    }
+}
+```
+
+#### Test an agent
+
+A test gives the agent a conversation and says what its reply must do. `wait` returns when every run has finished. A failed test does not throw, so a CI job checks the counts. Runs are billed.
+
+<!-- example: skip creates a test, which the runner does not delete -->
+```typescript
+await fishAudio.agents.tests.create({
+    name: "Knows the return policy",
+    conversation: [{ role: "user", text: "Can I return my shoes after two weeks?" }],
+    expectation: "The agent says that shoes can be returned within 30 days.",
+    success_examples: ["Yes, you can return them within 30 days."],
+    failure_examples: ["I don't know."],
+    agent_ids: [agentId],
+});
+
+const { batch_id } = await fishAudio.agents.tests.batches.create(agentId, { all: true });
+const batch = await fishAudio.agents.tests.batches.wait(agentId, batch_id);
+
+console.log(`${batch.passed} of ${batch.run_count} passed`);
+if (batch.passed !== batch.run_count) {
+    process.exitCode = 1;
+}
+```
+
+#### Requests and types
+
+- Fields have the names of the [API reference](https://docs.fish.audio/api-reference/introduction). The types are in one namespace: `import type { agents } from "fish-audio"`, then `agents.AgentConfig`.
+- Reads are sent again after a failed connection, 408, 429 or 5xx (`maxRetries`, 2 by default). Writes are sent once, so nothing is created twice. `agents.calls.create()`, which places a phone call, is sent again with the same `Idempotency-Key`, so the phone rings once.
+- The last argument of each method has the options of the call, such as `timeoutInSeconds`, `abortSignal` and `headers`. `queryParams` and `bodyParams` add a field that your version of the SDK does not have yet.
+- `fishAudio.request("GET", "/v1/agent/templates")` calls an endpoint that your version of the SDK does not have yet.
+
 ### Errors
 
 An HTTP request the API refuses throws a subclass of `FishAudioError` for its status, with the API's reason as the message (`HTTP 404: Model not found`) and `statusCode`, `body` and `rawResponse`:
@@ -501,17 +638,20 @@ An HTTP request the API refuses throws a subclass of `FishAudioError` for its st
 | 402 | `PaymentRequiredError` |
 | 403 | `ForbiddenError` |
 | 404 | `NotFoundError` |
+| 409 | `ConflictError` |
 | 422 | `UnprocessableEntityError` |
 | 425 | `TooEarlyError` |
 | 429 | `TooManyRequestsError` |
 | 500–599 | `ServerError` |
 | any other | `FishAudioError` |
 
+When the response has them, the error also carries `reason` (a machine-readable code such as `concurrency_limit_exceeded`), `errors` (the fields that failed validation), `retryAfter` (seconds) and `requestId`.
+
 `body` is the JSON the API sent, the text when it is not JSON (such as a proxy's error page), or `undefined` when it could not be read (then `cause` is the read error). It is typed `unknown`: check it before reading a field such as `body.request_id`.
 
 After `HTTP 404: ` the message has the first of the JSON body's `message`, its `detail`, its validation entries as `loc: msg` (never their `input`), `detail.message`, `detail.code`, `error` and `code`; else the status phrase (`Not Found`). It is one line of at most 300 characters, with control characters escaped. The message comes from the API's JSON fields or is the status phrase; a non-JSON body is in `error.body`: a plain-text 404 gives `HTTP 404: Not Found`, and `body` keeps the whole response.
 
-An HTTP request answered with 408, 429 or 5xx is retried twice before the error is thrown (`maxRetries`). An HTTP request that gets no response headers within its timeout (`timeoutInSeconds`, 240 s by default) throws `FishAudioTimeoutError` (`name` is `"TimeoutError"`). The timeout applies to each attempt and covers the header functions, an `apiKey` function included, as well as the request. A request stopped by your `abortSignal` before a status arrives, also while a header function is still running, throws a `FishAudioError` with the message `The user aborted a request`; once a status has been received, the status error wins over a later abort, with the abort as `cause`. An error thrown by a header function is wrapped in a `FishAudioError` carrying its message.
+An HTTP request answered with 408, 429 or 5xx is retried twice before the error is thrown (`maxRetries`). Writes of `fishAudio.agents` are the exception, see [Requests and types](#requests-and-types). An HTTP request that gets no response headers within its timeout (`timeoutInSeconds`, 240 s by default) throws `FishAudioTimeoutError` (`name` is `"TimeoutError"`). The timeout applies to each attempt and covers the header functions, an `apiKey` function included, as well as the request. A request stopped by your `abortSignal` before a status arrives, also while a header function is still running, throws a `FishAudioError` with the message `The user aborted a request`; once a status has been received, the status error wins over a later abort, with the abort as `cause`. An error thrown by a header function is wrapped in a `FishAudioError` carrying its message.
 
 Not every error is a `FishAudioError`. An invalid argument the SDK checks itself, such as a `keyterms` that is not an array, throws a plain `TypeError` before any request. The audio stream that `textToSpeech.convert()` returns is the response body: aborting it, or a connection lost while you read it, surfaces the error of the stream itself, which the runtime decides (for an abort, the runtime's own abort error).
 
