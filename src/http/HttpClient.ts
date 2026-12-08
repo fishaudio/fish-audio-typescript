@@ -150,7 +150,7 @@ export class HttpClient {
     private async exchange(call: Call): Promise<{ response: Response; body: Received["body"]; readError?: unknown }> {
         const { operation, options } = call;
         const caller = options.abortSignal;
-        const seconds = 
+        const seconds =
             options.timeoutInSeconds ??
             Math.max(this.options.timeoutInSeconds ?? DEFAULT_TIMEOUT_SECONDS, operation.timeoutInSeconds ?? 0);
         const controller = new AbortController();
@@ -189,16 +189,20 @@ export class HttpClient {
             }
         } catch (cause) {
             throwIfAborted(caller);
+            const check =
+                sending && operation.retry !== "read"
+                    ? " The API may have processed the request: check before you send it again."
+                    : "";
             if (timedOut) {
                 throw withCause(
                     new FishAudioTimeoutError(
-                        `${endpoint(operation)} did not answer within ${seconds} s. Pass a larger timeoutInSeconds to wait longer.`,
+                        `${endpoint(operation)} did not answer within ${seconds} s. Pass a larger timeoutInSeconds to wait longer.${check}`,
                     ),
                     cause,
                 );
             }
             if (sending) {
-                throw new FishAudioConnectionError(`Connection failed on ${endpoint(operation)}: ${describe(cause)}`, cause);
+                throw new FishAudioConnectionError(`Connection failed on ${endpoint(operation)}: ${describe(cause)}.${check}`, cause);
             }
             throw cause instanceof FishAudioError
                 ? cause
