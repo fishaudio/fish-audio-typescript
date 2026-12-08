@@ -8,7 +8,7 @@ interface Vector {
     name: string;
     call: "unwrap" | "verify";
     now: number;
-    secret: string;
+    secret: string | string[];
     headers: Record<string, string>;
     body: string | object;
     expect: { error?: "signature" | "payload" | "usage" };
@@ -17,7 +17,7 @@ interface Vector {
 const file = readFileSync(new URL("./webhook-vectors.json", import.meta.url));
 // tests/unit/test_webhooks.py in fish-audio-python pins the same value.
 // Change the file and the value in both repositories.
-const FILE_SHA256 = "ee683b8c3217076302686a5ddc56070f40d9c02f545532d7f8e0ef3a51869561";
+const FILE_SHA256 = "d26fa0ebde358ea0767f37306f8060e9853b743779293ca21ecf7292208f945b";
 
 const vectors: Vector[] = JSON.parse(file.toString()).vectors;
 
@@ -77,6 +77,13 @@ describe("webhooks", () => {
         const raw = '{"name": "Zoë ☕"}';
         const headers = signed(Buffer.from(raw));
         await expect(webhooks.verify(raw, headers, { secret: "secret" })).resolves.toEqual({ name: "Zoë ☕" });
+    });
+
+    it("refuses a hole in the list of secrets, which would be an empty key", async () => {
+        const raw = Buffer.from("{}");
+        const secrets = ["secret"];
+        secrets.length = 2;
+        await expect(webhooks.verify(raw, signed(raw), { secret: secrets })).rejects.toThrow(/one in the list/);
     });
 
     it("reports a signed body that is not UTF-8 as a payload error", async () => {

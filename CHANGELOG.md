@@ -7,7 +7,7 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ### Features
 
-- **`fish-audio/webhooks` verifies the requests a voice agent sends to your server.** `unwrap()` takes the raw body and the headers of a webhook or an inbound-call request and returns `{ kind, payload }`; `verify()` does the same for a webhook-tool request and returns its body. A wrong signature throws `WebhookSignatureError`; a signed body that is not what the function reads throws `WebhookPayloadError`. Both secrets of a rotation are accepted. It needs no API key and runs on Node.js, Bun, Workers and other runtimes with Web Crypto. Importing it does not load the rest of the SDK.
+- **`fish-audio/webhooks` verifies the requests a voice agent sends to your server.** `unwrap()` takes the raw body and the headers of a webhook or an inbound-call request and returns `{ kind, payload }`; `verify()` does the same for a webhook-tool request and returns its body. A wrong signature throws `WebhookSignatureError`; a signed body that is not what the function reads throws `WebhookPayloadError`. `secret` can be a list, so that you can accept the new and the old secret while you rotate it. It needs no API key and runs on Node.js, Bun, Workers and other runtimes with Web Crypto. Importing it does not load the rest of the SDK.
 
 ### Fixes
 

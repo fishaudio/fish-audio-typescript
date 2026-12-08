@@ -37,8 +37,11 @@ export type WebhookHeaders =
     | { readonly [name: string]: string | readonly string[] | undefined };
 
 export interface WebhookOptions {
-    /** The signing secret of the endpoint or the tool. */
-    secret: string;
+    /**
+     * The signing secret of the endpoint or the tool, or a list of secrets of
+     * which one must match: the new and the old one while you rotate it.
+     */
+    secret: string | readonly string[];
 }
 
 /** Base of the errors a received request can cause. */
@@ -78,7 +81,7 @@ export class WebhookPayloadError extends WebhookError {
  *
  * @throws {WebhookSignatureError} The request is not proven to come from Fish Audio.
  * @throws {WebhookPayloadError} The signature is right, but the body is not an event.
- * @throws {TypeError} `body` is not the raw body, `headers` not the headers, or `secret` is empty.
+ * @throws {TypeError} `body` is not the raw body, `headers` not the headers, or `secret` (or one in the list) is empty.
  */
 export async function unwrap(
     body: WebhookBody,
@@ -107,7 +110,7 @@ export async function unwrap(
  *
  * @throws {WebhookSignatureError} The request is not proven to come from Fish Audio.
  * @throws {WebhookPayloadError} The signature is right, but the body is not the JSON its Content-Type says.
- * @throws {TypeError} `body` is not the raw body, `headers` not the headers, or `secret` is empty.
+ * @throws {TypeError} `body` is not the raw body, `headers` not the headers, or `secret` (or one in the list) is empty.
  */
 export async function verify(body: WebhookBody, headers: WebhookHeaders, options: WebhookOptions): Promise<any> {
     const raw = await verified(body, headers, options);
@@ -122,9 +125,11 @@ export async function verify(body: WebhookBody, headers: WebhookHeaders, options
 /** The body's bytes, once the signature is proven right. */
 async function verified(body: WebhookBody, headers: WebhookHeaders, options: WebhookOptions): Promise<Uint8Array> {
     const secret = options?.secret;
-    if (typeof secret !== "string" || secret.trim() === "") {
+    // Array.from: a hole in the list becomes undefined, which is refused.
+    const secrets: readonly unknown[] = Array.isArray(secret) ? Array.from(secret) : [secret];
+    if (secrets.length === 0 || !secrets.every(isSecret)) {
         throw new TypeError(
-            "secret is empty. Pass { secret }, the signing secret of this endpoint or tool; " +
+            "secret is empty, or one in the list is. Pass { secret }, the signing secret of this endpoint or tool; " +
                 "if it comes from an environment variable, check that it is set.",
         );
     }
@@ -141,7 +146,7 @@ async function verified(body: WebhookBody, headers: WebhookHeaders, options: Web
         );
     }
     const elements = value.split(",").map((element) => element.trim());
-    const times = elements.filter((element) => element.startsWith("t=")).map((element) => element.slice(2));
+    const times = elements.filter((element) => /^t(=|$)/.test(element)).map((element) => element.slice(2));
     // One per active secret: there are two while a secret is being rotated.
     const signatures = elements.filter((element) => /^v1=[0-9a-f]{64}$/.test(element)).map((v1) => v1.slice(3));
     const time = times[0];
@@ -157,8 +162,8 @@ async function verified(body: WebhookBody, headers: WebhookHeaders, options: Web
     const signed = new Uint8Array(prefix.length + raw.length);
     signed.set(prefix);
     signed.set(raw, prefix.length);
-    const expected = await hmacSha256Hex(secret, signed);
-    if (!signatures.some((signature) => constantTimeEqual(signature, expected))) {
+    const expected = await Promise.all(secrets.map((s) => hmacSha256Hex(s, signed)));
+    if (!signatures.some((signature) => expected.some((e) => constantTimeEqual(signature, e)))) {
         throw new WebhookSignatureError(
             "The signature does not match. Check that secret is the one of this endpoint or tool, and that " +
                 "body is the raw request body, not JSON that was parsed and serialized again.",
@@ -171,6 +176,10 @@ async function verified(body: WebhookBody, headers: WebhookHeaders, options: Web
         );
     }
     return signed.subarray(prefix.length);
+}
+
+function isSecret(value: unknown): value is string {
+    return typeof value === "string" && value.trim() !== "";
 }
 
 function bytes(body: WebhookBody): Uint8Array {

@@ -78,7 +78,7 @@ export async function main(): Promise<void> {
 // What the three usual sources of a request give: Express, a fetch handler, Node.js.
 export async function webhook(buffer: Buffer, request: Request, incoming: IncomingMessage): Promise<InboundCallResponse> {
     const event = await unwrap(buffer, incoming.headers, { secret: "secret" });
-    await verify(await request.arrayBuffer(), request.headers, { secret: "secret" });
+    await verify(await request.arrayBuffer(), request.headers, { secret: ["new", "old"] as const });
     // @ts-expect-error The secret is required.
     await unwrap(await request.arrayBuffer(), request.headers, {});
     return event.kind === "call.inbound" ? { dynamic_variables: { name: event.payload.call.caller_number } } : {};
