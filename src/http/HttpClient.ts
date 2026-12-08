@@ -95,6 +95,11 @@ export class HttpClient {
             type: response.type,
             url: response.url,
         };
+        const location = response.headers.get("location");
+        if (response.status >= 300 && response.status < 400 && location !== null) {
+            const message = `HTTP ${response.status}: ${call.endpoint} is redirected to ${location}, which the SDK does not follow. Check baseUrl.`;
+            throw withResponse(new FishAudioError({ message }), response.status, parseErrorBody(text), rawResponse);
+        }
         if (!response.ok) {
             throw statusError(response.status, parseErrorBody(text), rawResponse, readError);
         }
@@ -135,6 +140,8 @@ export class HttpClient {
                 method: operation.method,
                 headers,
                 signal,
+                // Following one would turn a POST into a GET (301, 302) or send it twice (307, 308).
+                redirect: "manual",
                 ...(call.body !== undefined ? { body: call.body } : {}),
             });
             try {

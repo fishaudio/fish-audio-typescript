@@ -217,6 +217,13 @@ describe("client.agents: responses", () => {
         });
     });
 
+    it("does not follow a redirect, which would turn a create into a list", async () => {
+        answer(new Response(null, { status: 301, headers: { location: "https://api.test/v1/agent/sessions" } }));
+        const call = client.agents.sessions.create({ agent_id: "a" });
+        await expect(settle(call)).rejects.toThrow("redirected to https://api.test/v1/agent/sessions");
+        expect(fetchMock.mock.calls[0]![1]?.redirect).toBe("manual");
+    });
+
     it("rejects a success that is not JSON, such as a proxy's page", async () => {
         answer(new Response("<html>", { status: 200 }));
         await expect(client.agents.sessions.get("s")).rejects.toMatchObject({ statusCode: 200, body: "<html>" });
