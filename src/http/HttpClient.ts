@@ -34,7 +34,7 @@ export class HttpClient {
     requestAny<T>(operation: Operation, options: RetryableRequestOptions = {}): ResponsePromise<T, WithBody<T>> {
         return new ResponsePromise(this.sendAny<T>(operation, options), ({ data, rawResponse, body }) => {
             if (data === undefined && rawResponse.status !== 204 && operation.method !== "HEAD") {
-                const problem = "a body that is not JSON. Await withRawResponse() on the call instead to get it as bytes";
+                const problem = "a body that is not JSON. Await withRawResponse() on the call instead to get it as an ArrayBuffer";
                 throw unexpected(operation, problem, rawResponse, decode(body));
             }
             return data as T;
@@ -82,17 +82,6 @@ export class HttpClient {
     }
 
     private async sendAny<T>(operation: Operation, options: RetryableRequestOptions): Promise<WithBody<T>> {
-        const { path, body, form } = operation;
-        if (!path.startsWith("/") || path.startsWith("//")) {
-            const message = `The path must start with one "/", such as "/v1/agent/agents": ${path}. Set another host as baseUrl of the client.`;
-            throw new FishAudioError({ message });
-        }
-        if (path.includes("?")) {
-            throw new FishAudioError({ message: `Pass the query of the path as { query: { name: value } }: ${path}` });
-        }
-        if (body !== undefined && form !== undefined) {
-            throw new FishAudioError({ message: "Pass body (sent as JSON) or form (sent as multipart/form-data), not both." });
-        }
         const response = await this.send(operation, options);
         return { data: parseJson(decode(response.body)) as T | undefined, ...response };
     }
@@ -117,7 +106,8 @@ export class HttpClient {
                 return await this.attempt(call);
             } catch (error) {
                 const delay = retries < maxRetries ? retryDelay(error, operation, retries) : undefined;
-                if (delay === undefined) {
+                // A status that has arrived is reported, also when the caller has aborted since.
+                if (delay === undefined || options.abortSignal?.aborted) {
                     throw error;
                 }
                 await sleep(delay, options.abortSignal);
@@ -179,13 +169,13 @@ export class HttpClient {
                 ...(call.body !== undefined ? { body: call.body } : {}),
             });
             try {
-                return { response, body: new Uint8Array(await response.arrayBuffer()) };
+                return { response, body: await response.arrayBuffer() };
             } catch (readError) {
                 // The status of a failed request is known, so it is reported without its body.
                 if (response.ok) {
                     throw readError;
                 }
-                return { response, body: new Uint8Array(), readError };
+                return { response, body: new ArrayBuffer(0), readError };
             }
         } catch (cause) {
             throwIfAborted(caller);
@@ -327,6 +317,13 @@ function checkedHeader(name: string, value: string): string {
 }
 
 function fillPath({ path, pathParams = {} }: Operation): string {
+    if (!path.startsWith("/") || path.startsWith("//")) {
+        const message = `The path must start with one "/", such as "/v1/agent/agents": ${path}. Set another host as baseUrl of the client.`;
+        throw new FishAudioError({ message });
+    }
+    if (path.includes("?")) {
+        throw new FishAudioError({ message: `Pass the query of the path as { query: { name: value } }: ${path}` });
+    }
     return path.replace(/\{(\w+)\}/g, (placeholder, name: string) => {
         if (!(name in pathParams)) {
             return placeholder;
@@ -341,14 +338,17 @@ function fillPath({ path, pathParams = {} }: Operation): string {
 }
 
 function encodeBody({ method, body, form }: Operation, extra?: Record<string, unknown>): string | FormData | undefined {
-    if (form !== undefined) {
-        return encodeForm({ ...form, ...extra });
+    if (body !== undefined && form !== undefined) {
+        throw new FishAudioError({ message: "Pass body (sent as JSON) or form (sent as multipart/form-data), not both." });
     }
-    if (body === undefined && extra === undefined) {
+    if (body === undefined && form === undefined && extra === undefined) {
         return undefined;
     }
     if (method === "GET" || method === "HEAD") {
         throw new FishAudioError({ message: `A ${method} request has no body. Use queryParams instead.` });
+    }
+    if (form !== undefined) {
+        return encodeForm({ ...form, ...extra });
     }
     return JSON.stringify(extra === undefined ? body : { ...body, ...extra });
 }
@@ -375,7 +375,7 @@ function withTextType(file: File): File {
     return file.type === "" && type !== "" ? new File([file], file.name, { type }) : file;
 }
 
-const decode = (body: Uint8Array) => new TextDecoder().decode(body);
+const decode = (body: ArrayBuffer) => new TextDecoder().decode(body);
 
 /** `undefined` when the text is not JSON. */
 function parseJson(text: string): unknown {
@@ -386,7 +386,7 @@ function parseJson(text: string): unknown {
     }
 }
 
-function errorBody(body: Uint8Array): unknown {
+function errorBody(body: ArrayBuffer): unknown {
     const text = decode(body);
     const data = parseJson(text);
     return data === undefined && text !== "" ? text : data;
