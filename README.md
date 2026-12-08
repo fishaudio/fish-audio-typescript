@@ -662,6 +662,7 @@ A recording has a `status`. Only a `complete` one has audio, one track per speak
 
 <!-- example: skip needs a session with a recording -->
 ```typescript
+const sessionId = "sess_..."; // from the list above
 const recording = await fishAudio.agents.sessions.getRecording(sessionId);
 if (recording.status === "complete") {
     for (const { role, url } of recording.tracks) {
@@ -697,12 +698,12 @@ try {
     console.log(call.session_id); // sessions.get() has the outcome in dial_status
 } catch (error) {
     if (error instanceof ConflictError && error.reason === "idempotency_key_conflict") {
-        console.log("The first request is still being handled. Run the job again later, with the same key.");
-    } else if (error instanceof ConflictError && error.reason === "agent_not_published") {
-        console.log("Publish the agent first. Trying again does not help.");
-    } else {
-        throw error;
+        throw new Error("The first request is still being handled. Run the job again later, with the same key.", { cause: error });
     }
+    if (error instanceof ConflictError && error.reason === "agent_not_published") {
+        throw new Error("Publish the agent first. Trying again does not help.", { cause: error });
+    }
+    throw error;
 }
 ```
 
@@ -710,7 +711,7 @@ try {
 
 #### Good to know
 
-- **The SDK never resends a write**, except `calls.create`, with its key. The API itself does not recognise a repeated create: after a `FishAudioTimeoutError` or `FishAudioConnectionError`, look whether it exists (`agents.list()`) before you create it again.
+- **The SDK never resends a write**, except `calls.create`, with its key. The API itself does not recognise a repeated create: after a `FishAudioTimeoutError` or `FishAudioConnectionError`, look whether it exists before you create it again, with the `list` beside the `create`, such as `agents.tools.list()`.
 - **Reads are sent again** after a failed connection, 408, 429 or 5xx (`maxRetries`, 2 by default), but not after a timeout or when the API asks for a wait of more than 60 s (`error.retryAfter`).
 - **`timeoutInSeconds` bounds one attempt**, to the last byte of the response: 240 by default, longer for a few slow operations. Pass it, `maxRetries`, `abortSignal` or `headers` as the last argument of a call, or the first two to `new FishAudioClient()` for all calls of `agents`.
 - **`undefined` is left out, `null` is sent** in a JSON body. In a query or an upload, both are left out.
