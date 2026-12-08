@@ -4,7 +4,8 @@ export const makeRequest = async (
     fetchFn: (url: string, init: RequestInit) => Promise<Response>,
     url: string,
     method: string,
-    headers: Record<string, string>,
+    /** Resolves the headers; called once the timeout and the caller's signal cover it. */
+    getHeaders: () => Promise<Record<string, string>>,
     requestBody: BodyInit | undefined,
     timeoutMs?: number,
     abortSignal?: AbortSignal,
@@ -29,6 +30,9 @@ export const makeRequest = async (
     }
     const { signal: newSignals, unlink } = linkedSignal(signals);
     try {
+        // A header function (an API key function included) that hangs is
+        // stopped by the same abort or timeout as the request, within one budget.
+        const headers = await untilAborted(getHeaders, newSignals);
         return await fetchFn(url, {
             method: method,
             headers,
@@ -62,4 +66,22 @@ export const makeRequest = async (
 
 function isAbortError(error: unknown): boolean {
     return error != null && typeof error === "object" && (error as { name?: unknown }).name === "AbortError";
+}
+
+/**
+ * Runs `start` unless `signal` has aborted, and rejects with the signal's reason
+ * as soon as it aborts. A result that comes later is still handled, so it
+ * leaves no unhandled rejection.
+ */
+function untilAborted<T>(start: () => Promise<T>, signal: AbortSignal): Promise<T> {
+    if (signal.aborted) {
+        return Promise.reject(signal.reason);
+    }
+    return new Promise<T>((resolve, reject) => {
+        const onAbort = () => reject(signal.reason);
+        signal.addEventListener("abort", onAbort, { once: true });
+        start()
+            .then(resolve, reject)
+            .finally(() => signal.removeEventListener("abort", onAbort));
+    });
 }

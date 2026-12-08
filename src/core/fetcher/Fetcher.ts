@@ -104,7 +104,7 @@ export async function fetcherImpl<R = unknown>(args: Fetcher.Args): Promise<APIR
                     fetchFn,
                     url,
                     args.method,
-                    await getHeaders(args),
+                    () => getHeaders(args),
                     requestBody,
                     args.timeoutMs,
                     args.abortSignal,
