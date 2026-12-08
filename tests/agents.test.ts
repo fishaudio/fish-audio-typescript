@@ -1,0 +1,252 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ConflictError, FishAudioClient, FishAudioError, ServerError, UnprocessableEntityError } from "../src/index.js";
+
+type Answer = Response | Error | (() => Promise<Response>);
+
+const fetchMock = vi.fn<typeof fetch>();
+const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
+    new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
+
+/** Answers each request with the next one; a request too many fails the test. */
+function answer(...answers: Answer[]): void {
+    fetchMock.mockImplementation(async () => {
+        const next = answers.shift();
+        if (next === undefined) {
+            throw new Error("unexpected request");
+        }
+        if (next instanceof Error) {
+            throw next;
+        }
+        return typeof next === "function" ? next() : next;
+    });
+}
+
+const sent = (call: number) => {
+    const [url, init] = fetchMock.mock.calls[call]!;
+    return { url: new URL(String(url)), headers: new Headers(init?.headers), body: init?.body };
+};
+
+/** Runs the timers until the call has settled. */
+async function settle<T>(promise: Promise<T>): Promise<T> {
+    promise.catch(() => {});
+    await vi.runAllTimersAsync();
+    return promise;
+}
+
+const client = new FishAudioClient({ apiKey: "key", baseUrl: "https://api.test" });
+const DIAL = { agent_id: "a", phone_number_id: "p", to_number: "+14155550123" };
+
+beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", fetchMock);
+});
+afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    fetchMock.mockReset();
+});
+
+describe("client.agents: what is sent again", () => {
+    it.each([
+        ["503", json(503, { message: "busy" }, { "retry-after": "1" })],
+        ["a lost connection", new TypeError("fetch failed")],
+    ])("sends a write once on %s, also when the caller's options ask for retries", async (_, failure) => {
+        answer(failure);
+        const options = { maxRetries: 5 };
+        await expect(settle(client.agents.sessions.create({ agent_id: "a" }, options))).rejects.toThrow(FishAudioError);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("sends a read again after the wait the server asks for", async () => {
+        answer(json(429, { message: "slow down" }, { "retry-after": "7" }), json(200, { session_id: "s" }));
+        const call = client.agents.sessions.get("s");
+        await vi.advanceTimersByTimeAsync(6_999);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(1);
+        expect((await call).session_id).toBe("s");
+    });
+
+    it("stops a read after two more attempts, and at once when the wait is over a minute", async () => {
+        answer(json(500, {}), new TypeError("fetch failed"), json(502, {}));
+        await expect(settle(client.agents.sessions.get("s"))).rejects.toMatchObject({ statusCode: 502 });
+        expect(fetchMock).toHaveBeenCalledTimes(3);
+
+        fetchMock.mockClear();
+        answer(json(503, {}, { "retry-after": "3600" }));
+        await expect(client.agents.sessions.get("s")).rejects.toMatchObject({ retryAfter: 3600 });
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("dials with one idempotency key on every attempt, also while the first is in flight", async () => {
+        answer(
+            new TypeError("fetch failed"),
+            json(409, { status: 409, reason: "idempotency_key_conflict", message: "in flight" }),
+            json(201, { session_id: "s", status: "queued" }),
+        );
+        await settle(client.agents.calls.create(DIAL));
+        const keys = [0, 1, 2].map((call) => sent(call).headers.get("idempotency-key"));
+        expect(keys[0]).toBeTruthy();
+        expect(new Set(keys).size).toBe(1);
+
+        answer(json(201, { session_id: "s" }));
+        await settle(client.agents.calls.create(DIAL));
+        expect(sent(3).headers.get("idempotency-key")).not.toBe(keys[0]);
+    });
+
+    it("keeps a caller's key, from the option or a header function, and refuses an empty one", async () => {
+        answer(json(500, {}), json(201, {}), json(500, {}), json(201, {}));
+        let calls = 0;
+        await settle(client.agents.calls.create(DIAL, { idempotencyKey: "order-1" }));
+        await settle(client.agents.calls.create(DIAL, { headers: { "Idempotency-Key": () => `order-${++calls}` } }));
+        expect([0, 1, 2, 3].map((call) => sent(call).headers.get("idempotency-key"))).toEqual(Array(4).fill("order-1"));
+
+        await expect(settle(client.agents.calls.create(DIAL, { idempotencyKey: " " }))).rejects.toThrow("idempotency key");
+        expect(fetchMock).toHaveBeenCalledTimes(4);
+    });
+
+    it("does not dial again on another 409", async () => {
+        answer(json(409, { status: 409, reason: "agent_not_published", message: "no" }));
+        const error = await settle(client.agents.calls.create(DIAL)).catch((e: unknown) => e);
+        expect(error).toBeInstanceOf(ConflictError);
+        expect(error).toMatchObject({ reason: "agent_not_published" });
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("stops waiting for the next attempt when the caller aborts", async () => {
+        answer(json(503, {}, { "retry-after": "50" }));
+        const controller = new AbortController();
+        const call = client.agents.sessions.get("s", {}, { abortSignal: controller.signal });
+        call.catch(() => {});
+        await vi.advanceTimersByTimeAsync(10);
+        controller.abort();
+        await expect(call).rejects.toThrow("The user aborted a request");
+        expect(vi.getTimerCount()).toBe(0);
+    });
+});
+
+describe("client.agents: requests", () => {
+    it("leaves out undefined, sends null, and adds the caller's extra fields", async () => {
+        answer(json(200, {}));
+        await client.agents.config.update(
+            "a/b",
+            { llm: { custom: null, model: undefined } },
+            { bodyParams: { new_section: { on: true } }, queryParams: { dry_run: true }, headers: { "X-Extra": "1" } },
+        );
+        const { url, headers, body } = sent(0);
+        expect(url.href).toBe("https://api.test/v1/agent/agents/a%2Fb/config?dry_run=true");
+        expect(JSON.parse(String(body))).toEqual({ llm: { custom: null }, new_section: { on: true } });
+        expect(headers.get("x-extra")).toBe("1");
+    });
+
+    it.each(["", "..", undefined as unknown as string])("sends nothing for the id %j", async (id) => {
+        await expect(client.agents.delete(id)).rejects.toThrow("agent_id");
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("uploads a file with its name, whatever Content-Type the client sets, and names the fix for bytes", async () => {
+        const custom = new FishAudioClient({ apiKey: "key", headers: { "Content-Type": "application/json" } });
+        answer(json(201, {}));
+        await custom.agents.knowledge.sources.create({ source: new File(["hi"], "returns.md"), name: undefined });
+        const form = sent(0).body as FormData;
+        expect([...form.keys()]).toEqual(["source"]);
+        expect((form.get("source") as File).name).toBe("returns.md");
+        expect(sent(0).headers.has("content-type")).toBe(false);
+
+        const source = new Uint8Array(2) as unknown as File;
+        await expect(client.agents.knowledge.sources.create({ source })).rejects.toThrow("source must be a File");
+    });
+
+    it("awaits an async key, and the timeout ends one that hangs", async () => {
+        answer(json(200, {}));
+        await new FishAudioClient({ apiKey: async () => "rotated" }).agents.sessions.get("s");
+        expect(sent(0).headers.get("authorization")).toBe("Bearer rotated");
+
+        const hanging = new FishAudioClient({ apiKey: () => new Promise<string>(() => {}) });
+        const call = hanging.agents.sessions.get("s", {}, { timeoutInSeconds: 2 });
+        await expect(settle(call)).rejects.toMatchObject({ name: "TimeoutError" });
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("never quotes the API key in an error", async () => {
+        const bad = new FishAudioClient({ apiKey: "sk-secret\nvalue" });
+        const error: Error = await bad.agents.sessions.get("s").catch((e) => e);
+        expect(error).toBeInstanceOf(FishAudioError);
+        expect(`${error.stack} ${String(error.cause)}`).not.toContain("sk-secret");
+    });
+});
+
+describe("client.agents: responses", () => {
+    it("passes on unknown enum values and fields", async () => {
+        const body = { session_id: "s", status: "paused_by_moon", new_field: { a: [1] } };
+        answer(json(200, body));
+        expect(await client.agents.sessions.get("s")).toEqual(body);
+    });
+
+    it("gives the API's reason, field errors and wait", async () => {
+        const errors = [{ field: "voice.speed", in: "body", code: "invalid_type", message: "Must be a number" }];
+        answer(
+            json(422, { status: 422, message: "voice.speed: Must be a number", errors }),
+            json(429, { code: "concurrency_limit_exceeded", message: "busy", retry_after: 5 }),
+        );
+        const invalid = await client.agents.config.update("a", {}).catch((e: unknown) => e);
+        expect(invalid).toBeInstanceOf(UnprocessableEntityError);
+        expect(invalid).toMatchObject({ errors });
+        await expect(client.agents.sessions.create({ agent_id: "a" })).rejects.toMatchObject({
+            reason: "concurrency_limit_exceeded",
+            retryAfter: 5,
+        });
+    });
+
+    it("rejects a success that is not JSON, such as a proxy's page", async () => {
+        answer(new Response("<html>", { status: 200 }));
+        await expect(client.agents.sessions.get("s")).rejects.toMatchObject({ statusCode: 200, body: "<html>" });
+    });
+
+    it("reports a failure once when only withRawResponse() is awaited", async () => {
+        const unhandled = vi.fn();
+        process.on("unhandledRejection", unhandled);
+        vi.useRealTimers();
+        answer(json(500, {}));
+        await expect(client.agents.sessions.create({ agent_id: "a" }).withRawResponse()).rejects.toThrow(ServerError);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        process.off("unhandledRejection", unhandled);
+        expect(unhandled).not.toHaveBeenCalled();
+    });
+});
+
+describe("client.agents: lists", () => {
+    const page = (id: string, next_cursor: string | null) =>
+        json(200, { sessions: [{ session_id: id }], has_more: next_cursor !== null, next_cursor, note: "kept" });
+
+    it("walks every page with the same filters, from a page number too", async () => {
+        answer(page("1", "c1"), page("2", null));
+        const ids = [];
+        for await (const session of client.agents.sessions.list({ agent_id: "a", page: 3 })) {
+            ids.push(session.session_id);
+        }
+        expect(ids).toEqual(["1", "2"]);
+        expect(sent(0).url.search).toBe("?agent_id=a&page=3");
+        expect(sent(1).url.search).toBe("?agent_id=a&cursor=c1");
+    });
+
+    it("stops when a cursor comes back", async () => {
+        answer(page("1", "c1"), page("2", "c2"), page("3", "c1"));
+        const ids = [];
+        for await (const session of client.agents.sessions.list()) {
+            ids.push(session.session_id);
+        }
+        expect(ids).toEqual(["1", "2", "3"]);
+    });
+
+    it("gives one page as plain data, with the response's other fields", async () => {
+        answer(page("1", "c1"));
+        const first = await client.agents.sessions.list();
+        expect(JSON.parse(JSON.stringify(first))).toEqual({
+            items: [{ session_id: "1" }],
+            has_more: true,
+            next_cursor: "c1",
+            note: "kept",
+        });
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+});

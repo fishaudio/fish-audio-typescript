@@ -5,6 +5,12 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ## [Unreleased]
 
+### Features
+
+- **`client.agents`: the first methods for voice agents.** Create, get, list and end sessions, change an agent's configuration, upload a knowledge source, place an outbound call, and delete an agent. Request and response fields have the names of the API. A list is one page when you `await` it and every item when you loop over it: `for await (const session of client.agents.sessions.list({ agent_id }))`. Reads are sent again after a failed connection, 408, 429 or 5xx; writes are sent once, except `agents.calls.create()`, which sends an `Idempotency-Key` so that a resend cannot place a second call. The types are in one namespace: `import type { agents } from "fish-audio"`.
+- **`client.request(method, path, { query, body, form })` calls an endpoint the SDK has no method for yet**, with the client's key, timeout and errors.
+- **Errors carry more of the API's answer.** `FishAudioError` has `reason`, `errors`, `retryAfter` and `requestId`, each set only when the response has it.
+
 ### Fixes
 
 - **An `apiKey` given as a function or a promise now authenticates HTTP requests.** `new FishAudioClient({ apiKey: async () => readKeyFromVault() })` compiled and worked for `convertRealtime()`, but `textToSpeech.convert()`, `speechToText.convert()`, `voices.*`, `voices.ivc.create()` and `user.*` were sent without `Authorization` and failed with 401. Now the key is resolved like a function in `headers`. A key function is called for each attempt, retries included, so it can return a rotated key; a promise gives the same key each time. The function or promise gives the bare key, and the SDK adds `Bearer `. A key function that throws rejects the call; one that returns `undefined` sends no `Authorization`. The `Authorization` sent is chosen as for a string key, first match wins: a per-call `Authorization` header (`null` sends none), a per-call `apiKey`, the client's `apiKey`, a client-level `Authorization` header. `FISH_API_KEY` is read only when the client has no `apiKey`. A key function that is overridden is not called.
@@ -14,6 +20,7 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ### Upgrade notes
 
+- **409 has its own class, `ConflictError`**, also for the existing methods. It is a subclass of `FishAudioError`; code that checks `err.constructor === FishAudioError` or the error's `name` for a 409 no longer matches.
 - **A client with both a key function or promise and an `Authorization` header in `headers` now sends the key.** Before, its HTTP requests sent the header, because the key was ignored; now the key wins, as a string key always did. To keep that credential, return its bare key (without `Bearer `) from the key function, or pass the header with each call.
 - **A refused realtime connection with 402, 422, 425, 429 or 5xx has a new class and `name`.** Each class is a subclass of `FishAudioError`, so `instanceof FishAudioError` and `statusCode` work as before. Code that checks `err.constructor === FishAudioError` or the error's `name` no longer matches; use `instanceof` or `statusCode`.
 - **A realtime text-to-speech connection that takes longer than 30 s to open now fails.** Pass a larger `timeoutInSeconds` if yours needs more.

@@ -6,6 +6,10 @@ import { TextToSpeechWebSocket } from "./websocket/TextToSpeechWebSocketClient.j
 import { Voices } from "../api/resources/voices/Client.js";
 import { SpeechToTextWebSocket } from "./websocket/SpeechToTextWebSocketClient.js";
 import { User } from "../api/resources/user/Client.js";
+import { Agents } from "../agents/Agents.js";
+import { HttpClient } from "../http/HttpClient.js";
+import type { ResponsePromise } from "../http/response.js";
+import type { RetryableRequestOptions } from "../http/types.js";
 
 export declare namespace FishAudioClient {
     export interface Options {
@@ -40,6 +44,8 @@ export class FishAudioClient {
     protected _voices: Voices | undefined;
     protected _speechToText: SpeechToTextWebSocket | undefined;
     protected _user: User | undefined;
+    protected _http: HttpClient | undefined;
+    protected _agents: Agents | undefined;
 
     constructor(_options: FishAudioClient.Options = {}) {
         handleRejectionsLater(_options.headers, _options.apiKey);
@@ -75,5 +81,42 @@ export class FishAudioClient {
 
     public get user(): User {
         return (this._user ??= new User(this._options));
+    }
+
+    public get agents(): Agents {
+        return (this._agents ??= new Agents(this.http));
+    }
+
+    /**
+     * Sends a request to an API operation that has no method in this SDK yet,
+     * with the client's key, headers and errors. The response must be JSON or
+     * empty (204). A GET is sent again as `client.agents` does it; any other
+     * method is sent once.
+     *
+     * @example
+     *     const templates = await client.request("GET", "/v1/agent/templates", { query: { page_size: 10 } });
+     */
+    public request<T = unknown>(
+        method: string,
+        path: string,
+        request: {
+            query?: Record<string, unknown>;
+            /** Sent as JSON. */
+            body?: object;
+            /** Sent as `multipart/form-data`; a file is a `File`. */
+            form?: Record<string, unknown>;
+        } = {},
+        options?: RetryableRequestOptions,
+    ): ResponsePromise<T> {
+        const verb = method.toUpperCase();
+        const { query, body, form } = request;
+        return this.http.request<T>(
+            { method: verb, path, query, body, form, retry: verb === "GET" ? "read" : "never" },
+            options,
+        );
+    }
+
+    private get http(): HttpClient {
+        return (this._http ??= new HttpClient(this._options));
     }
 }

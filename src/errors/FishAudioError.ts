@@ -1,10 +1,19 @@
 import * as core from "../core/index.js";
 import { toJson } from "../core/json.js";
+import type { FieldError } from "../api/errors/UnprocessableEntityError.js";
 
 export class FishAudioError extends Error {
     public readonly statusCode?: number | undefined;
     public readonly body?: unknown | undefined;
     public readonly rawResponse?: core.RawResponse | undefined;
+    /** The API's machine-readable reason, such as `concurrency_limit_exceeded` (`reason` in the body, else `code`). */
+    declare public readonly reason?: string | undefined;
+    /** The fields that failed validation, when the API lists them. */
+    declare public readonly errors?: FieldError[] | undefined;
+    /** Seconds to wait before trying again, when the API says so. */
+    declare public readonly retryAfter?: number | undefined;
+    /** The API's id for this request, when it sends one. Include it when you contact support. */
+    declare public readonly requestId?: string | undefined;
 
     constructor({
         message,

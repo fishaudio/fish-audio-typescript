@@ -11,7 +11,38 @@ export function withResponse<E extends FishAudioError>(
     body: unknown,
     rawResponse: core.RawResponse | undefined,
 ): E {
-    return Object.assign(error, { statusCode, body, rawResponse });
+    return Object.assign(error, { statusCode, body, rawResponse }, responseFields(body, rawResponse?.headers));
+}
+
+/** The fields the response has, and no others. Like the message, it never throws in place of the error. */
+function responseFields(body: unknown, headers: Pick<Headers, "get"> | undefined): Partial<FishAudioError> {
+    try {
+        return readFields(body, headers);
+    } catch {
+        return {};
+    }
+}
+
+function readFields(body: unknown, headers: Pick<Headers, "get"> | undefined): Partial<FishAudioError> {
+    const reason = [field(body, "reason"), field(body, "code")].find((value) => typeof value === "string");
+    const errors = field(body, "errors");
+    const retryAfter = retryAfterSeconds(headers?.get("retry-after")) ?? field(body, "retry_after");
+    const requestId = headers?.get("x-request-id") ?? field(body, "request_id");
+    return {
+        ...(typeof reason === "string" ? { reason } : {}),
+        ...(Array.isArray(errors) ? { errors } : {}),
+        ...(typeof retryAfter === "number" && retryAfter >= 0 ? { retryAfter } : {}),
+        ...(typeof requestId === "string" ? { requestId } : {}),
+    };
+}
+
+/** `Retry-After` is a number of seconds or an HTTP date. */
+function retryAfterSeconds(value: string | null | undefined): number | undefined {
+    if (value == null || value.trim() === "") {
+        return undefined;
+    }
+    const seconds = /^\s*\d+(\.\d+)?\s*$/.test(value) ? Number(value) : (Date.parse(value) - Date.now()) / 1000;
+    return Number.isNaN(seconds) ? undefined : Math.max(0, seconds);
 }
 
 /** The most characters (code points) of a message after `HTTP 404: `, the ellipsis of a cut one included. */
