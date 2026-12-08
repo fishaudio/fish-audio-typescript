@@ -99,6 +99,7 @@ describe("client.agents: what is sent again", () => {
         await settle(client.agents.calls.create(DIAL, { idempotencyKey: "order-1" }));
         await settle(client.agents.calls.create(DIAL, { headers: { "Idempotency-Key": () => `order-${++calls}` } }));
         expect([0, 1, 2, 3].map((call) => sent(call).headers.get("idempotency-key"))).toEqual(Array(4).fill("order-1"));
+        expect(calls).toBe(1);
 
         await expect(settle(client.agents.calls.create(DIAL, { idempotencyKey: " " }))).rejects.toThrow("idempotency key");
         expect(fetchMock).toHaveBeenCalledTimes(4);
@@ -165,6 +166,25 @@ describe("client.agents: requests", () => {
         const call = hanging.agents.sessions.get("s", {}, { timeoutInSeconds: 2 });
         await expect(settle(call)).rejects.toMatchObject({ name: "TimeoutError" });
         expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("ends when the key function itself aborts the call and then hangs", async () => {
+        const controller = new AbortController();
+        const apiKey = () => {
+            controller.abort();
+            return new Promise<string>(() => {});
+        };
+        const hanging = new FishAudioClient({ apiKey, baseUrl: "https://api.test" });
+        const call = hanging.agents.sessions.get("s", {}, { abortSignal: controller.signal });
+        await expect(settle(call)).rejects.toThrow("aborted");
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("leaves no unhandled rejection when a call aborts before it reads a header promise", async () => {
+        // Vitest fails the run on an unhandled rejection.
+        const headers = { "x-token": Promise.reject(new Error("no token")) };
+        const call = client.agents.sessions.get("s", {}, { abortSignal: AbortSignal.abort(), headers });
+        await expect(settle(call)).rejects.toThrow("aborted");
     });
 
     it("never quotes the API key in an error", async () => {

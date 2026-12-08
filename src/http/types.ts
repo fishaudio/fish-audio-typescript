@@ -29,7 +29,11 @@ export interface RequestOptions {
 
 /** Options for a call that is sent again when the connection fails or the API answers 408, 429 or 5xx. */
 export interface RetryableRequestOptions extends RequestOptions {
-    /** How many times to send the request again. Defaults to 2. */
+    /**
+     * How many times to send the request again. Defaults to 2. When the API asks
+     * for a wait of more than 60 seconds, the call fails at once and the error's
+     * `retryAfter` has the wait.
+     */
     maxRetries?: number | undefined;
 }
 

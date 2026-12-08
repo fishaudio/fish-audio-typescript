@@ -57,6 +57,12 @@ export class HttpClient {
     }
 
     private async send<T>(operation: Operation, options: IdempotentRequestOptions): Promise<WithRawResponse<T>> {
+        for (const value of Object.values(options.headers ?? {})) {
+            if (value instanceof Promise) {
+                // A call that fails before it reads the header must not leave an unhandled rejection.
+                value.catch(() => {});
+            }
+        }
         const call: Call = {
             operation,
             options,
@@ -92,7 +98,7 @@ export class HttpClient {
         if (!response.ok) {
             throw statusError(response.status, parseErrorBody(text), rawResponse, readError);
         }
-        if (response.status === 204) {
+        if (response.status === 204 || call.operation.method === "HEAD") {
             return { data: undefined as T, rawResponse };
         }
         try {
@@ -123,7 +129,7 @@ export class HttpClient {
             Math.min(seconds * 1000, MAX_TIMER_MS),
         );
         try {
-            const { url, headers } = await untilAborted(this.prepare(call), signal);
+            const { url, headers } = await untilAborted(signal, () => this.prepare(call));
             sending = true;
             const response = await fetch(url, {
                 method: operation.method,
@@ -175,9 +181,11 @@ export class HttpClient {
             // `fetch` sets it, with the boundary.
             values.delete("content-type");
         }
-        const [baseUrl, environment, ...resolved] = await Promise.all([
-            resolve(this.options.baseUrl),
-            resolve(this.options.environment),
+        if (call.idempotencyKey !== undefined) {
+            values.delete("idempotency-key");
+        }
+        const [baseUrl, ...resolved] = await Promise.all([
+            resolve(this.options.baseUrl).then((url) => url ?? resolve(this.options.environment)),
             ...[...values].map(async ([name, value]) => [name, await resolve(value)] as const),
         ]);
 
@@ -199,7 +207,7 @@ export class HttpClient {
         }
 
         const url = new URL(
-            `${(baseUrl ?? environment ?? FishAudioEnvironment.Production).replace(/\/+$/, "")}/${path.replace(/^\/+/, "")}`,
+            `${(baseUrl ?? FishAudioEnvironment.Production).replace(/\/+$/, "")}/${path.replace(/^\/+/, "")}`,
         );
         for (const [name, value] of Object.entries({ ...operation.query, ...options.queryParams })) {
             for (const item of Array.isArray(value) ? value : [value]) {
@@ -348,10 +356,11 @@ async function sleep(ms: number, signal: AbortSignal | undefined): Promise<void>
     throwIfAborted(signal);
 }
 
-function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+/** Listens before it starts the work, which may itself abort the signal. */
+function untilAborted<T>(signal: AbortSignal, work: () => Promise<T>): Promise<T> {
     return new Promise<T>((done, fail) => {
         signal.addEventListener("abort", () => fail(signal.reason), { once: true });
-        promise.then(done, fail);
+        work().then(done, fail);
     });
 }
 
