@@ -528,7 +528,8 @@ import { unwrap, verify, WebhookSignatureError, type InboundCallResponse } from 
 const customers: Record<string, string> = { "+15551234567": "Ada" }; // swap for your database
 
 const app = express();
-app.use("/fish", express.raw({ type: "*/*" })); // req.body is the raw body
+// req.body is the raw body. The default limit, 100 KB, is too small for the transcript of a long call.
+app.use("/fish", express.raw({ type: () => true, limit: "10mb" }));
 
 app.post("/fish/inbound", async (req, res) => {
     const event = await unwrap(req.body, req.headers, { secret: process.env.FISH_INBOUND_SECRET! });

@@ -188,8 +188,8 @@ function bytes(body: WebhookBody): Uint8Array {
     throw new TypeError(
         `body must be the raw request body (a string or bytes), not ${type}: the signature covers the exact bytes ` +
             "that were sent, so it cannot be checked on parsed JSON. Use `await req.arrayBuffer()` in a Next.js route " +
-            'handler, Hono or Workers. In Express, put `express.raw({ type: "*/*" })` on this route, before any ' +
-            "express.json(), and pass req.body. For a request without a body, pass an empty string.",
+            'handler, Hono or Workers. In Express, put `express.raw({ type: () => true, limit: "10mb" })` on this ' +
+            "route, before any express.json(), and pass req.body. For a request without a body, pass an empty string.",
     );
 }
 
@@ -233,8 +233,8 @@ function parse(raw: Uint8Array): any {
         return JSON.parse(json);
     } catch {
         throw new WebhookPayloadError(
-            "The signature is right, but the body is not JSON. For a webhook tool, " +
-                "check its body template and content type.",
+            "The signature is right, but the body is not JSON. For a webhook-tool request, " +
+                "use verify() and check the tool's body template and content type.",
         );
     }
 }
