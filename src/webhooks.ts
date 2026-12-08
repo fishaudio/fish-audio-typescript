@@ -5,19 +5,18 @@ import { FishAudioError } from "./errors/FishAudioError.js";
 const SIGNATURE_HEADER = "X-Fish-Webhook-Signature";
 const TOLERANCE_SECONDS = 300;
 
-const KNOWN_EVENTS = [
-    "call.ended",
-    "call.analyzed",
-    "phone_call.dial_finished",
-    "call.inbound",
-] as const;
-
-/** An event's name, or `"unknown"` for an event this version of the SDK does not know. */
-export type WebhookKind = (typeof KNOWN_EVENTS)[number] | "unknown";
+/** An event's name. The platform can add events: ignore the ones you do not handle. */
+export type WebhookKind =
+    | "call.ended"
+    | "call.analyzed"
+    | "phone_call.dial_finished"
+    | "call.inbound"
+    // Any other name. Not plain string, which would hide the names above from autocomplete.
+    | (string & {});
 
 /** A verified webhook or inbound-call request. */
 export interface WebhookEvent {
-    /** For `"unknown"`, the event's name is in `payload.event`. */
+    /** The event's name, `payload.event`. */
     kind: WebhookKind;
     /** The body, exactly as the platform sent it. */
     payload: Record<string, any>;
@@ -94,7 +93,7 @@ export async function unwrap(
                 "For a webhook-tool request, use verify().",
         );
     }
-    return { kind: KNOWN_EVENTS.find((known) => known === event) ?? "unknown", payload };
+    return { kind: event, payload };
 }
 
 /**

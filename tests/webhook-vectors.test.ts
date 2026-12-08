@@ -17,7 +17,7 @@ interface Vector {
 const file = readFileSync(new URL("./webhook-vectors.json", import.meta.url));
 // tests/unit/test_webhooks.py in fish-audio-python pins the same value.
 // Change the file and the value in both repositories.
-const FILE_SHA256 = "d8d178f1d264f6efcc1c23dca762d91018df198dc68a8f83d6cd1e68ab0b5bc7";
+const FILE_SHA256 = "ee683b8c3217076302686a5ddc56070f40d9c02f545532d7f8e0ef3a51869561";
 
 const vectors: Vector[] = JSON.parse(file.toString()).vectors;
 
