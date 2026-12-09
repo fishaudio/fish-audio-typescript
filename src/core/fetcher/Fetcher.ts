@@ -121,7 +121,10 @@ export async function fetcherImpl<R = unknown>(args: Fetcher.Args): Promise<APIR
             (retried) => {
                 retried.timer?.stop();
                 // Frees the connection; the body of a retried response is not read.
-                retried.response.body?.cancel().catch(() => {});
+                const body = retried.response.body;
+                if (typeof body?.cancel === "function") {
+                    body.cancel().catch(() => {});
+                }
             },
         );
     } catch (error) {
@@ -208,17 +211,16 @@ function limitEachRead(
     timer: RequestTimer,
     timeoutError: () => unknown,
 ): ReadableStream<Uint8Array> {
-    // Taken at the first read, so a stream that is never read stays as the
-    // response's own body, which is released with it.
-    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+    // Taken at once: an unlocked body of a response nobody holds can be
+    // cancelled when the response is garbage-collected (undici).
+    const reader = body.getReader();
     return new ReadableStream<Uint8Array>(
         {
+            start(controller) {
+                // An abort while nobody reads still reaches the stream.
+                reader.closed.catch((error) => controller.error(timer.fired ? timeoutError() : error));
+            },
             async pull(controller) {
-                if (reader == null) {
-                    reader = body.getReader();
-                    // An abort while nobody reads still reaches the stream.
-                    reader.closed.catch((error) => controller.error(timer.fired ? timeoutError() : error));
-                }
                 timer.start();
                 try {
                     const { done, value } = await reader.read();
@@ -235,7 +237,7 @@ function limitEachRead(
             },
             cancel(reason) {
                 timer.stop();
-                return reader != null ? reader.cancel(reason) : body.cancel(reason);
+                return reader.cancel(reason);
             },
         },
         // No read ahead: `pull` runs only when the consumer asks for data.

@@ -30,9 +30,13 @@ export async function play(audio: AsyncIterable<Uint8Array>): Promise<void> {
     const source = Readable.from(audio);
     source.on("error", (error) => {
         audioError = { error };
-        ffplay.kill();
+        // ffplay waiting on its input does not stop on SIGTERM.
+        ffplay.kill("SIGKILL");
     });
     source.pipe(ffplay.stdin);
+    // ffplay gone (stopped above, or exited early): a pending write fails with
+    // EPIPE. The exit is reported through "close".
+    ffplay.stdin.on("error", () => {});
 
     const errorChunks: Buffer[] = [];
     ffplay.stderr.on("data", (chunk: Buffer) => {
