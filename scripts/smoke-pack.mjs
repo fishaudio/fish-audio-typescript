@@ -1,7 +1,8 @@
 // Installs a tarball the way a user does, then checks it from a consumer's side:
 // it loads from CommonJS and from ESM, and a TypeScript consumer type-checks
 // against it under both module systems, with the strictest optional-property
-// setting a caller may use. A line marked with an expect-error directive must
+// setting a caller may use. fish-audio/webhooks must also bundle for a runtime
+// without Node.js built-ins. A line marked with an expect-error directive must
 // keep failing to compile.
 // Usage: node scripts/smoke-pack.mjs [tarball path or URL]   (default: npm pack of this checkout)
 // Run `npm ci` first: the type check uses this checkout's TypeScript and @types/node.
@@ -10,6 +11,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const dir = mkdtempSync(join(tmpdir(), "fish-audio-smoke-"));
@@ -82,6 +84,42 @@ export async function main(): Promise<void> {
     // @ts-expect-error agent_id is required.
     await client.agents.sessions.create({});
 }
+
+export function unchecked(event: Awaited<ReturnType<typeof unwrap>>): void {
+    if (event.kind === "sms.received") {
+        // @ts-expect-error Without isKnownEvent(), a name does not make the payload a known type.
+        const wrong: CallEndedEvent = event.payload;
+        console.log(wrong);
+    }
+}
+
+// What the three usual sources of a request give: Express, a fetch handler, Node.js.
+export async function webhook(buffer: Buffer, request: Request, incoming: IncomingMessage): Promise<InboundCallResponse> {
+    const event = await unwrap(buffer, incoming.headers, { secret: "secret" });
+    await verify(await request.arrayBuffer(), request.headers, { secret: ["new", "old"] as const });
+    // @ts-expect-error The secret is required.
+    await unwrap(await request.arrayBuffer(), request.headers, {});
+    if (!isKnownEvent(event)) {
+        // A newer event: its body is there, untyped.
+        const text: unknown = event.payload.text;
+        console.log(event.kind, event.payload.event, text);
+        return {};
+    }
+    switch (event.kind) {
+        case "call.ended": {
+            const id: string = event.payload.session.session_id;
+            // @ts-expect-error A call.ended event has no analysis.
+            console.log(id, event.payload.analysis);
+            // A value newer than the SDK still type-checks.
+            const ended: CallEndedEvent = { ...event.payload, ended_reason: "a_reason_from_next_year" };
+            console.log(ended);
+            break;
+        }
+        case "call.inbound":
+            return { dynamic_variables: { name: event.payload.call.caller_number } };
+    }
+    return {};
+}
 `;
 
 try {
@@ -94,22 +132,27 @@ try {
     writeFileSync(join(dir, "package.json"), "{}");
     run("npm", ["install", "--no-audit", "--no-fund", tarball]);
 
-    writeFileSync(join(dir, "consumer.cjs"), "require('fish-audio').FishAudioClient.name;\n");
-    writeFileSync(join(dir, "consumer.mjs"), "(await import('fish-audio')).FishAudioClient.name;\n");
+    writeFileSync(join(dir, "consumer.cjs"), "require('fish-audio').FishAudioClient.name; require('fish-audio/webhooks').unwrap.name;\n");
+    writeFileSync(join(dir, "consumer.mjs"), "(await import('fish-audio')).FishAudioClient.name; (await import('fish-audio/webhooks')).unwrap.name;\n");
     for (const file of ["consumer.cjs", "consumer.mjs"]) {
         run("node", [file]);
         console.log(`ok    node ${file}`);
     }
 
+    // "neutral" resolves no Node.js built-in, so an import of one fails the build.
+    writeFileSync(join(dir, "edge.mjs"), "export * from 'fish-audio/webhooks';\n");
+    await build({ entryPoints: [join(dir, "edge.mjs")], bundle: true, platform: "neutral", write: false });
+    console.log("ok    esbuild --platform=neutral fish-audio/webhooks");
+
     // .cts resolves the package's "require" types, .mts its "import" types.
     // skipLibCheck is off so that a type the package needs but does not ship fails here.
     writeFileSync(
         join(dir, "types.cts"),
-        `import fishAudio = require("fish-audio");\nimport type { agents, APICreditResponse, ModelEntity, ModelSample, RealtimeSTTEvent, TTSRequest, voices } from "fish-audio";\nconst { FishAudioClient, RealtimeEvents, RealtimeSTTError, play } = fishAudio;\n${usage}`,
+        `import fishAudio = require("fish-audio");\nimport type { agents, APICreditResponse, ModelEntity, ModelSample, RealtimeSTTEvent, TTSRequest, voices } from "fish-audio";\nimport webhooks = require("fish-audio/webhooks");\nimport type { CallEndedEvent, InboundCallResponse } from "fish-audio/webhooks";\nimport type { IncomingMessage } from "node:http";\nconst { FishAudioClient, RealtimeEvents, RealtimeSTTError, play } = fishAudio;\nconst { isKnownEvent, unwrap, verify } = webhooks;\n${usage}`,
     );
     writeFileSync(
         join(dir, "types.mts"),
-        `import { FishAudioClient, RealtimeEvents, RealtimeSTTError, play } from "fish-audio";\nimport type { agents, APICreditResponse, ModelEntity, ModelSample, RealtimeSTTEvent, TTSRequest, voices } from "fish-audio";\n${usage}`,
+        `import { FishAudioClient, RealtimeEvents, RealtimeSTTError, play } from "fish-audio";\nimport type { agents, APICreditResponse, ModelEntity, ModelSample, RealtimeSTTEvent, TTSRequest, voices } from "fish-audio";\nimport { isKnownEvent, unwrap, verify, type CallEndedEvent, type InboundCallResponse } from "fish-audio/webhooks";\nimport type { IncomingMessage } from "node:http";\n${usage}`,
     );
     writeFileSync(
         join(dir, "tsconfig.json"),

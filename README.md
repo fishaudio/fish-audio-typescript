@@ -782,6 +782,128 @@ try {
 
 The [Agents guide](https://docs.fish.audio/agents/overview) on docs.fish.audio explains prompts, voices, tools, knowledge and phone numbers, with every option of the API.
 
+### Webhooks
+
+A voice agent sends requests to your server: [webhooks](https://docs.fish.audio/agents/monitor/webhooks) when a call ends or its analysis is ready, a request before an inbound call is answered, and [webhook-tool](https://docs.fish.audio/agents/build/webhook-tools) requests during a call. `fish-audio/webhooks` checks that a request comes from Fish Audio and gives you its content. It needs the signing secret of the endpoint or the tool, not an API key, and runs on Node.js, Bun, Workers and the Next.js edge runtime.
+
+Each kind of request has its own URL and signing secret:
+
+| Request | Where you set its URL | Where its secret comes from | Read it with |
+|---|---|---|---|
+| Webhooks: `call.ended`, `call.analyzed`, `phone_call.dial_finished` | `webhooks.post_call` in the agent's config | You choose it and set it as `secret` next to the URL | `unwrap()` |
+| Inbound call: `call.inbound` | `webhooks.conversation_init` in the agent's config | You choose it and set it as `secret` next to the URL | `unwrap()` |
+| Webhook tool | `url` of the tool | `client.agents.tools.rotateSigningSecret()` turns signing on and returns the secret, only this once | `verify()` |
+
+A change to the agent's config takes effect when you publish the agent. Without a secret the platform does not sign the request, and both functions refuse it.
+
+All three can share one route. Give the tool a secret of its own. Call `unwrap()` with the other secrets first; if it throws `WebhookSignatureError`, call `verify()` with the tool's secret. Tell a tool request from the others by the secret that matched, not by its body: a tool's body can hold anything. Among the others, `kind` tells a webhook from an inbound call.
+
+In a Next.js route handler:
+
+<!-- example: skip needs a request from the platform -->
+```typescript
+// app/fish/webhooks/route.ts
+import { isKnownEvent, unwrap, WebhookSignatureError } from "fish-audio/webhooks";
+
+export async function POST(req: Request) {
+    try {
+        // The raw body: the signature cannot be checked on `await req.json()`.
+        const event = await unwrap(await req.arrayBuffer(), req.headers, {
+            secret: process.env.FISH_WEBHOOK_SECRET!,
+        });
+        if (!isKnownEvent(event)) {
+            // An event newer than this SDK. Its payload is untyped and can hold
+            // a caller's messages: log its name only.
+            console.log("not handled:", event.kind);
+            return new Response(null, { status: 204 });
+        }
+        // After isKnownEvent(), checking kind narrows payload to its event's type.
+        switch (event.kind) {
+            case "call.ended": {
+                const { session, ended_reason } = event.payload;
+                console.log(session.session_id, ended_reason);
+                break;
+            }
+            case "call.analyzed": {
+                const { session, analysis } = event.payload;
+                console.log(session.session_id, analysis.summary);
+                break;
+            }
+        }
+        return new Response(null, { status: 204 });
+    } catch (error) {
+        if (error instanceof WebhookSignatureError) {
+            return new Response(null, { status: 401 });
+        }
+        throw error;
+    }
+}
+```
+
+In Express 5, with `express.raw()` on these routes and before any `express.json()`:
+
+<!-- example: skip needs a web framework and a request from the platform -->
+```typescript
+import express from "express";
+import {
+    isKnownEvent,
+    unwrap,
+    verify,
+    WebhookSignatureError,
+    type InboundCallResponse,
+} from "fish-audio/webhooks";
+
+const customers: Record<string, string> = { "+15551234567": "Ada" }; // your database
+
+const app = express();
+// req.body is the raw body. A long call's transcript is over the 100 KB default.
+app.use("/fish", express.raw({ type: () => true, limit: "10mb" }));
+
+app.post("/fish/inbound", async (req, res) => {
+    const secret = process.env.FISH_INBOUND_SECRET!;
+    const event = await unwrap(req.body, req.headers, { secret });
+    if (!isKnownEvent(event) || event.kind !== "call.inbound") {
+        res.json({});
+        return;
+    }
+    const customer = customers[event.payload.call.caller_number];
+    const answer: InboundCallResponse = {
+        dynamic_variables: customer ? { customer_name: customer } : {},
+    };
+    res.json(answer);
+});
+
+app.post("/fish/tools/lookup-order", async (req, res) => {
+    const secret = process.env.FISH_TOOL_SECRET!;
+    const args = await verify(req.body, req.headers, { secret });
+    res.json({ order: args.order_number, status: "shipped" });
+});
+
+const onError: express.ErrorRequestHandler = (error, _req, res, next) => {
+    if (error instanceof WebhookSignatureError) res.sendStatus(401);
+    else next(error);
+};
+app.use("/fish", onError);
+
+app.listen(3000);
+```
+
+- `unwrap()` returns an event: `kind` is its name, `payload.event`, and `payload` the body as it was sent. `isKnownEvent(event)` is true for `call.ended`, `call.analyzed`, `phone_call.dial_finished` and `call.inbound`; after it, checking `kind` narrows `payload` to `CallEndedEvent`, `CallAnalyzedEvent`, `PhoneCallDialFinishedEvent` or `CallInboundEvent`, which `fish-audio/webhooks` also exports. An event that is newer than your SDK version arrives too, with an untyped `payload`. Answer 2xx to events you do not handle.
+- `verify()` returns the body of a webhook-tool request: the parsed JSON, `null` when it is empty, or the text when its content type is not JSON. A request without a content type is read as JSON. The signature covers the body only. Do not rely on a value in the URL of a tool, and prefer POST to GET.
+- `WebhookSignatureError` means that the request is not proven to come from Fish Audio, or is older than 5 minutes. `WebhookPayloadError` means that the signature is right and the body is not what the function reads. Both are a `WebhookError`.
+
+**Delivery.** Store a webhook, answer 2xx within 10 seconds and do slow work afterwards. After a timeout, a failed connection, 408, 429 or 5xx, the platform sends it again, up to 6 times in about 18 hours. Any other answer, 401 included, ends the delivery, and so does a host name that does not resolve. Each attempt is signed again with its own time, so a late one passes the 5-minute check. The same webhook can arrive more than once: store `payload.event_id` and skip the ones you have seen. The `X-Fish-Webhook-Id` header has the same id, but the signature does not cover headers.
+
+A caller is waiting during `call.inbound`: the platform waits 5 seconds (`timeout_seconds` in the config, at most 8) and then connects the call without your variables. With `variables.on_missing` set to `reject` in the agent's config, a placeholder left with no value and no default refuses the call instead, so give those placeholders a default. It tries once more, at once, after a failed connection or an answer that is not 2xx, but not after a timeout. This request has no `event_id`.
+
+**Rotating a secret.**
+
+1. Get the new secret. For webhooks and inbound calls, you choose it. For a tool, `rotateSigningSecret()` returns it; for 24 hours (`previous_secret_expires_in_seconds`) the platform signs new tool requests with both secrets, so the old one keeps working meanwhile.
+2. Let your server accept both: `{ secret: [newSecret, oldSecret] }`.
+3. For webhooks and inbound calls, set the new secret in the agent's config and publish the agent. To have the platform sign with both for a while, set `keep_previous_secret_for_seconds` (counted from the config update).
+4. Keep accepting both for two days after the change. A call that started before it keeps signing with the old secret only, for its tool requests and for its webhooks with all their retries.
+5. Then accept only the new one: `{ secret: newSecret }`. One exception has no time limit: when you run the analysis of a call from before the change again, its `call.analyzed` is signed with the old secret. Keep `{ secret: [newSecret, oldSecret] }` while you may still do that, or that delivery fails. Rolling the agent back to a version from before the change also brings back its old webhook and inbound secrets: accept both again before you roll back.
+
 ### Errors
 
 An HTTP request the API refuses throws a subclass of `FishAudioError` for its status, with the API's reason as the message (`HTTP 404: Model not found`) and `statusCode`, `body` and `rawResponse`:

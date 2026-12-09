@@ -26,7 +26,28 @@
                 "default": "./dist/esm/index.js"
             }
         },
+        "./webhooks": {
+            "require": {
+                "types": "./dist/cjs/webhooks.d.ts",
+                "default": "./dist/cjs/webhooks.js"
+            },
+            "import": {
+                "types": "./dist/esm/webhooks.d.ts",
+                "default": "./dist/esm/webhooks.js"
+            },
+            "default": {
+                "types": "./dist/esm/webhooks.d.ts",
+                "default": "./dist/esm/webhooks.js"
+            }
+        },
         "./package.json": "./package.json"
+    },
+    "typesVersions": {
+        "*": {
+            "webhooks": [
+                "./dist/cjs/webhooks.d.ts"
+            ]
+        }
     },
     "scripts": {
         "test": "vitest run",
