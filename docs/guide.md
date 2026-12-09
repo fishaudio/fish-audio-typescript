@@ -1,0 +1,984 @@
+# Fish Audio TypeScript SDK guide
+
+The full guide to the SDK: every feature with working examples. The [README](https://github.com/fishaudio/fish-audio-typescript#readme) is the short version. The generated [API reference](https://docs.fish.audio/api-reference/sdk/javascript/api-reference) is on the docs site.
+
+**Contents:** [Install](#install) · [Usage](#usage) · [Text to speech](#text-to-speech) · [Speech to text](#speech-to-text-asr) · [Voices](#voices) · [User](#user) · [Agents](#agents) · [Webhooks](#webhooks) · [Errors](#errors) · [Trace IDs](#trace-ids) · [Tracing](#tracing)
+
+## Install
+
+```bash
+npm install fish-audio
+```
+
+## Usage
+
+Initialize a `FishAudioClient` to use APIs. Authenticate by setting `FISH_API_KEY="your_api_key"`
+in your environment or pass it in.
+
+Get your API key from [fish.audio/app/api-keys](https://fish.audio/app/api-keys/?utm_source=github&utm_medium=sdk-readme&utm_content=typescript).
+
+`apiKey` can also be a function or a promise, for example one that reads the key from a secret manager. It gives the bare key; the SDK adds `Bearer `. A function is asked again for every request and every retry, so it can return a rotated key; a promise gives the same key each time.
+
+```typescript
+import { FishAudioClient } from "fish-audio";
+
+const fishAudio = new FishAudioClient();
+```
+
+Sometimes, you may need to change our endpoint to another address. You can use
+
+```typescript
+import { FishAudioClient } from "fish-audio";
+
+const fishAudio = new FishAudioClient({apiKey: "your_api_key", baseUrl: "https://your-proxy-domain"});
+```
+
+### Text to Speech
+
+`convert` takes an optional second argument for the model name. It defaults to `"s3-pro"`; pass any other supported name when you need it, for example `"s2.1-pro"` to keep the previous default.
+
+| Model | Notes |
+| --- | --- |
+| `s3-pro` | S3 Pro (default) |
+| `s2.1-pro` | S2.1 Pro, the default before `s3-pro` |
+| `s3-pro-free` | Free tier of `s3-pro`: the same model at $0 under fair-use limits |
+| `s2.1-pro-free` | Replaced by `s3-pro-free`; send `s3-pro-free` instead |
+| `drama-3` | Expressive model you direct in plain language |
+| `s2-pro` | Previous generation |
+| `s1` | Deprecated, retires on 2026-12-31; requests that specify it are then served by `s3-pro` |
+
+```typescript
+import { FishAudioClient, play } from "fish-audio";
+
+const fishAudio = new FishAudioClient({ apiKey: "your_api_key" });
+
+const request = { text: "Hello, world!" };
+const audio = await fishAudio.textToSpeech.convert(request); // defaults to "s3-pro"
+
+await play(audio);
+
+const drama = await fishAudio.textToSpeech.convert(request, "drama-3");
+```
+
+#### Language
+
+`language` is a BCP-47 tag for the language of your text, such as `en`, `es-MX` or `zh-CN`. It only changes how numbers, dates, units and symbols are spelled out before synthesis; it does not change the voice or accent. Leave it unset, or give `null`, `""` or `"auto"`, to let the API detect the language of each chunk, which is also the right choice for text that mixes languages. With `normalize: false` it does not change the audio. On `convertRealtime` it applies to the whole session.
+
+```typescript
+// On s2.1-pro, "$300" is read as pesos with es-MX and as dólares with es.
+// s3-pro, the default, normalizes a regional tag with its base language and
+// reads this "$300" as pesos with es and es-MX alike.
+const audio = await fishAudio.textToSpeech.convert(
+    {
+        text: "La entrada cuesta $300.",
+        language: "es-MX",
+    },
+    "s2.1-pro",
+);
+```
+
+A tag without normalization rules, such as `es-419` or `english`, gives no error: the text is then not normalized. A malformed tag is rejected: over 35 characters, or characters other than ASCII letters, digits, `-` and `_`. Use a tag from the [supported normalization languages](https://docs.fish.audio/features/text-to-speech#supported-normalization-languages).
+
+#### Reference Audio
+
+```typescript
+import type { TTSRequest } from "fish-audio";
+
+const request: TTSRequest = {
+    text: "Hello, world!",
+    reference_id: "your_model_id",
+};
+```
+
+Or pass `ReferenceAudio` for zero-shot cloning:
+
+```typescript
+import { readFile } from "node:fs/promises";
+import type { ReferenceAudio, TTSRequest } from "fish-audio";
+
+// File is a global in Node.js 20 and later.
+const audioBuffer = await readFile("path/to/your/audio/file.mp3");
+const referenceFile = new File([audioBuffer], "audio_file_name.mp3");
+
+const referenceAudio: ReferenceAudio = {
+    audio: referenceFile,
+    text: "reference audio text"
+};
+
+const request: TTSRequest = {
+    text: "Hello, world!",
+    references: [referenceAudio]
+};
+```
+
+#### Multi-speaker
+
+Pass an array of voice IDs and mark speaker turns in the text. This works with `s3-pro`, `s2.1-pro`, `s2-pro` and `drama-3`, not `s1`.
+
+```typescript
+const request: TTSRequest = {
+    text: "<|speaker:0|>Hello!<|speaker:1|>Hi there!",
+    reference_id: ["speaker-a-id", "speaker-b-id"],
+};
+
+const audio = await fishAudio.textToSpeech.convert(request, "s3-pro");
+```
+
+#### WebSocket
+
+The TTS websocket provides real-time streaming.
+
+```typescript
+import { FishAudioClient, FishAudioError, RealtimeEvents } from "fish-audio";
+import { writeFile } from "fs/promises";
+import path from "path";
+
+// Simple async generator that yields text chunks to speak
+async function* makeTextStream() {
+    const chunks = [
+        "Hello from Fish Audio! ",
+        "This is a realtime text-to-speech test. ",
+        "We are streaming multiple chunks over WebSocket.",
+    ];
+    for (const chunk of chunks) {
+        yield chunk;
+        await new Promise((r) => setTimeout(r, 200));
+    }
+}
+
+const client = new FishAudioClient();
+
+// For realtime, set text to "" and stream the content via textStream instead
+const request = {
+    text: "",
+    reference_id: "your_model_id"
+};
+
+// Defaults to backend: "s3-pro"
+const connection = await client.textToSpeech.convertRealtime(request, makeTextStream());
+
+// Collect audio and write to a file when the stream ends
+const chunks: Buffer[] = [];
+connection.on(RealtimeEvents.OPEN, () => console.log("WebSocket opened"));
+connection.on(RealtimeEvents.AUDIO_CHUNK, (audio: Uint8Array) => {
+    chunks.push(Buffer.from(audio));
+});
+let failed = false;
+connection.on(RealtimeEvents.ERROR, (err) => {
+    failed = true;
+    // Log the message and the fields you need: the whole error object can
+    // include the response headers (cookies among them), the body and the URL.
+    const traceId = err instanceof FishAudioError ? err.rawResponse?.headers.get("x-fish-trace-id") : undefined;
+    console.error("WebSocket error:", err.message, traceId ? `(trace id ${traceId})` : "");
+});
+connection.on(RealtimeEvents.CLOSE, async () => {
+    if (failed) {
+        process.exitCode = 1;
+        return;
+    }
+    const outPath = path.resolve(process.cwd(), "out.mp3");
+    await writeFile(outPath, Buffer.concat(chunks));
+    console.log("Saved to", outPath);
+});
+```
+
+`CLOSE` marks the end of a stream. When the server fails a stream, `textStream` throws, or the connection closes during it, `ERROR` is emitted before `CLOSE`, so always attach an `ERROR` listener: like any Node.js `"error"` event, one with no listener is thrown. Nothing of a stream is emitted after its `CLOSE`, or after you call `connection.close()`.
+
+The error `ERROR` carries:
+
+- The class for the HTTP status, such as `UnauthorizedError` for 401 or `ServerError` for 5xx (see [Errors](#errors)), when the server refuses the connection, as for realtime speech to text. The message is the API's reason, such as `HTTP 401: Invalid Token`. A refusal is the stream's only `ERROR`: if the connection is lost while its body is still arriving, the message is the status phrase (`HTTP 401: Unauthorized`) and `body` holds what arrived.
+- `RealtimeTTSError` when the stream fails after the connection was made: the server sent an error (its `error` message, such as `Reference not found`, or `finish` with reason `error`), or the connection closed before the stream finished (`closeCode`; 1006 means the connection was lost, by whichever side). Its `rawResponse` is the response the server sent to the handshake; its headers carry the trace id.
+- `RealtimeTTSError` with the message `The realtime connection timed out: it did not open within 30 s.` when nothing answers in time, for example behind a proxy that accepts the connection and stays silent. Pass `{ timeoutInSeconds: 10 }` as the fourth argument for another limit. It covers opening the connection only, not the stream, and starts once your API key and header functions have resolved.
+- Any other error as it is, not wrapped: the socket's own error when the connection cannot be made (`code` such as `ECONNREFUSED`), the decoder's error for a message that cannot be decoded, your text source's own error when `textStream` throws, and an error from encoding the start request.
+
+After a stream that the server finished, the connection stays open: you can send another `StartEvent` on it, or call `connection.close()` when you no longer need it. After a stream that failed, the SDK closes the connection; call `convertRealtime()` again for the next one. The protocol has no stream id, so the SDK cannot tell a message of one stream that arrives late from a message of the next; messages that arrive while no stream is running are dropped.
+
+#### Voice agents: when the reply pauses
+
+The server collects text until it has about 50 characters, and it keeps the last sentence it received until more text, a flush or the end of the text arrives. When your text stream pauses, for example while an LLM runs a tool after "One moment.", that sentence would wait in silence.
+
+By default (`autoFlush`), the SDK sends one flush when the text stream pauses for 300 ms after text that ends a sentence, so the server speaks it now. It flushes only at the end of a sentence, not after a digit and a period such as "3."; an abbreviation such as "Dr." just before a pause counts as an end. Turn it off with `{ autoFlush: false }` as the fourth argument.
+
+When a line before a pause does not end with punctuation, put `new FlushEvent()` in the text stream yourself, at the place where the server should speak what it has:
+
+```typescript
+import { FishAudioClient, FlushEvent } from "fish-audio";
+
+// Stands in for your tool call, which takes a while
+async function lookUpFlight() {
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    return { time: "9:40" };
+}
+
+async function* reply() {
+    yield "Let me check that for you";
+    yield new FlushEvent(); // spoken now, not after the tool call
+    const flight = await lookUpFlight(); // your tool call
+    yield `Your flight leaves at ${flight.time}.`;
+}
+
+const connection = await client.textToSpeech.convertRealtime(request, reply());
+// Without automatic flushes: convertRealtime(request, reply(), "s3-pro", { autoFlush: false })
+```
+
+### Speech to Text (ASR)
+
+```typescript
+import { FishAudioClient } from "fish-audio";
+import { readFile } from "node:fs/promises";
+
+const fishAudio = new FishAudioClient();
+
+const audioFile = new File([await readFile("/path/to/your/audio/file.mp3")], "file.mp3");
+
+try {
+    const result = await fishAudio.speechToText.convert({
+        audio: audioFile,
+    });
+
+    console.log("Transcription:", result.text);
+    console.log("Duration (s):", result.duration);
+    console.log("Segments:", result.segments);
+} catch (err) {
+    console.error("STT request failed:", err);
+}
+```
+
+`result.segments` has the word timings. It can be empty when the API has no timings for a recording. Pass `ignore_timestamps: true` to leave the timings out.
+
+Unless a `model` header is configured, `convert` runs on the API's default model, `transcribe-1`. `transcribe-1` is deprecated and retires on 2026-12-31; requests it serves are then served by `transcribe-2-pro`. A request that names `transcribe-1` emits a Node.js `DeprecationWarning`, and so does a request that sends no model, because it runs on the API's default model, which is `transcribe-1` until that date; each notice comes once. To silence the second one, pass any model, as the argument or as a `model` header. A model added outside the SDK, such as by a wrapper around the global `fetch` or by a proxy, is not seen, so that request still gets the notice. Pass `model` to choose another one, such as the recommended `transcribe-2-pro`; it takes precedence over a `model` header:
+
+```typescript
+const result = await fishAudio.speechToText.convert({
+    audio: audioFile,
+    model: "transcribe-2-pro",
+});
+```
+
+#### Pro-model options
+
+`transcribe-2-pro` marks speakers (`<|speaker:0|>`) and sound cues (`[laughter]`) in `text` by default. For a plain transcript, turn both off:
+
+```typescript
+const { text } = await fishAudio.speechToText.convert({
+    audio: audioFile,
+    model: "transcribe-2-pro",
+    diarize: false,
+    tag_audio_events: false,
+});
+```
+
+The Pro models (`transcribe-1-pro`, `transcribe-2-pro`) also take `diarize: "auto"` (the default) or `true`, the speaker-count hints `num_speakers`, `min_speakers` and `max_speakers`, and, on `transcribe-2-pro` only, `text_format` (`"written"` or `"spoken"`), `verbatim` and `keyterms` (up to 128 terms to spell as listed). Other models ignore these fields. The API checks the values and answers an invalid one with a 400 that names the field. The result has `speaker_turns`, who spoke when, unless you set `ignore_timestamps: true` or `diarize: false`:
+
+```typescript
+const result = await fishAudio.speechToText.convert({
+    audio: audioFile,
+    model: "transcribe-2-pro",
+    num_speakers: 2,
+});
+
+for (const turn of result.speaker_turns ?? []) {
+    console.log(`[${turn.start.toFixed(2)}s] ${turn.speaker}: ${turn.text}`);
+}
+```
+
+#### Realtime
+
+`convertRealtime` streams live audio over a WebSocket and returns the transcript turn by turn, with `transcribe-stream-2` (the default) or `transcribe-stream-1`. Send 16-bit little-endian mono PCM in chunks of 20–40 ms as you capture it. The returned stream is an async iterable of events; narrow them by `type`.
+
+```typescript
+import { FishAudioClient } from "fish-audio";
+import { createReadStream } from "fs";
+
+const fishAudio = new FishAudioClient();
+
+// Raw 16-bit mono PCM at 16 kHz, 40 ms (1280 bytes) per chunk.
+// From a file this sends faster than real time; a microphone yields chunks as it captures them.
+async function* audioChunks() {
+    yield* createReadStream("speech.pcm", { highWaterMark: 1280 });
+}
+
+// diarize: false gives plain text. By default the text starts with a speaker tag: "<|speaker:0|> Hello."
+const stream = fishAudio.speechToText.convertRealtime(
+    { sample_rate: 16000, drafts: true, diarize: false },
+    audioChunks(),
+);
+
+for await (const event of stream) {
+    if (event.type === "draft") {
+        console.log("...", event.text); // live text of the open turn, not final
+    } else if (event.type === "committed") {
+        // final transcript of the turn; degraded: the final pass failed and this is the last draft
+        console.log(event.degraded ? `${event.text} (last draft)` : event.text);
+    } else if (event.type === "error") {
+        console.warn(`${event.error_type}: ${event.message}`); // recoverable: log it and keep reading
+    }
+}
+```
+
+`transcribe-stream-2` is the default; pass `model: "transcribe-stream-1"` for the earlier model. `transcribe-stream-2` also takes `text_format`, the style for numbers, amounts and times: `"written"` (the default, "$25 at 3:30 PM") or `"spoken"` ("twenty-five dollars at three thirty PM"). `transcribe-stream-1` refuses `text_format`.
+
+Two more options are `transcribe-stream-2` only:
+
+- `primary_speaker: true` transcribes the person speaking to your agent and leaves out other voices in the background. `transcribe-stream-1` refuses it.
+- `language_hints: ["en"]` names the language you expect, so accented speech is transcribed in the right language. The server currently takes one language code; more than one, or a code it does not support, ends the session with an `invalid_config` error. `transcribe-stream-1` ignores it without an error.
+
+An option you leave out is not sent. `session_started` shows the settings in effect, and its `config.model` is the model serving the session: the API serves a model name it does not know with `transcribe-stream-1`, without an error. The first time that happens for a name, the SDK emits a Node.js warning (code `FISH_AUDIO_OTHER_MODEL_SERVED`) that names both; read `config.model` to check each session.
+
+<!-- example: skip replaces the call of the example above and uses its audioChunks() -->
+```typescript
+const stream = fishAudio.speechToText.convertRealtime(
+    { text_format: "spoken", primary_speaker: true, language_hints: ["en"] },
+    audioChunks(),
+);
+
+for await (const event of stream) {
+    if (event.type === "session_started") {
+        console.log(event.config.model); // the model serving this session
+        console.log(event.config.language_hints); // [ 'en' ]
+    } else if (event.type === "committed") {
+        console.log(event.text);
+    }
+}
+```
+
+The session ends with a `session_done` event once the audio source is exhausted. If the connection closes before `session_done`, the loop throws `RealtimeSTTError` after the events that did arrive. Leaving the loop early, or calling `stream.close()`, closes the connection and ends the loop without an error, keeping only what arrived before. So a loop that you did not stop yourself and that ends without an error has the whole transcript.
+
+When the session ends for any reason, the stream calls `return()` on the audio source's iterator and does not wait for it, so `close()` never hangs on the source. An async generator that is suspended on a read cannot be interrupted this way: its `return()` only runs after that read settles. If your source can block, such as a microphone, give it an `AbortSignal` and abort it when you are done with the session:
+
+<!-- example: skip needs your own microphone capture code -->
+```typescript
+async function* microphone(signal: AbortSignal) {
+    const recorder = openRecorder(); // your own capture code
+    try {
+        while (!signal.aborted) {
+            let stop!: () => void;
+            const aborted = new Promise<undefined>((resolve) => {
+                stop = () => resolve(undefined);
+            });
+            signal.addEventListener("abort", stop, { once: true });
+            let chunk: Uint8Array | undefined;
+            try {
+                // read() resolves with the next 20–40 ms of PCM.
+                chunk = await Promise.race([recorder.read(), aborted]);
+            } finally {
+                signal.removeEventListener("abort", stop);
+            }
+            if (chunk === undefined) {
+                break; // aborted while waiting for audio
+            }
+            yield chunk;
+        }
+    } finally {
+        recorder.close(); // releases the device, and a read that is still pending
+    }
+}
+
+const controller = new AbortController();
+const stream = fishAudio.speechToText.convertRealtime({ diarize: false }, microphone(controller.signal));
+try {
+    for await (const event of stream) {
+        if (event.type === "committed") console.log(event.text);
+    }
+} finally {
+    controller.abort(); // stops the microphone, however the loop ended
+}
+```
+
+Racing the read only stops the generator from waiting; it is `recorder.close()` in the `finally` block that stops the capture, so release your device there. `controller.abort()` on its own ends the audio: the session then finishes with `session_done`, as it does when the source is exhausted.
+
+The stream also sends control messages while the session runs:
+
+<!-- example: skip uses the stream of the microphone example above -->
+```typescript
+await stream.finalize(); // commit the open turn now (push-to-talk, with turn_detection: "manual")
+await stream.agentSpeaking(true); // voice agents: your agent started speaking
+await stream.addContext([{ role: "assistant", text: "Which day works for you?" }]);
+await stream.configure({ turn_detection: { mode: "vad", silence_timeout_ms: 900 } });
+await stream.keepalive(); // a session closes after 30 seconds without any client message
+```
+
+Errors are thrown from the loop:
+
+- `RealtimeSTTError` when the connection does not open in time (`timeoutInSeconds`, 30 s by default), the server ends the session or the connection is lost. It carries `errorType` (such as `unsupported_audio`), `statusCode`, `requestId` and the WebSocket `closeCode`.
+- The class for the HTTP status, such as `UnauthorizedError` for 401 or `TooManyRequestsError` for 429 (see [Errors](#errors)), when the connection is refused.
+- The audio source's own error when the audio source throws.
+
+An error the session survives arrives as an `error` event with `recoverable: true` instead.
+
+`timeoutInSeconds` covers opening the connection only. To put a time limit on the whole session, pass an `abortSignal`; when it fires, the loop throws the signal's reason (for `AbortSignal.timeout()`, a `DOMException` named `TimeoutError`):
+
+<!-- example: skip uses audioChunks() of the first realtime example -->
+```typescript
+const stream = fishAudio.speechToText.convertRealtime({ diarize: false }, audioChunks(), {
+    abortSignal: AbortSignal.timeout(60_000), // the whole session, in milliseconds
+});
+```
+
+`convertRealtime` runs in Node.js only, like the TTS WebSocket: browsers cannot set the `Authorization` header on a WebSocket.
+
+[Learn more](https://docs.fish.audio/features/speech-to-text/realtime)
+
+### Voices
+
+#### Clone a Voice
+```typescript
+import { FishAudioClient } from "fish-audio";
+import { readFile } from "node:fs/promises";
+
+const fishAudio = new FishAudioClient();
+
+const title = "cloned-voice-name";
+const audioFile = new File([await readFile("/path/to/your/audio/file.mp3")], "file.mp3");
+const coverImageFile = new File([await readFile("/path/to/your/cover/image.png")], "image.png");
+
+try {
+    const response = await fishAudio.voices.ivc.create({
+        title: title,
+        voices: [audioFile],
+        cover_image: coverImageFile,
+    });
+
+    console.log("Voice created:", {
+        id: response._id,
+        title: response.title,
+        state: response.state,
+    });
+} catch (err) {
+    console.error("Create voice request failed:", err);
+}
+```
+
+#### List models
+
+```typescript
+fishAudio.voices.search()
+```
+
+#### Get a model info by id
+
+```typescript
+fishAudio.voices.get("your_model_id")
+```
+
+#### Update a model
+
+<!-- example: skip changes the voice you name -->
+```typescript
+fishAudio.voices.update("your_model_id", { title: "new_title" })
+```
+
+#### Delete a model
+
+<!-- example: skip deletes the voice you name -->
+```typescript
+fishAudio.voices.delete("your_model_id")
+```
+
+### User
+
+#### Get User API Credits
+
+```typescript
+fishAudio.user.get_api_credit()
+```
+
+#### Get User Package
+```typescript
+fishAudio.user.get_package()
+```
+
+### Agents
+
+`fishAudio.agents` creates and runs [voice agents](https://docs.fish.audio/agents/overview). Use it on your server: it needs your API key.
+
+| What you want to do | `fishAudio.agents` |
+| --- | --- |
+| Create, rename, copy or delete an agent | `create`, `update`, `clone`, `delete`; `templates` to start from a ready one |
+| Change its prompt, voice, model or other settings | `config.update` (the draft), `llmModels.list`, `backgroundSounds` |
+| Put the draft live, see what is live, go back | `publish`, `versions`, `deployments.list` |
+| Give it documents to answer from | `knowledge.sources`, `knowledge.folders` |
+| Let it call your server or another service | `tools`, `integrations` |
+| Test it | `tests`, `tests.batches`, `tests.runs`, `tests.folders`, `tests.settings`, `tests.tools` |
+| Let a user talk to it in the browser | `sessions.create` |
+| Read conversations and recordings, listen in, hang up | `sessions.list`, `sessions.get`, `sessions.getRecording`, `sessions.listen`, `sessions.end` |
+| Call a phone number, or be called | `calls.create`, `phoneNumbers`, `whatsappAccounts` |
+
+What the docs call a conversation is a `session` here. `sessions.create` returns the token that the browser SDK takes.
+
+#### A first agent
+
+The shortest path from nothing to a conversation: an agent, live, and a session a browser can join.
+
+<!-- example: skip creates an agent, which stays when it stops halfway -->
+```typescript
+import { FishAudioClient } from "fish-audio";
+
+const { agents } = new FishAudioClient();
+
+const { agent_id } = await agents.create({
+    name: "Hello agent",
+    config: { prompt: { system_prompt: "You are a friendly assistant. Be brief." } },
+});
+await agents.publish(agent_id); // only a published agent takes conversations
+
+const session = await agents.sessions.create({ agent_id });
+console.log(session); // give this to the browser SDK to join
+```
+
+When the conversation is over, end the session and delete the agent. A session ended before anyone joined is cancelled.
+
+<!-- example: skip needs the session and agent from the block above -->
+```typescript
+await agents.sessions.end(session.session_id);
+await agents.delete(agent_id);
+```
+
+#### The life of an agent
+
+Changes to its `config` go to a draft. `publish` puts the draft live, and only a published agent takes conversations. This script tests the draft, publishes it, changes it, goes back, and deletes everything. If it stops halfway, what it made stays. Test runs are billed.
+
+<!-- example: skip creates an agent and other resources, which stay when it stops halfway -->
+```typescript
+import { ConflictError, FishAudioClient } from "fish-audio";
+
+const { agents } = new FishAudioClient();
+
+// What it knows, and what it can do.
+const source = await agents.knowledge.sources.create({
+    source: new File(["We are open Monday to Friday, 9:00 to 17:00."], "hours.md"),
+});
+const tool = await agents.tools.create({
+    name: "lookup_order",
+    description: "Look up the delivery status of an order by its number.",
+    method: "POST",
+    url: "https://example.com/orders/lookup", // your server
+    parameters: {
+        type: "object",
+        properties: {
+            order_number: { type: "string", description: "The order number" },
+        },
+        required: ["order_number"],
+    },
+    body_template: '{"order_number": "{{order_number}}"}',
+});
+const { agent_id } = await agents.create({
+    name: "Order support",
+    config: {
+        prompt: {
+            system_prompt: "You are the support agent of Acme. Keep answers short.",
+            first_message_mode: "fixed",
+            first_message: "Hi, this is Acme. How can I help?",
+        },
+        knowledge_base: {
+            enabled: true,
+            knowledge_source_ids: [source.knowledge_source_id],
+        },
+        tools: { enabled: true, tool_ids: [tool.tool_id] },
+    },
+});
+
+// A test is a conversation and what the next reply must do.
+const test = await agents.tests.create({
+    name: "Knows the opening hours",
+    conversation: [{ role: "user", text: "Are you open on Sunday?" }],
+    expectation: "Says that the shop is closed on Sunday.",
+    agent_ids: [agent_id],
+});
+
+async function testAndPublish(version_title: string) {
+    const { batch_id } = await agents.tests.batches.create(agent_id, { all: true });
+    // Returns when every run has finished. A failed test does not throw:
+    // check the counts.
+    const batch = await agents.tests.batches.wait(agent_id, batch_id);
+    if (batch.run_count === 0 || batch.passed !== batch.run_count) {
+        throw new Error(`Not published: ${batch.passed} of ${batch.run_count} passed.`);
+    }
+    // Publish the draft that was tested. If someone saved another since,
+    // the API refuses.
+    try {
+        return await agents.publish(agent_id, {
+            version_title,
+            expected_config_hash: batch.runs[0]?.config_hash,
+        });
+    } catch (error) {
+        if (error instanceof ConflictError && error.reason === "draft_changed") {
+            throw new Error("Not published: the draft changed during the tests.");
+        }
+        throw error;
+    }
+}
+
+const first = await testAndPublish("First version");
+
+// Send only what changes. A list, such as tool_ids, is replaced as a whole.
+await agents.config.update(agent_id, {
+    prompt: { system_prompt: "You are the support agent of Acme. Be warm and brief." },
+});
+await testAndPublish("Warmer");
+
+// Go back. New conversations use the first version at once; the draft stays as it is.
+await agents.versions.rollback(agent_id, first.version_number);
+
+// Read what is live. `config.get` is the draft.
+for await (const { is_live, version_number } of agents.versions.list(agent_id)) {
+    if (is_live) {
+        const live = await agents.versions.get(agent_id, version_number);
+        const { system_prompt } = live.config.prompt;
+        console.log(`Version ${version_number} is live:`, system_prompt);
+    }
+}
+
+// Clean up, in this order: a tool cannot be deleted while an agent uses it.
+// Leave this out to keep the agent: the examples below need its id.
+console.log(`FISH_AGENT_ID=${agent_id}`);
+await agents.tests.delete(test.test_id);
+await agents.delete(agent_id);
+await agents.tools.delete(tool.tool_id);
+await agents.knowledge.sources.delete(source.knowledge_source_id);
+```
+
+Deleting an agent does not delete its conversations or test runs.
+
+#### Let a user talk to it
+
+Make one session per conversation in a route of your server, and return it to the browser as it is. Conversations are billed to you, so check who is asking first.
+
+<!-- example: skip needs a web server -->
+```typescript
+// app/api/voice-session/route.ts (Next.js)
+import { FishAudioClient } from "fish-audio";
+import { getUser } from "@/lib/auth"; // your sign-in check
+
+const fishAudio = new FishAudioClient();
+
+export async function POST(request: Request) {
+    const user = await getUser(request);
+    if (!user) {
+        return Response.json({ error: "Sign in first" }, { status: 401 });
+    }
+    const session = await fishAudio.agents.sessions.create({
+        agent_id: process.env.FISH_AGENT_ID!,
+        end_user_id: user.id, // your own id, to find this user's conversations later
+    });
+    return Response.json(session);
+}
+```
+
+In the browser, the [web SDK](https://docs.fish.audio/agents/deploy/web-sdk) joins with it:
+
+<!-- example: skip needs a browser and a microphone -->
+```typescript
+import { AgentSession } from "@fishaudio/agent-client";
+
+// Call it from a click: the browser then asks for the microphone.
+async function startCall() {
+    const response = await fetch("/api/voice-session", { method: "POST" });
+    if (!response.ok) {
+        throw new Error(`No session: HTTP ${response.status}`);
+    }
+    return AgentSession.start({ sessionToken: await response.json() });
+}
+```
+
+#### Read conversations and recordings
+
+Loop over a list to get every item; the SDK requests the next page when the loop reaches it. `await` the same call for one page, with `items`, `has_more` and `next_cursor`.
+
+```typescript
+import { FishAudioClient } from "fish-audio";
+
+const fishAudio = new FishAudioClient();
+
+// All of this user's conversations, missed ones too.
+// `status: "completed"` leaves those out.
+const sessions = fishAudio.agents.sessions.list({ end_user_id: "user-42" });
+for await (const { session_id, status } of sessions) {
+    const session = await fishAudio.agents.sessions.get(session_id);
+    const { duration_seconds, analysis } = session;
+    console.log(session_id, status, duration_seconds, analysis?.summary);
+
+    for (const item of session.items ?? []) {
+        if (item.type === "message") {
+            console.log(`  ${item.role}: ${item.content}`);
+        }
+    }
+}
+```
+
+A recording has a `status` and a track each for the agent and the user. A track that was saved has a `url`, also when the recording as a whole `failed`:
+
+<!-- example: skip needs a session with a recording -->
+```typescript
+import { writeFile } from "node:fs/promises";
+
+const sessionId = "sess_..."; // from the list above
+const recording = await fishAudio.agents.sessions.getRecording(sessionId);
+console.log(recording.status, recording.error_code); // "processing": ask again later
+for (const [number, { role, url }] of recording.tracks.entries()) {
+    if (url) {
+        // the link expires
+        const audio = await fetch(url);
+        if (!audio.ok) {
+            throw new Error(`Download failed: HTTP ${audio.status}`);
+        }
+        const file = `${sessionId}-${number}-${role}.ogg`;
+        await writeFile(file, Buffer.from(await audio.arrayBuffer()));
+    }
+}
+```
+
+For a conversation that was not recorded (`conversation.record_audio` in the agent, or `record_audio` in `sessions.create`), the call throws a `NotFoundError`.
+
+#### Call a phone number
+
+<!-- example: skip rings a real phone -->
+```typescript
+import { ConflictError, FishAudioClient } from "fish-audio";
+
+const fishAudio = new FishAudioClient();
+
+try {
+    const call = await fishAudio.agents.calls.create(
+        {
+            agent_id: process.env.FISH_AGENT_ID!,
+            // from agents.phoneNumbers.list()
+            phone_number_id: process.env.FISH_PHONE_NUMBER_ID!,
+            to_number: "+14155550123",
+        },
+        { idempotencyKey: "order-4711-reminder" }, // the same each time this job runs
+    );
+    console.log(call.session_id); // sessions.get() has the outcome in dial_status
+} catch (error) {
+    if (error instanceof ConflictError && error.reason === "idempotency_key_conflict") {
+        const message =
+            "The first request is still being handled. " +
+            "Run the job again later, with the same key.";
+        throw new Error(message, { cause: error });
+    }
+    if (error instanceof ConflictError && error.reason === "agent_not_published") {
+        const message = "Publish the agent first. Trying again does not help.";
+        throw new Error(message, { cause: error });
+    }
+    throw error;
+}
+```
+
+**Pass your own `idempotencyKey` when your job may run again.** Without one, the SDK makes a key per call, which covers only its own resends. For 24 hours, the same key with the same body returns the call already placed; with a changed body it is refused (422, `reason` `idempotency_key_reuse`). [All reasons](https://docs.fish.audio/agents/telephony/outbound-calls#errors).
+
+#### Good to know
+
+- **The SDK never resends a write**, except `calls.create`, with its key. Node's fetch itself sends any request once more after a 421 (Misdirected Request), but a 421 means the server did not process the request, so the write still takes effect at most once. The API itself does not recognise a repeated create: after a `FishAudioTimeoutError` or `FishAudioConnectionError`, look whether it exists before you create it again, with the `list` beside the `create`, such as `agents.tools.list()`.
+- **Reads are sent again** after a failed connection, 408, 429 or 5xx (`maxRetries`, 2 by default), but not after a timeout or when the API asks for a wait of more than 60 s (`error.retryAfter`).
+- **`timeoutInSeconds` bounds one attempt**, to the last byte of the response: 240 by default, longer for a few slow operations.
+- **Options go in the last argument of a call**: `timeoutInSeconds`, `maxRetries`, `abortSignal` or `headers`. Pass the first two to `new FishAudioClient()` for all calls of `agents`.
+- **Node's fetch stops waiting after 300 s**, whatever `timeoutInSeconds` says: 300 s without response headers, or without more of the body, ends the call with `FishAudioTimeoutError`. This can cut `tools.test` short, which may take up to 330 s. To wait longer, raise Node's limits with the `undici` package: `setGlobalDispatcher(new Agent({ headersTimeout: 600_000, bodyTimeout: 600_000 }))`.
+- **`undefined` is left out, `null` is sent** in a JSON body. In a query or an upload, both are left out.
+- **Types** are in one namespace: `import type { agents } from "fish-audio"`, then `agents.AgentConfig`. Where the API has a list of values, most types also take any other string, so that new values work; a wrong one in a body is answered with a 422 that names the field (`error.errors`).
+- **An endpoint or field your version does not have yet**: `fishAudio.request("GET", "/v1/new/endpoint")`, and `queryParams` and `bodyParams` in the last argument of a call.
+
+The [Agents guide](https://docs.fish.audio/agents/overview) on docs.fish.audio explains prompts, voices, tools, knowledge and phone numbers, with every option of the API.
+
+### Webhooks
+
+A voice agent sends requests to your server: [webhooks](https://docs.fish.audio/agents/monitor/webhooks) when a call ends or its analysis is ready, a request before an inbound call is answered, and [webhook-tool](https://docs.fish.audio/agents/build/webhook-tools) requests during a call. `fish-audio/webhooks` checks that a request comes from Fish Audio and gives you its content. It needs the signing secret of the endpoint or the tool, not an API key, and runs on Node.js, Bun, Workers and the Next.js edge runtime.
+
+Each kind of request has its own URL and signing secret:
+
+| Request | Where you set its URL | Where its secret comes from | Read it with |
+|---|---|---|---|
+| Webhooks: `call.ended`, `call.analyzed`, `phone_call.dial_finished` | `webhooks.post_call` in the agent's config | You choose it and set it as `secret` next to the URL | `unwrap()` |
+| Inbound call: `call.inbound` | `webhooks.conversation_init` in the agent's config | You choose it and set it as `secret` next to the URL | `unwrap()` |
+| Webhook tool | `url` of the tool | `client.agents.tools.rotateSigningSecret()` turns signing on and returns the secret, only this once | `verify()` |
+
+A change to the agent's config takes effect when you publish the agent. Without a secret the platform does not sign the request, and both functions refuse it.
+
+All three can share one route. Give the tool a secret of its own. Call `unwrap()` with the other secrets first; if it throws `WebhookSignatureError`, call `verify()` with the tool's secret. Tell a tool request from the others by the secret that matched, not by its body: a tool's body can hold anything. Among the others, `kind` tells a webhook from an inbound call.
+
+In a Next.js route handler:
+
+<!-- example: skip needs a request from the platform -->
+```typescript
+// app/fish/webhooks/route.ts
+import { isKnownEvent, unwrap, WebhookSignatureError } from "fish-audio/webhooks";
+
+export async function POST(req: Request) {
+    try {
+        // The raw body: the signature cannot be checked on `await req.json()`.
+        const event = await unwrap(await req.arrayBuffer(), req.headers, {
+            secret: process.env.FISH_WEBHOOK_SECRET!,
+        });
+        if (!isKnownEvent(event)) {
+            // An event newer than this SDK. Its payload is untyped and can hold
+            // a caller's messages: log its name only.
+            console.log("not handled:", event.kind);
+            return new Response(null, { status: 204 });
+        }
+        // After isKnownEvent(), checking kind narrows payload to its event's type.
+        switch (event.kind) {
+            case "call.ended": {
+                const { session, ended_reason } = event.payload;
+                console.log(session.session_id, ended_reason);
+                break;
+            }
+            case "call.analyzed": {
+                const { session, analysis } = event.payload;
+                console.log(session.session_id, analysis.summary);
+                break;
+            }
+        }
+        return new Response(null, { status: 204 });
+    } catch (error) {
+        if (error instanceof WebhookSignatureError) {
+            return new Response(null, { status: 401 });
+        }
+        throw error;
+    }
+}
+```
+
+In Express 5, with `express.raw()` on these routes and before any `express.json()`:
+
+<!-- example: skip needs a web framework and a request from the platform -->
+```typescript
+import express from "express";
+import {
+    isKnownEvent,
+    unwrap,
+    verify,
+    WebhookSignatureError,
+    type InboundCallResponse,
+} from "fish-audio/webhooks";
+
+const customers: Record<string, string> = { "+15551234567": "Ada" }; // your database
+
+const app = express();
+// req.body is the raw body. A long call's transcript is over the 100 KB default.
+app.use("/fish", express.raw({ type: () => true, limit: "10mb" }));
+
+app.post("/fish/inbound", async (req, res) => {
+    const secret = process.env.FISH_INBOUND_SECRET!;
+    const event = await unwrap(req.body, req.headers, { secret });
+    if (!isKnownEvent(event) || event.kind !== "call.inbound") {
+        res.json({});
+        return;
+    }
+    const customer = customers[event.payload.call.caller_number];
+    const answer: InboundCallResponse = {
+        dynamic_variables: customer ? { customer_name: customer } : {},
+    };
+    res.json(answer);
+});
+
+app.post("/fish/tools/lookup-order", async (req, res) => {
+    const secret = process.env.FISH_TOOL_SECRET!;
+    const args = await verify(req.body, req.headers, { secret });
+    res.json({ order: args.order_number, status: "shipped" });
+});
+
+const onError: express.ErrorRequestHandler = (error, _req, res, next) => {
+    if (error instanceof WebhookSignatureError) res.sendStatus(401);
+    else next(error);
+};
+app.use("/fish", onError);
+
+app.listen(3000);
+```
+
+- `unwrap()` returns an event: `kind` is its name, `payload.event`, and `payload` the body as it was sent. `isKnownEvent(event)` is true for `call.ended`, `call.analyzed`, `phone_call.dial_finished` and `call.inbound`; after it, checking `kind` narrows `payload` to `CallEndedEvent`, `CallAnalyzedEvent`, `PhoneCallDialFinishedEvent` or `CallInboundEvent`, which `fish-audio/webhooks` also exports. An event that is newer than your SDK version arrives too, with an untyped `payload`. Answer 2xx to events you do not handle.
+- `verify()` returns the body of a webhook-tool request: the parsed JSON, `null` when it is empty, or the text when its content type is not JSON. A request without a content type is read as JSON. The signature covers the body only. Do not rely on a value in the URL of a tool, and prefer POST to GET.
+- `WebhookSignatureError` means that the request is not proven to come from Fish Audio, or is older than 5 minutes. `WebhookPayloadError` means that the signature is right and the body is not what the function reads. Both are a `WebhookError`.
+
+**Delivery.** Store a webhook, answer 2xx within 10 seconds and do slow work afterwards. After a timeout, a failed connection, 408, 429 or 5xx, the platform sends it again, up to 6 times in about 18 hours. Any other answer, 401 included, ends the delivery, and so does a host name that does not resolve. Each attempt is signed again with its own time, so a late one passes the 5-minute check. The same webhook can arrive more than once: store `payload.event_id` and skip the ones you have seen. The `X-Fish-Webhook-Id` header has the same id, but the signature does not cover headers.
+
+A caller is waiting during `call.inbound`: the platform waits 5 seconds (`timeout_seconds` in the config, at most 8) and then connects the call without your variables. With `variables.on_missing` set to `reject` in the agent's config, a placeholder left with no value and no default refuses the call instead, so give those placeholders a default. It tries once more, at once, after a failed connection or an answer that is not 2xx, but not after a timeout. This request has no `event_id`.
+
+**Rotating a secret.**
+
+1. Get the new secret. For webhooks and inbound calls, you choose it. For a tool, `rotateSigningSecret()` returns it; for 24 hours (`previous_secret_expires_in_seconds`) the platform signs new tool requests with both secrets, so the old one keeps working meanwhile.
+2. Let your server accept both: `{ secret: [newSecret, oldSecret] }`.
+3. For webhooks and inbound calls, set the new secret in the agent's config and publish the agent. To have the platform sign with both for a while, set `keep_previous_secret_for_seconds` (counted from the config update).
+4. Keep accepting both for two days after the change. A call that started before it keeps signing with the old secret only, for its tool requests and for its webhooks with all their retries.
+5. Then accept only the new one: `{ secret: newSecret }`. One exception has no time limit: when you run the analysis of a call from before the change again, its `call.analyzed` is signed with the old secret. Keep `{ secret: [newSecret, oldSecret] }` while you may still do that, or that delivery fails. Rolling the agent back to a version from before the change also brings back its old webhook and inbound secrets: accept both again before you roll back.
+
+### Errors
+
+An HTTP request the API refuses throws a subclass of `FishAudioError` for its status, with the API's reason as the message (`HTTP 404: Model not found`) and `statusCode`, `body` and `rawResponse`:
+
+| Status | Class |
+|---|---|
+| 400 | `BadRequestError` |
+| 401 | `UnauthorizedError` |
+| 402 | `PaymentRequiredError` |
+| 403 | `ForbiddenError` |
+| 404 | `NotFoundError` |
+| 409 | `ConflictError` |
+| 422 | `UnprocessableEntityError` |
+| 425 | `TooEarlyError` |
+| 429 | `TooManyRequestsError` |
+| 500–599 | `ServerError` |
+| any other | `FishAudioError` |
+
+When the response has them, the error also carries `reason` (a machine-readable code such as `concurrency_limit_exceeded`), `errors` (the fields that failed validation), `retryAfter` (seconds) and `requestId`.
+
+`body` is the JSON the API sent, the text when it is not JSON (such as a proxy's error page), or `undefined` when it could not be read (then `cause` is the read error). It is typed `unknown`: check it before reading a field such as `body.request_id`.
+
+After `HTTP 404: ` the message has the first of the JSON body's `message`, its `detail`, its validation entries as `loc: msg` (never their `input`), `detail.message`, `detail.code`, `error` and `code`; else the status phrase (`Not Found`). It is one line of at most 300 characters, with control characters escaped. The message comes from the API's JSON fields or is the status phrase; a non-JSON body is in `error.body`: a plain-text 404 gives `HTTP 404: Not Found`, and `body` keeps the whole response.
+
+An HTTP request answered with 408, 429 or 5xx is retried twice before the error is thrown (`maxRetries`). Writes of `fishAudio.agents` are the exception, see [Good to know](#good-to-know). An HTTP request that does not complete within its timeout (`timeoutInSeconds`, 240 s by default) throws `FishAudioTimeoutError` (`name` is `"TimeoutError"`). In `fishAudio.agents`, a connection that cannot be made or is lost throws `FishAudioConnectionError`. The timeout applies to each attempt and covers the header functions, an `apiKey` function included, the request, and reading the response body. Audio from `textToSpeech.convert()` is a stream that can take longer than the timeout in all, so there the timeout ends with the response headers. After them, the runtime's own limit applies (on Node.js, 300 s with no data); pass an `abortSignal` to stop a stream sooner. A request stopped by your `abortSignal` before a status arrives, also while a header function is still running, throws a `FishAudioError` with the message `The user aborted a request`; once a status has been received, the status error wins over a later abort, with the abort as `cause`. An error thrown by a header function is wrapped in a `FishAudioError` carrying its message.
+
+Not every error is a `FishAudioError`. An invalid argument the SDK checks itself, such as a `keyterms` that is not an array, throws a plain `TypeError` before any request. The audio stream that `textToSpeech.convert()` returns is the response body: aborting it, or a connection lost while you read it, surfaces the error of the stream itself, which the runtime decides (for an abort, the runtime's own abort error).
+
+`instanceof` does not hold between the package's CommonJS and ES module builds: an error thrown by one build (for example through a CommonJS dependency) is not an instance of the class imported from the other. `statusCode` is the check that works across that boundary.
+
+A refused realtime speech-to-text connection throws the class the table gives for its status, with `statusCode`, `body` and `rawResponse`, from the loop. The SDK does not retry it. An error status gets its message by the same rule as an HTTP call, read only from a body received whole; `body` holds at most the first 64 KiB. Any other answer, such as a 200 page or a redirect, gives `The realtime connection was refused. HTTP 302: Found`. A compressed refusal body is not decoded, so its message is the status phrase. A refused realtime text-to-speech connection gives the same error, as its `ERROR` event. A realtime connection that does not open within 30 s (`timeoutInSeconds`) gives a `RealtimeSTTError` or a `RealtimeTTSError`, not a `FishAudioTimeoutError`. When you contact support, include the trace id and the error code. Either can be absent.
+
+<!-- example: expects-api-error 404 -->
+```ts
+import { FishAudioError, NotFoundError } from "fish-audio";
+
+try {
+    await client.voices.get("voice-id");
+} catch (err) {
+    if (err instanceof NotFoundError) {
+        // the voice does not exist
+    } else if (err instanceof FishAudioError) {
+        console.error(err.message, err.rawResponse?.headers.get("x-fish-trace-id"), err.rawResponse?.headers.get("x-fish-error-code"));
+    }
+}
+```
+
+### Trace IDs
+
+Responses to speech and transcription requests carry an `x-fish-trace-id` header. Include it when you contact support about a request, also one that succeeded but sounds wrong. Read it from the raw response of a call:
+
+```typescript
+const { data: audio, rawResponse } = await fishAudio.textToSpeech
+    .convert({ text: "Hello!" })
+    .withRawResponse();
+const traceId = rawResponse.headers.get("x-fish-trace-id"); // null if not sent
+```
+
+`speechToText.convert()` works the same way; its result has `request_id` when the API returns one. A realtime transcription stream has the handshake response as `stream.rawResponse` once the first event has arrived; it stays there after the session has ended or failed. On `textToSpeech.convertRealtime()`, a `RealtimeTTSError` carries it as `error.rawResponse`.
+
+## Tracing
+
+To continue your trace in the Fish Audio API, send a W3C `traceparent` header. Let exactly one thing add it to each request: with two `traceparent` headers the API starts a new trace.
+
+**With OpenTelemetry auto-instrumentation**, there is nothing to do. Register `@opentelemetry/instrumentation-undici` (HTTP requests, which use `fetch`) and `@opentelemetry/instrumentation-http` (the WebSocket handshakes) before your application's imports, for example with `node --import ./instrumentation.mjs`. Do not also set `traceparent` yourself.
+
+**Without it**, pass the header yourself. A function is called for each HTTP request and each WebSocket connection, so it can return the current trace:
+
+```typescript
+const fishAudio = new FishAudioClient({
+    headers: { traceparent: () => currentTraceparent() },
+});
+```
+
+Or per call. A per-call header replaces the client's header written the same way, and `null` removes it; use the client's spelling of the name. A per-call `Authorization` replaces the API key, on the WebSocket handshakes too; there `model` is always the model the call chooses:
+
+```typescript
+await fishAudio.textToSpeech.convert(request, "s3-pro", { headers: { traceparent } });
+await fishAudio.textToSpeech.convertRealtime(request, textStream, "s3-pro", { headers: { traceparent } });
+fishAudio.speechToText.convertRealtime({}, audio, { headers: { traceparent } });
+```
