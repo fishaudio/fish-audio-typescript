@@ -739,7 +739,9 @@ Each kind of request has its own URL and signing secret:
 | Inbound call: `call.inbound` | `webhooks.conversation_init` in the agent's config | You choose it and set it as `secret` next to the URL | `unwrap()` |
 | Webhook tool | `url` of the tool | `client.agents.tools.rotateSigningSecret()` turns signing on and returns the secret, only this once | `verify()` |
 
-A change to the agent's config takes effect when you publish the agent. Without a secret the platform does not sign the request, and both functions refuse it. If you point all three at one route, give the tool a secret of its own, call `unwrap()` with the other secrets and, when it throws `WebhookSignatureError`, `verify()` with the tool's: the secret tells you what a request is, the content of a tool's body does not.
+A change to the agent's config takes effect when you publish the agent. Without a secret the platform does not sign the request, and both functions refuse it.
+
+All three can share one route. Give the tool a secret of its own. Call `unwrap()` with the other secrets first; if it throws `WebhookSignatureError`, call `verify()` with the tool's secret. Tell the requests apart by the secret that matched, not by the body: a tool's body can hold anything.
 
 In a Next.js route handler:
 
@@ -755,21 +757,28 @@ export async function POST(req: Request) {
             secret: process.env.FISH_WEBHOOK_SECRET!,
         });
         if (!isKnownEvent(event)) {
-            console.log("newer than this SDK:", event.kind, event.payload); // payload is untyped
+            // An event newer than this SDK: its payload is untyped.
+            console.log("not handled:", event.kind, event.payload);
             return new Response(null, { status: 204 });
         }
-        // After isKnownEvent(), checking kind narrows payload to the type of that event.
+        // After isKnownEvent(), checking kind narrows payload to its event's type.
         switch (event.kind) {
-            case "call.ended":
-                console.log(event.payload.session.session_id, event.payload.ended_reason);
+            case "call.ended": {
+                const { session, ended_reason } = event.payload;
+                console.log(session.session_id, ended_reason);
                 break;
-            case "call.analyzed":
-                console.log(event.payload.session.session_id, event.payload.analysis.summary);
+            }
+            case "call.analyzed": {
+                const { session, analysis } = event.payload;
+                console.log(session.session_id, analysis.summary);
                 break;
+            }
         }
         return new Response(null, { status: 204 });
     } catch (error) {
-        if (error instanceof WebhookSignatureError) return new Response(null, { status: 401 });
+        if (error instanceof WebhookSignatureError) {
+            return new Response(null, { status: 401 });
+        }
         throw error;
     }
 }
@@ -780,34 +789,45 @@ In Express 5, with `express.raw()` on these routes and before any `express.json(
 <!-- example: skip needs a web framework and a request from the platform -->
 ```typescript
 import express from "express";
-import { isKnownEvent, unwrap, verify, WebhookSignatureError, type InboundCallResponse } from "fish-audio/webhooks";
+import {
+    isKnownEvent,
+    unwrap,
+    verify,
+    WebhookSignatureError,
+    type InboundCallResponse,
+} from "fish-audio/webhooks";
 
-const customers: Record<string, string> = { "+15551234567": "Ada" }; // swap for your database
+const customers: Record<string, string> = { "+15551234567": "Ada" }; // your database
 
 const app = express();
-// req.body is the raw body. The default limit, 100 KB, is too small for the transcript of a long call.
+// req.body is the raw body. A long call's transcript is over the 100 KB default.
 app.use("/fish", express.raw({ type: () => true, limit: "10mb" }));
 
 app.post("/fish/inbound", async (req, res) => {
-    const event = await unwrap(req.body, req.headers, { secret: process.env.FISH_INBOUND_SECRET! });
+    const secret = process.env.FISH_INBOUND_SECRET!;
+    const event = await unwrap(req.body, req.headers, { secret });
     if (!isKnownEvent(event) || event.kind !== "call.inbound") {
         res.json({});
         return;
     }
     const customer = customers[event.payload.call.caller_number];
-    const answer: InboundCallResponse = { dynamic_variables: customer ? { customer_name: customer } : {} };
+    const answer: InboundCallResponse = {
+        dynamic_variables: customer ? { customer_name: customer } : {},
+    };
     res.json(answer);
 });
 
 app.post("/fish/tools/lookup-order", async (req, res) => {
-    const args = await verify(req.body, req.headers, { secret: process.env.FISH_TOOL_SECRET! });
+    const secret = process.env.FISH_TOOL_SECRET!;
+    const args = await verify(req.body, req.headers, { secret });
     res.json({ order: args.order_number, status: "shipped" });
 });
 
-app.use("/fish", (error: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+const onError: express.ErrorRequestHandler = (error, _req, res, next) => {
     if (error instanceof WebhookSignatureError) res.sendStatus(401);
     else next(error);
-});
+};
+app.use("/fish", onError);
 
 app.listen(3000);
 ```
@@ -820,7 +840,13 @@ app.listen(3000);
 
 A caller is waiting during `call.inbound`: the platform waits 5 seconds (`timeout_seconds` in the config, at most 8) and then connects the call without your variables. It tries once more, at once, after a failed connection or an answer that is not 2xx, but not after a timeout. This request has no `event_id`.
 
-**Rotating a secret.** Accept both secrets, `{ secret: [newSecret, oldSecret] }`, from the change until two days after it; for webhooks and inbound calls, the change is when you publish the agent. The old secret alone is enough only while the platform still signs new calls with both: 24 hours by default for a tool (`previous_secret_expires_in_seconds`), and for webhooks and inbound calls only as long as you ask for (`keep_previous_secret_for_seconds`, counted from the config update). The new secret alone is not enough at first: a call that started before the change keeps using the old one only, for its tool requests and for its webhooks with all their retries. This is also true of `call.analyzed` when you run the analysis of such a call again later.
+**Rotating a secret.**
+
+1. Get the new secret. For webhooks and inbound calls, you choose it. For a tool, `rotateSigningSecret()` returns it; for 24 hours (`previous_secret_expires_in_seconds`) the platform signs new tool requests with both secrets, so the old one keeps working meanwhile.
+2. Let your server accept both: `{ secret: [newSecret, oldSecret] }`.
+3. For webhooks and inbound calls, set the new secret in the agent's config and publish the agent. To have the platform sign with both for a while, set `keep_previous_secret_for_seconds` (counted from the config update).
+4. Keep accepting both for two days after the change. A call that started before it keeps signing with the old secret only: its tool requests, its webhooks with all their retries, and `call.analyzed` when you run its analysis again later.
+5. Then accept only the new one: `{ secret: newSecret }`.
 
 ### Errors
 
