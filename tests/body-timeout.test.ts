@@ -58,9 +58,10 @@ async function readAll(stream: ReadableStream<Uint8Array>): Promise<number> {
 describe("timeoutInSeconds after the response headers", () => {
     it("covers a JSON body that stops arriving", async () => {
         const client = new FishAudioClient({ apiKey: "key", baseUrl: `${base}/stall` });
-        await expect(client.voices.search({}, { timeoutInSeconds: 0.5, maxRetries: 0 })).rejects.toBeInstanceOf(
-            FishAudioTimeoutError,
-        );
+        const error = await client.voices.search({}, { timeoutInSeconds: 0.5, maxRetries: 0 }).catch((e: unknown) => e);
+        expect(error).toBeInstanceOf(FishAudioTimeoutError);
+        // After the headers, not before them.
+        expect((error as FishAudioTimeoutError).rawResponse?.status).toBe(200);
     });
 
     it("lets audio stream for longer than the timeout", async () => {

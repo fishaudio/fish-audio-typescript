@@ -24,19 +24,7 @@ export async function play(audio: AsyncIterable<Uint8Array>): Promise<void> {
         stdio: ["pipe", "ignore", "pipe"],
     });
 
-    // An audio stream that fails (a timeout, a lost connection) stops playback
-    // and rejects with its error, instead of being an unhandled error event.
-    let audioError: { error: unknown } | undefined;
-    const source = Readable.from(audio);
-    source.on("error", (error) => {
-        audioError = { error };
-        // ffplay waiting on its input does not stop on SIGTERM.
-        ffplay.kill("SIGKILL");
-    });
-    source.pipe(ffplay.stdin);
-    // ffplay gone (stopped above, or exited early): a pending write fails with
-    // EPIPE. The exit is reported through "close".
-    ffplay.stdin.on("error", () => {});
+    Readable.from(audio).pipe(ffplay.stdin);
 
     const errorChunks: Buffer[] = [];
     ffplay.stderr.on("data", (chunk: Buffer) => {
@@ -45,12 +33,7 @@ export async function play(audio: AsyncIterable<Uint8Array>): Promise<void> {
 
     return new Promise<void>((resolve, reject) => {
         ffplay.on("close", (code: number) => {
-            // Also when ffplay exits early: stop reading the audio, which
-            // cancels the stream and its request.
-            source.destroy();
-            if (audioError != null) {
-                reject(audioError.error);
-            } else if (code === 0) {
+            if (code === 0) {
                 resolve();
             } else {
                 const error = Buffer.concat(errorChunks).toString();

@@ -8,6 +8,7 @@ import { getErrorResponseBody } from "./getErrorResponseBody.js";
 import { getFetchFn } from "./getFetchFn.js";
 import { getRequestBody } from "./getRequestBody.js";
 import { getResponseBody } from "./getResponseBody.js";
+import { isResponseWithBody } from "./ResponseWithBody.js";
 import { makeRequest, type RequestAttempt } from "./makeRequest.js";
 import { abortRawResponse, toRawResponse, unknownRawResponse } from "./RawResponse.js";
 import { requestWithRetries } from "./requestWithRetries.js";
@@ -115,9 +116,12 @@ export async function fetcherImpl<R = unknown>(args: Fetcher.Args): Promise<APIR
             (retried) => {
                 retried.timer?.stop();
                 // Frees the connection; the body of a retried response is not read.
-                const body = retried.response.body;
-                if (typeof body?.cancel === "function") {
-                    body.cancel().catch(() => {});
+                const body: unknown = retried.response.body;
+                if (typeof (body as ReadableStream | null)?.cancel === "function") {
+                    (body as ReadableStream).cancel().catch(() => {});
+                } else if (typeof (body as { destroy?: unknown } | null)?.destroy === "function") {
+                    // A Node.js stream, as node-fetch returns.
+                    (body as { destroy: () => void }).destroy();
                 }
             },
         );
@@ -142,7 +146,12 @@ export async function fetcherImpl<R = unknown>(args: Fetcher.Args): Promise<APIR
             // the body is handed over as it is: the runtime's own limit
             // between chunks applies (on Node.js, undici's 300 s `bodyTimeout`).
             timer?.stop();
-            return { ok: true, body: response.body as R, headers: response.headers, rawResponse };
+            return {
+                ok: true,
+                body: (isResponseWithBody(response) ? response.body : undefined) as R,
+                headers: response.headers,
+                rawResponse,
+            };
         }
         // A body that is read whole is read within the same timeout as the
         // request: the timer stops once it has arrived.
@@ -169,9 +178,10 @@ export async function fetcherImpl<R = unknown>(args: Fetcher.Args): Promise<APIR
     let body: unknown;
     try {
         body = await getErrorResponseBody(response);
-    } catch (cause) {
+    } catch (error) {
         // The status is known, so it is reported, whatever stopped the read
-        // (the timeout included, as `cause`).
+        // (the timeout included, as `cause`, with the timer's own reason).
+        const cause = timer?.fired ? timer.signal.reason : error;
         return { ok: false, error: { reason: "status-code", statusCode: response.status, body: undefined, cause }, rawResponse };
     } finally {
         timer?.stop();

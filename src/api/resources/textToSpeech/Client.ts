@@ -45,7 +45,7 @@ export declare namespace TextToSpeech {
     }
 
     export interface RequestOptions {
-        /** The maximum time to wait for the response headers, in seconds; the audio stream after them has no limit of its own. Defaults to 240. */
+        /** The maximum time to wait for a response in seconds. */
         timeoutInSeconds?: number;
         /** The number of times to retry the request. Defaults to 2. */
         maxRetries?: number;
