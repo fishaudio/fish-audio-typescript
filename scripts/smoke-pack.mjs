@@ -73,6 +73,16 @@ export async function main(): Promise<void> {
     // @ts-expect-error delete() resolves to nothing.
     console.log(deleted.status);
     console.log(fromNamespace, sampleAudio, updated);
+
+    // Agent types, which both module systems read from one file.
+    const create: agents.AgentSessionCreatePayload = { agent_id: "agent-id" };
+    const session: agents.AgentSessionToken = await client.agents.sessions.create(create);
+    for await (const item of client.agents.sessions.list({ agent_id: "agent-id" })) {
+        const summary: agents.AgentSessionSummary = item;
+        console.log(summary.session_id, session.token);
+    }
+    // @ts-expect-error agent_id is required.
+    await client.agents.sessions.create({});
 }
 
 // What the three usual sources of a request give: Express, a fetch handler, Node.js.
@@ -111,11 +121,11 @@ try {
     // skipLibCheck is off so that a type the package needs but does not ship fails here.
     writeFileSync(
         join(dir, "types.cts"),
-        `import fishAudio = require("fish-audio");\nimport type { APICreditResponse, ModelEntity, ModelSample, RealtimeSTTEvent, TTSRequest, voices } from "fish-audio";\nimport webhooks = require("fish-audio/webhooks");\nimport type { InboundCallResponse } from "fish-audio/webhooks";\nimport type { IncomingMessage } from "node:http";\nconst { FishAudioClient, RealtimeEvents, RealtimeSTTError, play } = fishAudio;\nconst { unwrap, verify } = webhooks;\n${usage}`,
+        `import fishAudio = require("fish-audio");\nimport type { agents, APICreditResponse, ModelEntity, ModelSample, RealtimeSTTEvent, TTSRequest, voices } from "fish-audio";\nimport webhooks = require("fish-audio/webhooks");\nimport type { InboundCallResponse } from "fish-audio/webhooks";\nimport type { IncomingMessage } from "node:http";\nconst { FishAudioClient, RealtimeEvents, RealtimeSTTError, play } = fishAudio;\nconst { unwrap, verify } = webhooks;\n${usage}`,
     );
     writeFileSync(
         join(dir, "types.mts"),
-        `import { FishAudioClient, RealtimeEvents, RealtimeSTTError, play } from "fish-audio";\nimport type { APICreditResponse, ModelEntity, ModelSample, RealtimeSTTEvent, TTSRequest, voices } from "fish-audio";\nimport { unwrap, verify, type InboundCallResponse } from "fish-audio/webhooks";\nimport type { IncomingMessage } from "node:http";\n${usage}`,
+        `import { FishAudioClient, RealtimeEvents, RealtimeSTTError, play } from "fish-audio";\nimport type { agents, APICreditResponse, ModelEntity, ModelSample, RealtimeSTTEvent, TTSRequest, voices } from "fish-audio";\nimport { unwrap, verify, type InboundCallResponse } from "fish-audio/webhooks";\nimport type { IncomingMessage } from "node:http";\n${usage}`,
     );
     writeFileSync(
         join(dir, "tsconfig.json"),

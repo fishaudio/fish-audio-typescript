@@ -6,6 +6,10 @@ import { TextToSpeechWebSocket } from "./websocket/TextToSpeechWebSocketClient.j
 import { Voices } from "../api/resources/voices/Client.js";
 import { SpeechToTextWebSocket } from "./websocket/SpeechToTextWebSocketClient.js";
 import { User } from "../api/resources/user/Client.js";
+import { Agents } from "../agents/Agents.js";
+import { HttpClient } from "../http/HttpClient.js";
+import type { ResponsePromise, WithBody } from "../http/response.js";
+import type { RetryableRequestOptions } from "../http/types.js";
 
 export declare namespace FishAudioClient {
     export interface Options {
@@ -16,6 +20,16 @@ export declare namespace FishAudioClient {
         apiKey?: Supplier<string | undefined>;
         /** Additional headers to include in requests. */
         headers?: Record<string, string | Supplier<string | null | undefined> | null | undefined>;
+        /**
+         * The timeout of one attempt in `client.agents` and `client.request()`, in seconds. Defaults to 240.
+         * A few slow operations wait longer. The other methods take theirs with each call.
+         */
+        timeoutInSeconds?: number | undefined;
+        /**
+         * How many times `client.agents` and `client.request()` send a read again. Defaults to 2.
+         * The other methods take theirs with each call.
+         */
+        maxRetries?: number | undefined;
     }
 
     export interface RequestOptions {
@@ -40,6 +54,8 @@ export class FishAudioClient {
     protected _voices: Voices | undefined;
     protected _speechToText: SpeechToTextWebSocket | undefined;
     protected _user: User | undefined;
+    protected _http: HttpClient | undefined;
+    protected _agents: Agents | undefined;
 
     constructor(_options: FishAudioClient.Options = {}) {
         handleRejectionsLater(_options.headers, _options.apiKey);
@@ -75,5 +91,44 @@ export class FishAudioClient {
 
     public get user(): User {
         return (this._user ??= new User(this._options));
+    }
+
+    public get agents(): Agents {
+        return (this._agents ??= new Agents(this.http));
+    }
+
+    /**
+     * Sends a request to an API operation that has no method in this SDK yet,
+     * with the client's key, headers and errors. `await` it for a JSON response.
+     * For any other, such as audio, `withRawResponse()` gives the `body` as
+     * an `ArrayBuffer`. A GET is sent again as `client.agents` does it; any other method is
+     * sent once.
+     *
+     * @example
+     *     const result = await client.request("GET", "/v1/new/endpoint", { query: { page_size: 10 } });
+     *     const { body } = await client.request("GET", "/v1/new/audio").withRawResponse();
+     */
+    public request<T = unknown>(
+        method: string,
+        path: string,
+        request: {
+            query?: Record<string, unknown>;
+            /** Sent as JSON. */
+            body?: object;
+            /** Sent as `multipart/form-data`; a file is a `File`. */
+            form?: Record<string, unknown>;
+        } = {},
+        options?: RetryableRequestOptions,
+    ): ResponsePromise<T, WithBody<T>> {
+        const verb = method.toUpperCase();
+        const { query, body, form } = request;
+        return this.http.requestAny<T>(
+            { method: verb, path, query, body, form, retry: verb === "GET" ? "read" : "never" },
+            options,
+        );
+    }
+
+    private get http(): HttpClient {
+        return (this._http ??= new HttpClient(this._options));
     }
 }

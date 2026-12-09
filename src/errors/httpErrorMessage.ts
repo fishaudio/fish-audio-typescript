@@ -11,7 +11,40 @@ export function withResponse<E extends FishAudioError>(
     body: unknown,
     rawResponse: core.RawResponse | undefined,
 ): E {
-    return Object.assign(error, { statusCode, body, rawResponse });
+    return Object.assign(error, { statusCode, body, rawResponse }, responseFields(body, rawResponse?.headers));
+}
+
+/** The fields the response has, and no others. Like the message, it never throws in place of the error. */
+function responseFields(body: unknown, headers: Pick<Headers, "get"> | undefined): Partial<FishAudioError> {
+    try {
+        return readFields(body, headers);
+    } catch {
+        return {};
+    }
+}
+
+function readFields(body: unknown, headers: Pick<Headers, "get"> | undefined): Partial<FishAudioError> {
+    const reason = [field(body, "reason"), field(body, "code")].find((value) => typeof value === "string");
+    const errors = field(body, "errors");
+    const retryAfter = retryAfterSeconds(headers?.get("retry-after")) ?? field(body, "retry_after");
+    const requestId = headers?.get("x-request-id") ?? field(body, "request_id");
+    return {
+        ...(typeof reason === "string" ? { reason } : {}),
+        ...(Array.isArray(errors) ? { errors } : {}),
+        ...(typeof retryAfter === "number" && retryAfter >= 0 ? { retryAfter } : {}),
+        ...(typeof requestId === "string" ? { requestId } : {}),
+    };
+}
+
+/** `Retry-After` is a number of seconds or an HTTP date, which starts with the weekday. Anything else is ignored. */
+function retryAfterSeconds(value: string | null | undefined): number | undefined {
+    const text = value?.trim() ?? "";
+    if (/^\d+(\.\d+)?$/.test(text)) {
+        return Number(text);
+    }
+    // `Date.parse` alone reads "-1" as a day in 2001.
+    const date = /^(mon|tue|wed|thu|fri|sat|sun)/i.test(text) ? Date.parse(text) : NaN;
+    return Number.isNaN(date) ? undefined : Math.max(0, (date - Date.now()) / 1000);
 }
 
 /** The most characters (code points) of a message after `HTTP 404: `, the ellipsis of a cut one included. */

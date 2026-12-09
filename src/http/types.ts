@@ -1,0 +1,82 @@
+/** A value, a promise of it, or a function that returns either. */
+export type Supplier<T> = T | Promise<T> | (() => T | Promise<T>);
+
+export type HeaderValues = Record<string, Supplier<string | null | undefined>>;
+
+/** The options of `FishAudioClient` that a request needs. */
+export interface HttpClientOptions {
+    environment?: Supplier<string>;
+    baseUrl?: Supplier<string>;
+    apiKey?: Supplier<string | undefined>;
+    headers?: HeaderValues;
+    timeoutInSeconds?: number | undefined;
+    maxRetries?: number | undefined;
+}
+
+/** Options for one call. */
+export interface RequestOptions {
+    /**
+     * The longest time one attempt may take, until the last byte of the response,
+     * in seconds. Defaults to the client's, else 240. Node itself gives up after
+     * 300 s without an answer, whatever you pass here.
+     */
+    timeoutInSeconds?: number | undefined;
+    /** Stops the call when it aborts, also between two attempts. */
+    abortSignal?: AbortSignal | undefined;
+    /** The API key for this call, instead of the client's. */
+    apiKey?: string | undefined;
+    /** Headers to add or replace. `null` removes one the client sets. */
+    headers?: HeaderValues | undefined;
+    /** Query parameters to add, such as one this version of the SDK does not have yet. */
+    queryParams?: Record<string, unknown> | undefined;
+    /** Top-level body fields to add, such as one this version of the SDK does not have yet. */
+    bodyParams?: Record<string, unknown> | undefined;
+}
+
+/** Options for a call that is sent again when the connection fails or the API answers 408, 429 or 5xx. */
+export interface RetryableRequestOptions extends RequestOptions {
+    /**
+     * How many times to send the request again. Defaults to the client's, else 2. When the API asks
+     * for a wait of more than 60 seconds, the call fails at once and the error's
+     * `retryAfter` has the wait.
+     */
+    maxRetries?: number | undefined;
+}
+
+/** Options for a write that an `Idempotency-Key` makes safe to send again. */
+export interface IdempotentRequestOptions extends RetryableRequestOptions {
+    /**
+     * Identifies this write, so that sending it again has no second effect. By
+     * default the SDK makes one per call. Pass a key you have stored if your own
+     * code may run the call again.
+     */
+    idempotencyKey?: string | undefined;
+}
+
+/**
+ * When a request is sent again: `never`; `read`, on a failed connection, 408, 429
+ * and 5xx; `idempotency`, as `read`, with one `Idempotency-Key` on every attempt,
+ * also while the API still works on the first one (409).
+ */
+export type RetryClass = "never" | "read" | "idempotency";
+
+/** One API operation and its arguments, as a resource method describes it. */
+export interface Operation {
+    method: string;
+    /** The path, with its ids as `{name}`. */
+    path: string;
+    pathParams?: Record<string, string | number>;
+    query?: object | undefined;
+    /** Sent as JSON. */
+    body?: object | undefined;
+    /** Sent as `multipart/form-data`. */
+    form?: object | undefined;
+    retry: RetryClass;
+    /** For a slow operation: the timeout is at least this, unless the call sets its own. */
+    timeoutInSeconds?: number;
+    /** The response has no data: a JSON body is ignored. */
+    noContent?: boolean;
+}
+
+/** A known value, or one the API added after this version of the SDK. */
+export type OpenEnum<T extends string> = T | (string & {});
