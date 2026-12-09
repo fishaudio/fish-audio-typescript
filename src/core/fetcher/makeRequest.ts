@@ -1,4 +1,14 @@
-import { getTimeoutSignal, linkedSignal, RequestTimedOut } from "./signals.js";
+import { linkedSignal, RequestTimedOut, RequestTimer } from "./signals.js";
+
+/**
+ * A response with the timer of its attempt. The timer is still running: the
+ * caller stops it once the body is read, or uses it to limit each wait for a
+ * streamed body.
+ */
+export interface RequestAttempt {
+    response: Response;
+    timer: RequestTimer | undefined;
+}
 
 export const makeRequest = async (
     fetchFn: (url: string, init: RequestInit) => Promise<Response>,
@@ -11,17 +21,14 @@ export const makeRequest = async (
     abortSignal?: AbortSignal,
     withCredentials?: boolean,
     duplex?: "half",
-): Promise<Response> => {
+): Promise<RequestAttempt> => {
     const signals: AbortSignal[] = [];
 
     // Add timeout signal
-    let timeoutAbortId: NodeJS.Timeout | undefined = undefined;
-    let timeoutSignal: AbortSignal | undefined = undefined;
-    if (timeoutMs != null) {
-        const { signal, abortId } = getTimeoutSignal(timeoutMs);
-        timeoutAbortId = abortId;
-        timeoutSignal = signal;
-        signals.push(signal);
+    const timer = timeoutMs != null ? new RequestTimer(timeoutMs) : undefined;
+    if (timer != null) {
+        timer.start();
+        signals.push(timer.signal);
     }
 
     // Add arbitrary signal
@@ -33,7 +40,7 @@ export const makeRequest = async (
         // A header function (an API key function included) that hangs is
         // stopped by the same abort or timeout as the request, within one budget.
         const headers = await untilAborted(getHeaders, newSignals);
-        return await fetchFn(url, {
+        const response = await fetchFn(url, {
             method: method,
             headers,
             body: requestBody,
@@ -42,7 +49,12 @@ export const makeRequest = async (
             // @ts-ignore
             duplex,
         });
+        return { response, timer };
     } catch (error) {
+        // Also when fetch rejects (a refused connection, an invalid header):
+        // a timer left running keeps the Node process alive until it fires.
+        // After a response, the caller stops it.
+        timer?.stop();
         // The request is over, so nothing is left to abort: stop listening to
         // the caller's signal, which may be reused for many requests. (After
         // a response the link stays, so the caller can still abort the body.)
@@ -51,16 +63,10 @@ export const makeRequest = async (
         // rejection is the timer's reason, as `fetch` rejects with, or an
         // "AbortError" after the timer fired. A fired timer alone is not proof
         // (an invalid header rejects with a TypeError all the same).
-        if (timeoutSignal?.aborted && (error === timeoutSignal.reason || isAbortError(error))) {
+        if (timer?.fired && (error === timer.signal.reason || isAbortError(error))) {
             throw new RequestTimedOut();
         }
         throw error;
-    } finally {
-        // Also when fetch rejects (a refused connection, an invalid header):
-        // a timer left running keeps the Node process alive until it fires.
-        if (timeoutAbortId != null) {
-            clearTimeout(timeoutAbortId);
-        }
     }
 };
 

@@ -1,14 +1,42 @@
 /** Thrown by `makeRequest` when the SDK's own request timeout stopped `fetch`. */
 export class RequestTimedOut {}
 
-export function getTimeoutSignal(timeoutMs: number): { signal: AbortSignal; abortId: NodeJS.Timeout } {
-    const controller = new AbortController();
-    // The reason `AbortSignal.timeout()` gives, so `fetch` rejects with an error named "TimeoutError".
-    const abortId = setTimeout(
-        () => controller.abort(new DOMException("The request timed out.", "TimeoutError")),
-        timeoutMs,
-    );
-    return { signal: controller.signal, abortId };
+/**
+ * The SDK's request timeout for one attempt. `signal` aborts when the timer
+ * fires, with the reason `AbortSignal.timeout()` gives, so `fetch` and a body
+ * being read reject with an error named "TimeoutError". Once fired, it stays fired.
+ */
+export class RequestTimer {
+    readonly signal: AbortSignal;
+    private readonly controller = new AbortController();
+    private abortId: ReturnType<typeof setTimeout> | undefined;
+
+    constructor(readonly timeoutMs: number) {
+        this.signal = this.controller.signal;
+    }
+
+    get fired(): boolean {
+        return this.signal.aborted;
+    }
+
+    start(): void {
+        this.stop();
+        if (this.fired) {
+            return;
+        }
+        this.abortId = setTimeout(
+            () => this.controller.abort(new DOMException("The request timed out.", "TimeoutError")),
+            this.timeoutMs,
+        );
+    }
+
+    /** A timer left running keeps the Node process alive until it fires. */
+    stop(): void {
+        if (this.abortId != null) {
+            clearTimeout(this.abortId);
+            this.abortId = undefined;
+        }
+    }
 }
 
 /**
