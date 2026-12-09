@@ -52,22 +52,29 @@ function getRetryDelayFromHeaders(response: Response, retryAttempt: number): num
     return addSymmetricJitter(Math.min(INITIAL_RETRY_DELAY * Math.pow(2, retryAttempt), MAX_RETRY_DELAY));
 }
 
-export async function requestWithRetries(
-    requestFn: () => Promise<Response>,
+/**
+ * Sends the request, and again for a 408, 429 or 5xx, up to `maxRetries` times.
+ * An attempt that is retried is passed to `discard`, so its timer can be stopped.
+ */
+export async function requestWithRetries<T extends { response: Response }>(
+    requestFn: () => Promise<T>,
     maxRetries: number = DEFAULT_MAX_RETRIES,
-): Promise<Response> {
-    let response: Response = await requestFn();
+    discard: (attempt: T) => void = () => {},
+): Promise<T> {
+    let attempt: T = await requestFn();
 
     for (let i = 0; i < maxRetries; ++i) {
+        const response = attempt.response;
         if ([408, 429].includes(response.status) || response.status >= 500) {
+            discard(attempt);
             // Get delay with appropriate jitter applied
             const delay = getRetryDelayFromHeaders(response, i);
 
             await new Promise((resolve) => setTimeout(resolve, delay));
-            response = await requestFn();
+            attempt = await requestFn();
         } else {
             break;
         }
     }
-    return response!;
+    return attempt;
 }

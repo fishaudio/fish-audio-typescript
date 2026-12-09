@@ -13,9 +13,14 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 - **`FishAudioConnectionError` is what `client.agents` and `client.request()` throw when the connection cannot be made or is lost.** When a limit of Node's fetch ends the call (300 s without headers or without more of the body), they throw `FishAudioTimeoutError`, as for their own timeout, and do not send it again.
 - **Errors carry more of the API's answer.** `FishAudioError` has `reason`, `errors`, `retryAfter` and `requestId`, each set only when the response has it.
 
+### Fixes
+
+- **`timeoutInSeconds` now also covers the response body of calls that return a result.** It stopped applying once the response status and headers had arrived, so a server that sent headers and then stalled kept `voices.*`, `speechToText.convert()`, `user.*` and `voices.ivc.create()` waiting: on Node.js until its own body limit ended the call after 300 s with a plain `FishAudioError` (`terminated`), in other runtimes until a limit of their own, if they have one. Now the body is read within the same timeout as the request, and the call throws `FishAudioTimeoutError` when it runs out. An error response whose body stalls still throws the error for its status, with the timeout as `cause`. Each retry still starts its own timer. The audio stream of `textToSpeech.convert()` is unchanged: the timeout ends with its headers, so long audio is never cut. A response that is retried (408, 429, 5xx) now has its body released at once; before, its connection stayed open, and kept Node.js running, until the body was garbage-collected. ([#71](https://github.com/fishaudio/fish-audio-typescript/pull/71))
+
 ### Upgrade notes
 
 - **409 has its own class, `ConflictError`**, also for the existing methods. It is a subclass of `FishAudioError`; code that checks `err.constructor === FishAudioError` or the error's `name` for a 409 no longer matches.
+- **A result whose body takes longer than the time left in `timeoutInSeconds` now fails with `FishAudioTimeoutError`**, also when the body is still arriving, but slowly. Pass a larger `timeoutInSeconds` if you need more.
 
 ## [0.10.0] - 2026-12-09
 
