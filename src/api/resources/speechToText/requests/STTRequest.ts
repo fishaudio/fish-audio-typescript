@@ -8,7 +8,7 @@ export type STTModel = "transcribe-1" | "transcribe-1-pro" | "transcribe-2-pro" 
 /**
  * Speaker identification, for the Pro models. `"auto"` (the API default) and
  * `true` mark speakers with `<|speaker:N|>` in the text and return
- * `speaker_turns` when timestamps are requested; `false` leaves both out.
+ * `speaker_turns`, unless `ignore_timestamps` is `true`; `false` leaves both out.
  * In a realtime request the same values go under `results.diarize`.
  */
 export type STTDiarize = boolean | "auto";
@@ -33,7 +33,7 @@ export interface STTRequest {
      */
     model?: STTModel;
     language?: string;
-    /** `false` returns word timings in `segments`, and `speaker_turns` on the Pro models. Defaults to `true`. */
+    /** `true` leaves out the word timings in `segments`, and `speaker_turns` on the Pro models. Defaults to `false`. */
     ignore_timestamps?: boolean;
 
     // The fields below are for the Pro models (`transcribe-1-pro`,
