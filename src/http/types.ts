@@ -17,8 +17,11 @@ export interface HttpClientOptions {
 export interface RequestOptions {
     /**
      * The longest time one attempt may take, until the last byte of the response,
-     * in seconds. Defaults to the client's, else 240. Node itself gives up after
-     * 300 s without an answer, whatever you pass here.
+     * in seconds. Defaults to the client's, else 240. Node's fetch has its own
+     * limits, whatever you pass here: it gives up after 300 s without response
+     * headers, or 300 s without more of the body, and the call fails with
+     * `FishAudioTimeoutError`. To wait longer, raise them with the `undici`
+     * package: `setGlobalDispatcher(new Agent({ headersTimeout: 600_000, bodyTimeout: 600_000 }))`.
      */
     timeoutInSeconds?: number | undefined;
     /** Stops the call when it aborts, also between two attempts. */
@@ -56,7 +59,13 @@ export interface IdempotentRequestOptions extends RetryableRequestOptions {
 /**
  * When a request is sent again: `never`; `read`, on a failed connection, 408, 429
  * and 5xx; `idempotency`, as `read`, with one `Idempotency-Key` on every attempt,
- * also while the API still works on the first one (409).
+ * also while the API still works on the first one (409). A timeout is never
+ * followed by another attempt.
+ *
+ * One case is outside the SDK: Node's fetch itself sends any request once more,
+ * on a new connection, when the answer is 421 (Misdirected Request). A 421 means
+ * the server did not process the request (RFC 9110, section 15.5.20), so a
+ * `never` write still takes effect at most once.
  */
 export type RetryClass = "never" | "read" | "idempotency";
 

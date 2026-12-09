@@ -77,6 +77,18 @@ describe("client.agents: what is sent again", () => {
         expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
+    it("reads a Retry-After date without a zone (asctime) as GMT, in any local time zone", async () => {
+        const zone = process.env.TZ;
+        process.env.TZ = "America/Los_Angeles";
+        try {
+            vi.setSystemTime(new Date("2026-12-09T07:31:43Z"));
+            answer(json(503, {}, { "retry-after": "Wed Dec  9 07:31:53 2026" }));
+            await expect(client.agents.sessions.get("s", {}, { maxRetries: 0 })).rejects.toMatchObject({ retryAfter: 10 });
+        } finally {
+            process.env.TZ = zone;
+        }
+    });
+
     it("dials with one idempotency key on every attempt, also while the first is in flight", async () => {
         answer(
             new TypeError("fetch failed"),
