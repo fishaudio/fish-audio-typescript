@@ -5,14 +5,19 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-09
+
 ### Features
 
-- **`client.agents`: voice agents from your server.** Agents, their configuration and versions, tools, knowledge sources, tests, phone numbers, outbound calls, integrations, and sessions with their transcripts and recordings. The README has a section that starts from zero. Request and response fields have the names of the API. A list is one page when you `await` it and every item when you loop over it: `for await (const session of client.agents.sessions.list({ agent_id }))`. `agents.tests.batches.wait()` waits for a test batch and returns it with its runs. Reads are sent again after a failed connection, 408, 429 or 5xx, unless the API asks for a wait of more than 60 s; writes are sent once, except `agents.calls.create()`, which sends an `Idempotency-Key` so that a resend cannot place a second call. The types are in one namespace: `import type { agents } from "fish-audio"`.
-- **`client.request(method, path, { query, body, form })` calls an endpoint the SDK has no method for yet**, with the client's key, timeout and errors. `await` it for a JSON response; `(await client.request(…).withRawResponse()).body` is the `ArrayBuffer` of any other, such as audio.
-- **`new FishAudioClient({ timeoutInSeconds, maxRetries })` sets the defaults of `client.agents` and `client.request()`.** A value passed with a call wins. The other methods take theirs with each call, as before.
-- **`FishAudioConnectionError` is what `client.agents` and `client.request()` throw when the connection cannot be made or is lost.** When a limit of Node's fetch ends the call (300 s without headers or without more of the body), they throw `FishAudioTimeoutError`, as for their own timeout, and do not send it again.
-- **Errors carry more of the API's answer.** `FishAudioError` has `reason`, `errors`, `retryAfter` and `requestId`, each set only when the response has it.
-- **`fish-audio/webhooks` verifies the requests a voice agent sends to your server.** `unwrap()` takes the raw body and the headers of a webhook or an inbound-call request and returns `{ kind, payload }`, and after `isKnownEvent(event)` checking `kind` narrows `payload` to `CallEndedEvent`, `CallAnalyzedEvent`, `PhoneCallDialFinishedEvent` or `CallInboundEvent`; `verify()` does the same for a webhook-tool request and returns its body. A wrong signature throws `WebhookSignatureError`; a signed body that is not what the function reads throws `WebhookPayloadError`. `secret` can be a list, so that you can accept the new and the old secret while you rotate it. It needs no API key and runs on Node.js, Bun, Workers and other runtimes with Web Crypto. Importing it does not load the rest of the SDK.
+- **`client.agents`: voice agents from your server.** Agents, their configuration and versions, tools, knowledge sources, tests, phone numbers, outbound calls, integrations, and sessions with their transcripts and recordings. The README has a section that starts from zero. Request and response fields have the names of the API, and the types are in one namespace: `import type { agents } from "fish-audio"`. ([#68](https://github.com/fishaudio/fish-audio-typescript/pull/68), [#69](https://github.com/fishaudio/fish-audio-typescript/pull/69))
+  - A list is one page when you `await` it and every item when you loop over it: `for await (const session of client.agents.sessions.list({ agent_id }))`.
+  - `agents.tests.batches.wait()` waits for a test batch and returns it with its runs.
+  - Reads are sent again after a failed connection, 408, 429 or 5xx, unless the API asks for a wait of more than 60 s. Writes are sent once, except `agents.calls.create()`, which sends an `Idempotency-Key` so that a resend cannot place a second call.
+- **`fish-audio/webhooks` verifies the requests a voice agent sends to your server.** `unwrap()` takes the raw body and the headers of a webhook or an inbound-call request and returns `{ kind, payload }`, and after `isKnownEvent(event)` checking `kind` narrows `payload` to `CallEndedEvent`, `CallAnalyzedEvent`, `PhoneCallDialFinishedEvent` or `CallInboundEvent`; `verify()` does the same for a webhook-tool request and returns its body. A wrong signature throws `WebhookSignatureError`; a signed body that is not what the function reads throws `WebhookPayloadError`. `secret` can be a list, so that you can accept the new and the old secret while you rotate it. It needs no API key and runs on Node.js, Bun, Workers and other runtimes with Web Crypto. Importing it does not load the rest of the SDK. ([#67](https://github.com/fishaudio/fish-audio-typescript/pull/67))
+- **`client.request(method, path, { query, body, form })` calls an endpoint the SDK has no method for yet**, with the client's key, timeout and errors. `await` it for a JSON response; `(await client.request(…).withRawResponse()).body` is the `ArrayBuffer` of any other, such as audio. ([#68](https://github.com/fishaudio/fish-audio-typescript/pull/68))
+- **`new FishAudioClient({ timeoutInSeconds, maxRetries })` sets the defaults of `client.agents` and `client.request()`.** A value passed with a call wins. The other methods take theirs with each call, as before. ([#68](https://github.com/fishaudio/fish-audio-typescript/pull/68))
+- **`FishAudioConnectionError` is what `client.agents` and `client.request()` throw when the connection cannot be made or is lost.** When a limit of Node's fetch ends the call (300 s without headers or without more of the body), they throw `FishAudioTimeoutError`, as for their own timeout, and do not send it again. ([#68](https://github.com/fishaudio/fish-audio-typescript/pull/68))
+- **Errors carry more of the API's answer.** `FishAudioError` has `reason`, `errors`, `retryAfter` and `requestId`, each set only when the response has it. ([#68](https://github.com/fishaudio/fish-audio-typescript/pull/68))
 
 ### Fixes
 
@@ -20,8 +25,8 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ### Upgrade notes
 
-- **409 has its own class, `ConflictError`**, also for the existing methods. It is a subclass of `FishAudioError`; code that checks `err.constructor === FishAudioError` or the error's `name` for a 409 no longer matches.
-- **A result whose body takes longer than the time left in `timeoutInSeconds` now fails with `FishAudioTimeoutError`**, also when the body is still arriving, but slowly. Pass a larger `timeoutInSeconds` if you need more.
+- **409 has its own class, `ConflictError`**, also for the existing methods. It is a subclass of `FishAudioError`; code that checks `err.constructor === FishAudioError` or the error's `name` for a 409 no longer matches. ([#68](https://github.com/fishaudio/fish-audio-typescript/pull/68))
+- **A result whose body takes longer than the time left in `timeoutInSeconds` now fails with `FishAudioTimeoutError`**, also when the body is still arriving, but slowly. Pass a larger `timeoutInSeconds` if you need more. ([#71](https://github.com/fishaudio/fish-audio-typescript/pull/71))
 
 ## [0.10.0] - 2026-12-09
 
@@ -209,6 +214,7 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 - Default TTS model `s2-pro` in the source; the package published to npm sends `s1`.
 
+[0.11.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.7.0...v0.8.0
