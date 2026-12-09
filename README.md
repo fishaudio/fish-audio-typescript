@@ -521,15 +521,13 @@ const { agents } = new FishAudioClient();
 
 const { agent_id } = await agents.create({
     name: "Hello agent",
-    config: {
-        prompt: { system_prompt: "You are a friendly assistant. Keep answers short." },
-    },
+    config: { prompt: { system_prompt: "You are a friendly assistant. Be brief." } },
 });
 await agents.publish(agent_id); // only a published agent takes conversations
 
 // Return this to a browser: the web SDK joins with it (see "Let a user talk to it").
 const session = await agents.sessions.create({ agent_id });
-console.log(session.session_id, session.expires_at);
+console.log(session.session_id, session.token);
 
 // Clean up.
 await agents.sessions.end(session.session_id);
@@ -775,6 +773,8 @@ try {
 - **`undefined` is left out, `null` is sent** in a JSON body. In a query or an upload, both are left out.
 - **Types** are in one namespace: `import type { agents } from "fish-audio"`, then `agents.AgentConfig`. Where the API has a list of values, the type also takes any other string, so that new values work; a wrong one in a body is answered with a 422 that names the field (`error.errors`).
 - **An endpoint or field your version does not have yet**: `fishAudio.request("GET", "/v1/new/endpoint")`, and `queryParams` and `bodyParams` in the last argument of a call.
+
+The [Agents guide](https://docs.fish.audio/agents/overview) on docs.fish.audio explains prompts, voices, tools, knowledge and phone numbers, with every option of the API.
 
 ### Errors
 
