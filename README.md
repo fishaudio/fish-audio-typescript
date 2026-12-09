@@ -563,13 +563,12 @@ async function testAndPublish(version_title: string) {
     if (batch.run_count === 0 || batch.passed !== batch.run_count) {
         throw new Error(`Not published: ${batch.passed} of ${batch.run_count} tests passed.`);
     }
-    // Publish the draft the tests ran on. If someone saved the config since,
-    // the API answers 409 `draft_changed` and publishes nothing.
+    // Publish the draft that was tested. If someone saved another since, the API refuses.
     try {
         return await agents.publish(agent_id, { version_title, expected_config_hash: batch.runs[0]?.config_hash });
     } catch (error) {
         if (error instanceof ConflictError && error.reason === "draft_changed") {
-            throw new Error("Not published: the draft changed while the tests ran. Test it again.");
+            throw new Error("Not published: the draft changed during the tests.");
         }
         throw error;
     }
