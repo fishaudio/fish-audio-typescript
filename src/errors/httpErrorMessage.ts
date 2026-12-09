@@ -42,8 +42,11 @@ function retryAfterSeconds(value: string | null | undefined): number | undefined
     if (/^\d+(\.\d+)?$/.test(text)) {
         return Number(text);
     }
-    // `Date.parse` alone reads "-1" as a day in 2001.
-    const date = /^(mon|tue|wed|thu|fri|sat|sun)/i.test(text) ? Date.parse(text) : NaN;
+    // `Date.parse` alone reads "-1" as a day in 2001. An HTTP date is in GMT, also
+    // the asctime form, which does not say so (`Wed Dec  9 07:31:53 2026`);
+    // `Date.parse` would read that one as local time.
+    const zoned = /(gmt|utc|z|[+-]\d{2}:?\d{2})$/i.test(text) ? text : `${text} GMT`;
+    const date = /^(mon|tue|wed|thu|fri|sat|sun)/i.test(text) ? Date.parse(zoned) : NaN;
     return Number.isNaN(date) ? undefined : Math.max(0, (date - Date.now()) / 1000);
 }
 

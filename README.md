@@ -515,7 +515,7 @@ Changes go to a draft. `publish` puts the draft live, and only a published agent
 
 <!-- example: skip creates an agent and other resources, which stay when it stops halfway -->
 ```typescript
-import { FishAudioClient } from "fish-audio";
+import { ConflictError, FishAudioClient } from "fish-audio";
 
 const { agents } = new FishAudioClient();
 
@@ -563,7 +563,15 @@ async function testAndPublish(version_title: string) {
     if (batch.run_count === 0 || batch.passed !== batch.run_count) {
         throw new Error(`Not published: ${batch.passed} of ${batch.run_count} tests passed.`);
     }
-    return agents.publish(agent_id, { version_title });
+    // Publish the draft that was tested. If someone saved another since, the API refuses.
+    try {
+        return await agents.publish(agent_id, { version_title, expected_config_hash: batch.runs[0]?.config_hash });
+    } catch (error) {
+        if (error instanceof ConflictError && error.reason === "draft_changed") {
+            throw new Error("Not published: the draft changed during the tests.");
+        }
+        throw error;
+    }
 }
 
 const first = await testAndPublish("First version");
@@ -712,9 +720,9 @@ try {
 
 #### Good to know
 
-- **The SDK never resends a write**, except `calls.create`, with its key. The API itself does not recognise a repeated create: after a `FishAudioTimeoutError` or `FishAudioConnectionError`, look whether it exists before you create it again, with the `list` beside the `create`, such as `agents.tools.list()`.
+- **The SDK never resends a write**, except `calls.create`, with its key. Node's fetch itself sends any request once more after a 421 (Misdirected Request), but a 421 means the server did not process the request, so the write still takes effect at most once. The API itself does not recognise a repeated create: after a `FishAudioTimeoutError` or `FishAudioConnectionError`, look whether it exists before you create it again, with the `list` beside the `create`, such as `agents.tools.list()`.
 - **Reads are sent again** after a failed connection, 408, 429 or 5xx (`maxRetries`, 2 by default), but not after a timeout or when the API asks for a wait of more than 60 s (`error.retryAfter`).
-- **`timeoutInSeconds` bounds one attempt**, to the last byte of the response: 240 by default, longer for a few slow operations. Pass it, `maxRetries`, `abortSignal` or `headers` as the last argument of a call, or the first two to `new FishAudioClient()` for all calls of `agents`.
+- **`timeoutInSeconds` bounds one attempt**, to the last byte of the response: 240 by default, longer for a few slow operations. Pass it, `maxRetries`, `abortSignal` or `headers` as the last argument of a call, or the first two to `new FishAudioClient()` for all calls of `agents`. Node's fetch has its own limit, whatever you pass: after 300 s without response headers, or without more of the body, the call fails with `FishAudioTimeoutError`. This can cut `tools.test` short, which may take up to 330 s. To wait longer, raise Node's limits with the `undici` package: `setGlobalDispatcher(new Agent({ headersTimeout: 600_000, bodyTimeout: 600_000 }))`.
 - **`undefined` is left out, `null` is sent** in a JSON body. In a query or an upload, both are left out.
 - **Types** are in one namespace: `import type { agents } from "fish-audio"`, then `agents.AgentConfig`. Where the API has a list of values, the type also takes any other string, so that new values work; a wrong one in a body is answered with a 422 that names the field (`error.errors`).
 - **An endpoint or field your version does not have yet**: `fishAudio.request("GET", "/v1/new/endpoint")`, and `queryParams` and `bodyParams` in the last argument of a call.
