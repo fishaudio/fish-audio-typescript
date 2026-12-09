@@ -527,8 +527,12 @@ await agents.publish(agent_id); // only a published agent takes conversations
 
 const session = await agents.sessions.create({ agent_id });
 console.log(session); // give this to the browser SDK to join
+```
 
-// When you are done:
+When the conversation is over, end the session and delete the agent. A session ended before anyone joined is cancelled.
+
+<!-- example: skip needs the session and agent from the block above -->
+```typescript
 await agents.sessions.end(session.session_id);
 await agents.delete(agent_id);
 ```
