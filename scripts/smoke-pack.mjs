@@ -85,33 +85,39 @@ export async function main(): Promise<void> {
     await client.agents.sessions.create({});
 }
 
+export function unchecked(event: Awaited<ReturnType<typeof unwrap>>): void {
+    if (event.kind === "sms.received") {
+        // @ts-expect-error Without isKnownEvent(), a name does not make the payload a known type.
+        const wrong: CallEndedEvent = event.payload;
+        console.log(wrong);
+    }
+}
+
 // What the three usual sources of a request give: Express, a fetch handler, Node.js.
 export async function webhook(buffer: Buffer, request: Request, incoming: IncomingMessage): Promise<InboundCallResponse> {
     const event = await unwrap(buffer, incoming.headers, { secret: "secret" });
     await verify(await request.arrayBuffer(), request.headers, { secret: ["new", "old"] as const });
     // @ts-expect-error The secret is required.
     await unwrap(await request.arrayBuffer(), request.headers, {});
+    if (!isKnownEvent(event)) {
+        // A newer event: its body is there, untyped.
+        const text: unknown = event.payload.text;
+        console.log(event.kind, event.payload.event, text);
+        return {};
+    }
     switch (event.kind) {
         case "call.ended": {
             const id: string = event.payload.session.session_id;
             // @ts-expect-error A call.ended event has no analysis.
             console.log(id, event.payload.analysis);
+            // A value newer than the SDK still type-checks.
+            const ended: CallEndedEvent = { ...event.payload, ended_reason: "a_reason_from_next_year" };
+            console.log(ended);
             break;
         }
         case "call.inbound":
             return { dynamic_variables: { name: event.payload.call.caller_number } };
-        case "call.analyzed":
-        case "phone_call.dial_finished":
-            break;
-        default: {
-            const name: string = event.kind;
-            const other = event.payload as unknown as { event: string; message: { text: string } };
-            console.log(name, other.message.text);
-        }
     }
-    // A value or a field newer than the SDK still type-checks.
-    const ended: CallEndedEvent = { event: "call.ended", event_id: "e", session: event.kind === "call.ended" ? event.payload.session : ({} as never), ended_reason: "a_reason_from_next_year", llm_endpoint_errors: null };
-    console.log(ended);
     return {};
 }
 `;
@@ -142,11 +148,11 @@ try {
     // skipLibCheck is off so that a type the package needs but does not ship fails here.
     writeFileSync(
         join(dir, "types.cts"),
-        `import fishAudio = require("fish-audio");\nimport type { agents, APICreditResponse, ModelEntity, ModelSample, RealtimeSTTEvent, TTSRequest, voices } from "fish-audio";\nimport webhooks = require("fish-audio/webhooks");\nimport type { CallEndedEvent, InboundCallResponse } from "fish-audio/webhooks";\nimport type { IncomingMessage } from "node:http";\nconst { FishAudioClient, RealtimeEvents, RealtimeSTTError, play } = fishAudio;\nconst { unwrap, verify } = webhooks;\n${usage}`,
+        `import fishAudio = require("fish-audio");\nimport type { agents, APICreditResponse, ModelEntity, ModelSample, RealtimeSTTEvent, TTSRequest, voices } from "fish-audio";\nimport webhooks = require("fish-audio/webhooks");\nimport type { CallEndedEvent, InboundCallResponse } from "fish-audio/webhooks";\nimport type { IncomingMessage } from "node:http";\nconst { FishAudioClient, RealtimeEvents, RealtimeSTTError, play } = fishAudio;\nconst { isKnownEvent, unwrap, verify } = webhooks;\n${usage}`,
     );
     writeFileSync(
         join(dir, "types.mts"),
-        `import { FishAudioClient, RealtimeEvents, RealtimeSTTError, play } from "fish-audio";\nimport type { agents, APICreditResponse, ModelEntity, ModelSample, RealtimeSTTEvent, TTSRequest, voices } from "fish-audio";\nimport { unwrap, verify, type CallEndedEvent, type InboundCallResponse } from "fish-audio/webhooks";\nimport type { IncomingMessage } from "node:http";\n${usage}`,
+        `import { FishAudioClient, RealtimeEvents, RealtimeSTTError, play } from "fish-audio";\nimport type { agents, APICreditResponse, ModelEntity, ModelSample, RealtimeSTTEvent, TTSRequest, voices } from "fish-audio";\nimport { isKnownEvent, unwrap, verify, type CallEndedEvent, type InboundCallResponse } from "fish-audio/webhooks";\nimport type { IncomingMessage } from "node:http";\n${usage}`,
     );
     writeFileSync(
         join(dir, "tsconfig.json"),

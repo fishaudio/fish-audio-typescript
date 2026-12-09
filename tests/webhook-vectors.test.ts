@@ -86,6 +86,15 @@ describe("webhooks", () => {
         await expect(webhooks.verify(raw, signed(raw), { secret: secrets })).rejects.toThrow(/one in the list/);
     });
 
+    it("knows the four events of the API reference, and passes any other one through", async () => {
+        for (const kind of ["call.ended", "call.analyzed", "phone_call.dial_finished", "call.inbound", "sms.received"]) {
+            const raw = Buffer.from(JSON.stringify({ event: kind, new_field: 1 }));
+            const event = await webhooks.unwrap(raw, signed(raw), { secret: "secret" });
+            expect(event).toEqual({ kind, payload: { event: kind, new_field: 1 } });
+            expect(webhooks.isKnownEvent(event)).toBe(kind !== "sms.received");
+        }
+    });
+
     it("reports a signed body that is not UTF-8 as a payload error", async () => {
         const raw = Uint8Array.of(0xff);
         const result = webhooks.verify(raw, signed(raw), { secret: "secret" });

@@ -738,7 +738,7 @@ In a Next.js route handler:
 <!-- example: skip needs a request from the platform -->
 ```typescript
 // app/fish/webhooks/route.ts
-import { unwrap, WebhookSignatureError } from "fish-audio/webhooks";
+import { isKnownEvent, unwrap, WebhookSignatureError } from "fish-audio/webhooks";
 
 export async function POST(req: Request) {
     try {
@@ -746,7 +746,11 @@ export async function POST(req: Request) {
         const event = await unwrap(await req.arrayBuffer(), req.headers, {
             secret: process.env.FISH_WEBHOOK_SECRET!,
         });
-        // Checking kind narrows payload to the type of that event.
+        if (!isKnownEvent(event)) {
+            console.log("newer than this SDK:", event.kind, event.payload); // payload is untyped
+            return new Response(null, { status: 204 });
+        }
+        // After isKnownEvent(), checking kind narrows payload to the type of that event.
         switch (event.kind) {
             case "call.ended":
                 console.log(event.payload.session.session_id, event.payload.ended_reason);
@@ -754,8 +758,6 @@ export async function POST(req: Request) {
             case "call.analyzed":
                 console.log(event.payload.session.session_id, event.payload.analysis.summary);
                 break;
-            default:
-                console.log("not handled:", event.kind); // also an event newer than this SDK
         }
         return new Response(null, { status: 204 });
     } catch (error) {
@@ -770,7 +772,7 @@ In Express 5, with `express.raw()` on these routes and before any `express.json(
 <!-- example: skip needs a web framework and a request from the platform -->
 ```typescript
 import express from "express";
-import { unwrap, verify, WebhookSignatureError, type InboundCallResponse } from "fish-audio/webhooks";
+import { isKnownEvent, unwrap, verify, WebhookSignatureError, type InboundCallResponse } from "fish-audio/webhooks";
 
 const customers: Record<string, string> = { "+15551234567": "Ada" }; // swap for your database
 
@@ -780,7 +782,7 @@ app.use("/fish", express.raw({ type: () => true, limit: "10mb" }));
 
 app.post("/fish/inbound", async (req, res) => {
     const event = await unwrap(req.body, req.headers, { secret: process.env.FISH_INBOUND_SECRET! });
-    if (event.kind !== "call.inbound") {
+    if (!isKnownEvent(event) || event.kind !== "call.inbound") {
         res.json({});
         return;
     }
@@ -802,7 +804,7 @@ app.use("/fish", (error: unknown, _req: express.Request, res: express.Response, 
 app.listen(3000);
 ```
 
-- `unwrap()` returns an event: `kind` is its name, `payload.event`, and `payload` the body as it was sent. Checking `kind` narrows `payload` to `CallEndedEvent`, `CallAnalyzedEvent`, `PhoneCallDialFinishedEvent` or `CallInboundEvent`, which `fish-audio/webhooks` also exports. An event that is newer than your SDK version arrives too, with its name in `kind`; its `payload` has no type (cast it through `unknown` to read it). Answer 2xx to events you do not handle.
+- `unwrap()` returns an event: `kind` is its name, `payload.event`, and `payload` the body as it was sent. `isKnownEvent(event)` is true for `call.ended`, `call.analyzed`, `phone_call.dial_finished` and `call.inbound`; after it, checking `kind` narrows `payload` to `CallEndedEvent`, `CallAnalyzedEvent`, `PhoneCallDialFinishedEvent` or `CallInboundEvent`, which `fish-audio/webhooks` also exports. An event that is newer than your SDK version arrives too, with an untyped `payload`. Answer 2xx to events you do not handle.
 - `verify()` returns the body of a webhook-tool request: the parsed JSON, `null` when it is empty, or the text when its content type is not JSON. The signature covers the body only. Do not rely on a value in the URL of a tool, and prefer POST to GET.
 - `WebhookSignatureError` means that the request is not proven to come from Fish Audio, or is older than 5 minutes. `WebhookPayloadError` means that the signature is right and the body is not what the function reads. Both are a `WebhookError`.
 

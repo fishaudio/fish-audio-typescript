@@ -24,32 +24,45 @@ export type WebhookKind =
 
 /**
  * A verified webhook or inbound-call request: `kind` is its event's name,
- * `payload.event`, and `payload` the body as it was sent. Checking `kind`
+ * `payload.event`, and `payload` the body as it was sent. `isKnownEvent()`
+ * tells a known event from an `OtherWebhookEvent`; after it, checking `kind`
  * narrows `payload` to the type of that event.
  */
-export type WebhookEvent =
+export type WebhookEvent = KnownWebhookEvent | OtherWebhookEvent;
+
+/** An event this version of the SDK has a type for. */
+export type KnownWebhookEvent =
     | { kind: "call.ended"; payload: CallEndedEvent }
     | { kind: "call.analyzed"; payload: CallAnalyzedEvent }
     | { kind: "phone_call.dial_finished"; payload: PhoneCallDialFinishedEvent }
-    | { kind: "call.inbound"; payload: CallInboundEvent }
-    | OtherWebhookEvent;
+    | { kind: "call.inbound"; payload: CallInboundEvent };
 
-/**
- * An event this version of the SDK has no type for, such as one added to the
- * platform later. It arrives like the others, with its name in `kind`.
- * `payload` is typed `never` so that checking `kind` still narrows the known
- * events: TypeScript cannot take their names out of `string`. To read the body
- * of such an event, cast it through `unknown` to a type of your own.
- */
+/** An event this version of the SDK has no type for, such as one added to the platform later. */
 export interface OtherWebhookEvent {
     kind: string;
-    payload: never;
+    payload: { event: string } & Record<string, unknown>;
+}
+
+const KNOWN_EVENTS: ReadonlySet<string> = new Set<KnownWebhookEvent["kind"]>([
+    "call.ended",
+    "call.analyzed",
+    "phone_call.dial_finished",
+    "call.inbound",
+]);
+
+/**
+ * Whether this version of the SDK has a type for the event. Check it before
+ * `kind`: an `OtherWebhookEvent` can have any name, so without this check
+ * TypeScript cannot narrow `payload`.
+ */
+export function isKnownEvent(event: WebhookEvent): event is KnownWebhookEvent {
+    return KNOWN_EVENTS.has(event.kind);
 }
 
 /** What to answer to a `call.inbound` request, as JSON with status 200. */
 export interface InboundCallResponse {
     /** Values for the `{{placeholders}}` in the agent's prompt. */
-    dynamic_variables?: Record<string, string | number | boolean>;
+    dynamic_variables?: Record<string, string | number | boolean> | undefined;
 }
 
 /** The raw request body, before any JSON parsing. A `Buffer` is a `Uint8Array`. */
