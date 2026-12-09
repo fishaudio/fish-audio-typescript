@@ -24,7 +24,15 @@ export async function play(audio: AsyncIterable<Uint8Array>): Promise<void> {
         stdio: ["pipe", "ignore", "pipe"],
     });
 
-    Readable.from(audio).pipe(ffplay.stdin);
+    // An audio stream that fails (a timeout, a lost connection) stops playback
+    // and rejects with its error, instead of being an unhandled error event.
+    let audioError: { error: unknown } | undefined;
+    const source = Readable.from(audio);
+    source.on("error", (error) => {
+        audioError = { error };
+        ffplay.kill();
+    });
+    source.pipe(ffplay.stdin);
 
     const errorChunks: Buffer[] = [];
     ffplay.stderr.on("data", (chunk: Buffer) => {
@@ -33,7 +41,9 @@ export async function play(audio: AsyncIterable<Uint8Array>): Promise<void> {
 
     return new Promise<void>((resolve, reject) => {
         ffplay.on("close", (code: number) => {
-            if (code === 0) {
+            if (audioError != null) {
+                reject(audioError.error);
+            } else if (code === 0) {
                 resolve();
             } else {
                 const error = Buffer.concat(errorChunks).toString();

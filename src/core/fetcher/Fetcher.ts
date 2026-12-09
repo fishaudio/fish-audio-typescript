@@ -118,7 +118,11 @@ export async function fetcherImpl<R = unknown>(args: Fetcher.Args): Promise<APIR
                     args.duplex,
                 ),
             args.maxRetries,
-            (retried) => retried.timer?.stop(),
+            (retried) => {
+                retried.timer?.stop();
+                // Frees the connection; the body of a retried response is not read.
+                retried.response.body?.cancel().catch(() => {});
+            },
         );
     } catch (error) {
         if (args.abortSignal?.aborted) {
@@ -141,9 +145,12 @@ export async function fetcherImpl<R = unknown>(args: Fetcher.Args): Promise<APIR
             // applies to each wait for the next piece of data instead.
             timer?.stop();
             const body =
-                timer != null && response.body != null
-                    ? limitEachRead(response.body, timer, () =>
-                          (args.streamTimeoutError ?? defaultStreamTimeoutError)(rawResponse),
+                timer != null && response.body != null && typeof response.body.getReader === "function"
+                    ? limitEachRead(
+                          response.body,
+                          timer,
+                          // Bound here, so the stream does not keep the request (and its upload) alive.
+                          bindTimeoutError(args.streamTimeoutError ?? defaultStreamTimeoutError, rawResponse),
                       )
                     : response.body;
             return { ok: true, body: body as R, headers: response.headers, rawResponse };
@@ -187,6 +194,10 @@ function defaultStreamTimeoutError(): unknown {
     return new DOMException("The request timed out.", "TimeoutError");
 }
 
+function bindTimeoutError(make: (rawResponse: RawResponse) => unknown, rawResponse: RawResponse): () => unknown {
+    return () => make(rawResponse);
+}
+
 /**
  * `body`, with `timer` running only while a read waits for data from the
  * server: a slow consumer is not timed. When it fires, the request is aborted
@@ -197,10 +208,17 @@ function limitEachRead(
     timer: RequestTimer,
     timeoutError: () => unknown,
 ): ReadableStream<Uint8Array> {
-    const reader = body.getReader();
+    // Taken at the first read, so a stream that is never read stays as the
+    // response's own body, which is released with it.
+    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
     return new ReadableStream<Uint8Array>(
         {
             async pull(controller) {
+                if (reader == null) {
+                    reader = body.getReader();
+                    // An abort while nobody reads still reaches the stream.
+                    reader.closed.catch((error) => controller.error(timer.fired ? timeoutError() : error));
+                }
                 timer.start();
                 try {
                     const { done, value } = await reader.read();
@@ -217,7 +235,7 @@ function limitEachRead(
             },
             cancel(reason) {
                 timer.stop();
-                return reader.cancel(reason);
+                return reader != null ? reader.cancel(reason) : body.cancel(reason);
             },
         },
         // No read ahead: `pull` runs only when the consumer asks for data.
