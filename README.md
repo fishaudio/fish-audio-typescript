@@ -3,9 +3,9 @@
   <img alt="Fish Audio TypeScript SDK" src="https://raw.githubusercontent.com/fishaudio/fish-audio-typescript/refs/heads/main/.github/assets/banner-light.svg" />
 </picture>
 
-# Fish Audio Typescript SDK
+# Fish Audio TypeScript SDK
 
-To provide convenient Typescript program integration for [https://docs.fish.audio](https://docs.fish.audio)
+The official TypeScript library for the [Fish Audio API](https://docs.fish.audio).
 
 ## Install
 
@@ -988,4 +988,4 @@ fishAudio.speechToText.convertRealtime({}, audio, { headers: { traceparent } });
 
 ## License
 
-This project is licensed under the Apache-2.0 License - see the [LICENSE](LICENSE) file for details.
+This project is licensed under the Apache-2.0 License - see the [LICENSE](https://github.com/fishaudio/fish-audio-typescript/blob/main/LICENSE) file for details.
