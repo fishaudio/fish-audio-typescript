@@ -3,9 +3,11 @@ import * as core from "../../core/index.js";
 import { httpErrorMessage, withResponse } from "../../errors/httpErrorMessage.js";
 
 /**
- * HTTP 429: rate limited. The SDK has already retried an HTTP request
- * (`maxRetries`, 2 by default); it does not retry a refused realtime connection
- * or a write under `client.agents` other than `calls.create()`.
+ * HTTP 429: rate limited. The SDK may have sent the request again before it
+ * throws this (`maxRetries`, 2 by default). In `client.agents` and
+ * `client.request()` it does so only for reads and `calls.create()`, and not
+ * when the API asks for a wait of more than 60 s. A refused realtime
+ * connection is never retried.
  */
 export class TooManyRequestsError extends errors.FishAudioError {
     constructor(body?: unknown, rawResponse?: core.RawResponse) {

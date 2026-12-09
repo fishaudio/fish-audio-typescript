@@ -8,7 +8,7 @@
 import { createServer, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { FishAudioClient, FishAudioTimeoutError } from "../src/index.js";
+import { FishAudioClient, FishAudioTimeoutError, ServerError } from "../src/index.js";
 
 type Reply = (res: ServerResponse, attempt: number) => void;
 
@@ -89,4 +89,17 @@ it("each attempt has its own timer", async () => {
     expect(error).toBeInstanceOf(FishAudioTimeoutError);
     expect(attempts).toBe(2);
     expect(elapsed).toBeGreaterThanOrEqual(1_600);
+});
+
+it("an error status whose body stalls is reported, with the timeout as cause, and not sent again", async () => {
+    reply = (res) => {
+        res.writeHead(503, { "content-type": "application/json", "content-length": "1000" });
+        res.flushHeaders();
+    };
+    const client = new FishAudioClient({ apiKey: "key", baseUrl, timeoutInSeconds: 1 });
+    const error = await client.agents.sessions.list({ agent_id: "agent" }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ServerError);
+    expect((error as ServerError).statusCode).toBe(503);
+    expect((error as Error).cause).toBeInstanceOf(FishAudioTimeoutError);
+    expect(attempts).toBe(1);
 });

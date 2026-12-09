@@ -176,7 +176,15 @@ export class HttpClient {
                 if (response.ok) {
                     throw readError;
                 }
-                return { response, body: new ArrayBuffer(0), readError };
+                // A timeout while reading an error's body is still a timeout: the
+                // status error carries it as its cause, and is not sent again.
+                const late = timedOut
+                    ? `did not answer within ${seconds} s`
+                    : nodeTimeout(readError) && `${nodeTimeout(readError)} within the limit of Node's fetch`;
+                const cause = late
+                    ? withCause(new FishAudioTimeoutError(`${endpoint(operation)} ${late}.`), readError)
+                    : readError;
+                return { response, body: new ArrayBuffer(0), readError: cause };
             }
         } catch (cause) {
             throwIfAborted(caller);
@@ -407,6 +415,10 @@ function errorBody(body: ArrayBuffer): unknown {
 /** How long to wait before sending again, in milliseconds; `undefined` when it must not be sent again. */
 function retryDelay(error: unknown, { retry }: Operation, retries: number): number | undefined {
     if (!(error instanceof FishAudioError)) {
+        return undefined;
+    }
+    if (error.cause instanceof FishAudioTimeoutError) {
+        // The response came, but its body did not within the timeout.
         return undefined;
     }
     const { statusCode: status = 0, reason, retryAfter } = error;

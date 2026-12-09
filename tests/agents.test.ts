@@ -85,7 +85,11 @@ describe("client.agents: what is sent again", () => {
             answer(json(503, {}, { "retry-after": "Wed Dec  9 07:31:53 2026" }));
             await expect(client.agents.sessions.get("s", {}, { maxRetries: 0 })).rejects.toMatchObject({ retryAfter: 10 });
         } finally {
-            process.env.TZ = zone;
+            if (zone === undefined) {
+                delete process.env.TZ;
+            } else {
+                process.env.TZ = zone;
+            }
         }
     });
 
