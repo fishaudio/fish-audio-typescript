@@ -511,7 +511,7 @@ What the docs call a conversation is a `session` here. `sessions.create` returns
 
 #### A first agent
 
-The shortest path to a conversation: an agent, published, and a session that a browser joins.
+The shortest path from nothing to a conversation: an agent, live, and a session a browser can join.
 
 <!-- example: skip creates an agent, which stays when it stops halfway -->
 ```typescript
@@ -525,18 +525,17 @@ const { agent_id } = await agents.create({
 });
 await agents.publish(agent_id); // only a published agent takes conversations
 
-// Return this to a browser: the web SDK joins with it (see "Let a user talk to it").
 const session = await agents.sessions.create({ agent_id });
-console.log(session.session_id, session.token);
+console.log(session); // give this to the browser SDK to join
 
-// Clean up.
+// When you are done:
 await agents.sessions.end(session.session_id);
 await agents.delete(agent_id);
 ```
 
 #### The life of an agent
 
-Changes go to a draft. `publish` puts the draft live, and only a published agent takes conversations. This script tests the draft, publishes it, changes it, goes back, and deletes everything. Test runs are billed.
+Changes to its `config` go to a draft. `publish` puts the draft live, and only a published agent takes conversations. This script tests the draft, publishes it, changes it, goes back, and deletes everything. If it stops halfway, what it made stays. Test runs are billed.
 
 <!-- example: skip creates an agent and other resources, which stay when it stops halfway -->
 ```typescript
@@ -638,7 +637,7 @@ await agents.tools.delete(tool.tool_id);
 await agents.knowledge.sources.delete(source.knowledge_source_id);
 ```
 
-Conversations and test runs stay; they cannot be deleted.
+Deleting an agent does not delete its conversations or test runs.
 
 #### Let a user talk to it
 
@@ -706,26 +705,29 @@ for await (const { session_id, status } of sessions) {
 }
 ```
 
-A recording has a `status`. Only a `complete` one has audio, one track per speaker:
+A recording has a `status` and a track each for the agent and the user. A track that was saved has a `url`, also when the recording as a whole `failed`:
 
 <!-- example: skip needs a session with a recording -->
 ```typescript
+import { writeFile } from "node:fs/promises";
+
 const sessionId = "sess_..."; // from the list above
 const recording = await fishAudio.agents.sessions.getRecording(sessionId);
-if (recording.status === "complete") {
-    for (const { role, url } of recording.tracks) {
-        if (url) {
-            console.log(role, url); // "agent" or "user"; the link expires
+console.log(recording.status, recording.error_code); // "processing": ask again later
+for (const [number, { role, url }] of recording.tracks.entries()) {
+    if (url) {
+        // the link expires
+        const audio = await fetch(url);
+        if (!audio.ok) {
+            throw new Error(`Download failed: HTTP ${audio.status}`);
         }
+        const file = `${sessionId}-${number}-${role}.ogg`;
+        await writeFile(file, Buffer.from(await audio.arrayBuffer()));
     }
-} else {
-    // "processing": ask again later.
-    // "failed": there is no audio, for example because nobody joined.
-    console.log(recording.status, recording.error_code);
 }
 ```
 
-With recording switched off in the agent (`conversation.record_audio`), the call throws a `NotFoundError`.
+For a conversation that was not recorded (`conversation.record_audio` in the agent, or `record_audio` in `sessions.create`), the call throws a `NotFoundError`.
 
 #### Call a phone number
 
@@ -771,7 +773,7 @@ try {
 - **Options go in the last argument of a call**: `timeoutInSeconds`, `maxRetries`, `abortSignal` or `headers`. Pass the first two to `new FishAudioClient()` for all calls of `agents`.
 - **Node's fetch stops waiting after 300 s**, whatever `timeoutInSeconds` says: 300 s without response headers, or without more of the body, ends the call with `FishAudioTimeoutError`. This can cut `tools.test` short, which may take up to 330 s. To wait longer, raise Node's limits with the `undici` package: `setGlobalDispatcher(new Agent({ headersTimeout: 600_000, bodyTimeout: 600_000 }))`.
 - **`undefined` is left out, `null` is sent** in a JSON body. In a query or an upload, both are left out.
-- **Types** are in one namespace: `import type { agents } from "fish-audio"`, then `agents.AgentConfig`. Where the API has a list of values, the type also takes any other string, so that new values work; a wrong one in a body is answered with a 422 that names the field (`error.errors`).
+- **Types** are in one namespace: `import type { agents } from "fish-audio"`, then `agents.AgentConfig`. Where the API has a list of values, most types also take any other string, so that new values work; a wrong one in a body is answered with a 422 that names the field (`error.errors`).
 - **An endpoint or field your version does not have yet**: `fishAudio.request("GET", "/v1/new/endpoint")`, and `queryParams` and `bodyParams` in the last argument of a call.
 
 The [Agents guide](https://docs.fish.audio/agents/overview) on docs.fish.audio explains prompts, voices, tools, knowledge and phone numbers, with every option of the API.
