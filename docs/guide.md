@@ -1,6 +1,6 @@
 # Fish Audio TypeScript SDK guide
 
-Everything the [README](https://github.com/fishaudio/fish-audio-typescript#readme) leaves out: every feature with working examples. The generated [API reference](https://docs.fish.audio/api-reference/sdk/javascript/api-reference) is on the docs site.
+The full guide to the SDK: every feature with working examples. The [README](https://github.com/fishaudio/fish-audio-typescript#readme) is the short version. The generated [API reference](https://docs.fish.audio/api-reference/sdk/javascript/api-reference) is on the docs site.
 
 **Contents:** [Install](#install) · [Usage](#usage) · [Text to speech](#text-to-speech) · [Speech to text](#speech-to-text-asr) · [Voices](#voices) · [User](#user) · [Agents](#agents) · [Webhooks](#webhooks) · [Errors](#errors) · [Trace IDs](#trace-ids) · [Tracing](#tracing)
 

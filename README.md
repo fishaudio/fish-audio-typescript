@@ -12,7 +12,7 @@
 
 The official TypeScript library for the [Fish Audio](https://fish.audio/?utm_source=sdk_readme&utm_medium=referral&utm_campaign=typescript&utm_content=intro) API: text-to-speech, speech-to-text, voice cloning and voice agents. Works in Node.js 20+ with ES modules and CommonJS.
 
-**[Docs](https://docs.fish.audio/developer-guide/sdk-guide/quickstart?utm_source=sdk_readme&utm_medium=referral&utm_campaign=typescript&utm_content=nav)** · [SDK guide](https://github.com/fishaudio/fish-audio-typescript/blob/main/docs/guide.md) · [API reference](https://docs.fish.audio/api-reference/sdk/javascript/api-reference?utm_source=sdk_readme&utm_medium=referral&utm_campaign=typescript&utm_content=nav) · [Get an API key](https://fish.audio/app/api-keys/?utm_source=sdk_readme&utm_medium=referral&utm_campaign=typescript&utm_content=nav) · [Examples](https://github.com/fishaudio/fish-audio-typescript/tree/main/examples) · [Discord](https://discord.gg/dF9Db2Tt3Y)
+**[Docs](https://docs.fish.audio/developer-guide/sdk-guide/quickstart?utm_source=sdk_readme&utm_medium=referral&utm_campaign=typescript&utm_content=nav)** · [SDK guide](https://github.com/fishaudio/fish-audio-typescript/blob/main/docs/guide.md) · [API reference](https://docs.fish.audio/api-reference/sdk/javascript/api-reference?utm_source=sdk_readme&utm_medium=referral&utm_campaign=typescript&utm_content=nav) · [Get an API key](https://fish.audio/app/api-keys/?utm_source=sdk_readme&utm_medium=referral&utm_campaign=typescript&utm_content=nav) · [Migrate from ElevenLabs](https://docs.fish.audio/developer-guide/compat/migrate-from-elevenlabs?utm_source=sdk_readme&utm_medium=referral&utm_campaign=typescript&utm_content=nav) · [Discord](https://discord.gg/dF9Db2Tt3Y)
 
 > **New: [S3 Pro](https://fish.audio/s3-pro/?utm_source=sdk_readme&utm_medium=referral&utm_campaign=typescript&utm_content=promo)**, our newest text-to-speech model, is the default in this SDK. Leave the model out and you get it.
 
@@ -41,33 +41,39 @@ const audio = await fishAudio.textToSpeech.convert({ text: "Hello, world!" });
 await writeFile("output.mp3", Buffer.from(await new Response(audio).arrayBuffer()));
 ```
 
-The [SDK guide](https://github.com/fishaudio/fish-audio-typescript/blob/main/docs/guide.md#usage) has the other ways to pass the key, a custom base URL, and how to play the audio.
+Save it as `hello.mjs` and run `node hello.mjs`.
+
+S3 Pro uses API credit, and on a $0 balance the call above answers `402`. To try it for free, pass the model as the second argument, `convert(request, "s3-pro-free")`: the same model, free under fair-use limits.
+
+The [SDK guide](https://github.com/fishaudio/fish-audio-typescript/blob/main/docs/guide.md#usage) covers other ways to pass the key and a custom base URL; [Text to speech](https://github.com/fishaudio/fish-audio-typescript/blob/main/docs/guide.md#text-to-speech) shows how to play the audio.
 
 ## Building with an AI coding assistant?
 
-Give your assistant the Fish Audio skill, so it writes current, correct SDK code:
+Give your assistant the Fish Audio docs skills, which describe this SDK and the API:
 
 ```bash
 npx skills add https://docs.fish.audio
 ```
 
-Or point it at [docs.fish.audio/llms.txt](https://docs.fish.audio/llms.txt). An [MCP server](https://docs.fish.audio/overview/mcp?utm_source=sdk_readme&utm_medium=referral&utm_campaign=typescript&utm_content=ai) is also available.
+Or point it at [docs.fish.audio/llms.txt](https://docs.fish.audio/llms.txt), or connect it to the docs MCP server at `https://docs.fish.audio/mcp`.
 
 ## What you can do
 
-| | In this SDK | Read more |
+| Feature | In this SDK | Read more |
 |---|---|---|
-| Text-to-speech | `textToSpeech.convert()` | [Guide](https://github.com/fishaudio/fish-audio-typescript/blob/main/docs/guide.md#text-to-speech) · [Docs](https://docs.fish.audio/features/text-to-speech?utm_source=sdk_readme&utm_medium=referral&utm_campaign=typescript&utm_content=features) |
-| Speech-to-text | `speechToText.convert()` | [Guide](https://github.com/fishaudio/fish-audio-typescript/blob/main/docs/guide.md#speech-to-text-asr) · [Docs](https://docs.fish.audio/features/speech-to-text?utm_source=sdk_readme&utm_medium=referral&utm_campaign=typescript&utm_content=features) |
-| Real-time streaming | `textToSpeech.convertRealtime()`, `speechToText.convertRealtime()` | [Guide](https://github.com/fishaudio/fish-audio-typescript/blob/main/docs/guide.md#websocket) · [Docs](https://docs.fish.audio/features/text-to-speech/realtime?utm_source=sdk_readme&utm_medium=referral&utm_campaign=typescript&utm_content=features) |
-| Voice cloning | `voices.ivc.create()` | [Guide](https://github.com/fishaudio/fish-audio-typescript/blob/main/docs/guide.md#voices) · [Docs](https://docs.fish.audio/features/voice-cloning?utm_source=sdk_readme&utm_medium=referral&utm_campaign=typescript&utm_content=features) |
+| Text-to-speech | `fishAudio.textToSpeech.convert()` | [Guide](https://github.com/fishaudio/fish-audio-typescript/blob/main/docs/guide.md#text-to-speech) · [Docs](https://docs.fish.audio/features/text-to-speech?utm_source=sdk_readme&utm_medium=referral&utm_campaign=typescript&utm_content=features) |
+| Speech-to-text | `fishAudio.speechToText.convert()` | [Guide](https://github.com/fishaudio/fish-audio-typescript/blob/main/docs/guide.md#speech-to-text-asr) · [Docs](https://docs.fish.audio/features/speech-to-text?utm_source=sdk_readme&utm_medium=referral&utm_campaign=typescript&utm_content=features) |
+| Real-time text-to-speech | `fishAudio.textToSpeech.convertRealtime()` | [Guide](https://github.com/fishaudio/fish-audio-typescript/blob/main/docs/guide.md#websocket) · [Docs](https://docs.fish.audio/features/text-to-speech/realtime?utm_source=sdk_readme&utm_medium=referral&utm_campaign=typescript&utm_content=features) |
+| Real-time speech-to-text | `fishAudio.speechToText.convertRealtime()` | [Guide](https://github.com/fishaudio/fish-audio-typescript/blob/main/docs/guide.md#realtime) · [Docs](https://docs.fish.audio/features/speech-to-text/realtime?utm_source=sdk_readme&utm_medium=referral&utm_campaign=typescript&utm_content=features) |
+| Voice cloning and your voices | `fishAudio.voices.ivc.create()`, `fishAudio.voices.search()` | [Guide](https://github.com/fishaudio/fish-audio-typescript/blob/main/docs/guide.md#voices) · [Docs](https://docs.fish.audio/features/voice-cloning?utm_source=sdk_readme&utm_medium=referral&utm_campaign=typescript&utm_content=features) |
 | Voice agents | `fishAudio.agents` | [Guide](https://github.com/fishaudio/fish-audio-typescript/blob/main/docs/guide.md#agents) · [Docs](https://docs.fish.audio/agents/overview?utm_source=sdk_readme&utm_medium=referral&utm_campaign=typescript&utm_content=features) |
-| Webhooks from your agents | `fish-audio/webhooks` | [Guide](https://github.com/fishaudio/fish-audio-typescript/blob/main/docs/guide.md#webhooks) · [Docs](https://docs.fish.audio/agents/monitor/webhooks?utm_source=sdk_readme&utm_medium=referral&utm_campaign=typescript&utm_content=features) |
-| Errors, trace IDs, tracing | `FishAudioError` and its subclasses | [Guide](https://github.com/fishaudio/fish-audio-typescript/blob/main/docs/guide.md#errors) |
+| Verify agent webhooks and tool requests | `fish-audio/webhooks` | [Guide](https://github.com/fishaudio/fish-audio-typescript/blob/main/docs/guide.md#webhooks) · [Docs](https://docs.fish.audio/agents/monitor/webhooks?utm_source=sdk_readme&utm_medium=referral&utm_campaign=typescript&utm_content=features) |
+| Account credit | `fishAudio.user.get_api_credit()` | [Guide](https://github.com/fishaudio/fish-audio-typescript/blob/main/docs/guide.md#user) |
+| Errors, trace IDs, tracing | `FishAudioError` and its subclasses | [Errors](https://github.com/fishaudio/fish-audio-typescript/blob/main/docs/guide.md#errors) · [Tracing](https://github.com/fishaudio/fish-audio-typescript/blob/main/docs/guide.md#tracing) · [Docs](https://docs.fish.audio/api-reference/errors?utm_source=sdk_readme&utm_medium=referral&utm_campaign=typescript&utm_content=features) |
 
 ## Coming from ElevenLabs?
 
-The [migration guide](https://docs.fish.audio/developer-guide/compat/migrate-from-elevenlabs?utm_source=sdk_readme&utm_medium=referral&utm_campaign=typescript&utm_content=migrate) moves ElevenLabs API code over by changing the base URL and key, with a voice and model mapping.
+The [migration guide](https://docs.fish.audio/developer-guide/compat/migrate-from-elevenlabs?utm_source=sdk_readme&utm_medium=referral&utm_campaign=typescript&utm_content=migrate) shows how to run your existing ElevenLabs code on Fish Audio by changing the base URL and API key.
 
 ## Contributing · Support · License
 
