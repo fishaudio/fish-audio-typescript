@@ -45,6 +45,9 @@ export async function play(audio: AsyncIterable<Uint8Array>): Promise<void> {
 
     return new Promise<void>((resolve, reject) => {
         ffplay.on("close", (code: number) => {
+            // Also when ffplay exits early: stop reading the audio, which
+            // cancels the stream and its request.
+            source.destroy();
             if (audioError != null) {
                 reject(audioError.error);
             } else if (code === 0) {

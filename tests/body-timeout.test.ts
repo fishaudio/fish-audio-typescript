@@ -1,8 +1,8 @@
 /// <reference types="node" />
 /**
  * `timeoutInSeconds` once the response headers have arrived: a body that is
- * read whole is read within the same timeout, and a streamed body may take
- * longer in total as long as no single wait for data exceeds the timeout.
+ * read whole is read within the same timeout, and the audio stream may take
+ * longer than the timeout in total.
  */
 import { createServer, type Server, type ServerResponse } from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -63,16 +63,10 @@ describe("timeoutInSeconds after the response headers", () => {
         );
     });
 
-    it("lets audio stream for longer than the timeout while data keeps arriving", async () => {
+    it("lets audio stream for longer than the timeout", async () => {
         // About 1.2 s in all, one chunk every 0.2 s, with a 0.8 s timeout.
         const client = new FishAudioClient({ apiKey: "key", baseUrl: `${base}/audio/?gap=200` });
         const audio = await client.textToSpeech.convert({ text: "hi" }, "s3-pro", { timeoutInSeconds: 0.8 });
         expect(await readAll(audio)).toBe(60);
-    });
-
-    it("fails an audio stream when no data arrives within the timeout", async () => {
-        const client = new FishAudioClient({ apiKey: "key", baseUrl: `${base}/audio/?gap=1500` });
-        const audio = await client.textToSpeech.convert({ text: "hi" }, "s3-pro", { timeoutInSeconds: 0.5 });
-        await expect(readAll(audio)).rejects.toBeInstanceOf(FishAudioTimeoutError);
     });
 });

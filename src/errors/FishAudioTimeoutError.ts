@@ -3,8 +3,9 @@ import { FishAudioError } from "./FishAudioError.js";
 
 /**
  * A request did not complete within its timeout (`timeoutInSeconds`, 240 s by
- * default): its response, body included, or for streamed audio, the next piece
- * of audio. `name` is `"TimeoutError"`, as for a signal from `AbortSignal.timeout()`.
+ * default): its response, body included; for the audio stream of
+ * `textToSpeech.convert()`, its response headers. `name` is `"TimeoutError"`,
+ * as for a signal from `AbortSignal.timeout()`.
  */
 export class FishAudioTimeoutError extends FishAudioError {
     constructor(message: string, rawResponse?: core.RawResponse) {

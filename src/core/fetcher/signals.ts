@@ -4,8 +4,7 @@ export class RequestTimedOut {}
 /**
  * The SDK's request timeout for one attempt. `signal` aborts when the timer
  * fires, with the reason `AbortSignal.timeout()` gives, so `fetch` and a body
- * being read reject with an error named "TimeoutError". It can be started again
- * after a stop, to limit each wait for a streamed body; once fired, it stays fired.
+ * being read reject with an error named "TimeoutError". Once fired, it stays fired.
  */
 export class RequestTimer {
     readonly signal: AbortSignal;

@@ -45,10 +45,7 @@ export declare namespace TextToSpeech {
     }
 
     export interface RequestOptions {
-        /**
-         * The maximum time to wait for the response headers, and then for each
-         * next piece of audio, in seconds. Defaults to 240.
-         */
+        /** The maximum time to wait for the response headers, in seconds; the audio stream after them has no limit of its own. Defaults to 240. */
         timeoutInSeconds?: number;
         /** The number of times to retry the request. Defaults to 2. */
         maxRetries?: number;
@@ -119,11 +116,6 @@ export class TextToSpeech {
             body: body,
             responseType: "streaming",
             timeoutMs: requestOptions?.timeoutInSeconds != null ? requestOptions.timeoutInSeconds * 1000 : 240000,
-            streamTimeoutError: (rawResponse) =>
-                new errors.FishAudioTimeoutError(
-                    "Timeout exceeded when calling POST /v1/tts: no audio arrived within the timeout.",
-                    rawResponse,
-                ),
             ...(requestOptions?.maxRetries != null ? { maxRetries: requestOptions.maxRetries } : {}),
             ...(requestOptions?.abortSignal != null ? { abortSignal: requestOptions.abortSignal } : {}),
         });

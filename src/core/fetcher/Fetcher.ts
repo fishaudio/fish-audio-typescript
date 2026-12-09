@@ -9,9 +9,9 @@ import { getFetchFn } from "./getFetchFn.js";
 import { getRequestBody } from "./getRequestBody.js";
 import { getResponseBody } from "./getResponseBody.js";
 import { makeRequest, type RequestAttempt } from "./makeRequest.js";
-import { abortRawResponse, type RawResponse, toRawResponse, unknownRawResponse } from "./RawResponse.js";
+import { abortRawResponse, toRawResponse, unknownRawResponse } from "./RawResponse.js";
 import { requestWithRetries } from "./requestWithRetries.js";
-import { RequestTimedOut, type RequestTimer } from "./signals.js";
+import { RequestTimedOut } from "./signals.js";
 
 export type FetchFunction = <R = unknown>(args: Fetcher.Args) => Promise<APIResponse<R, Fetcher.Error>>;
 
@@ -31,12 +31,6 @@ export declare namespace Fetcher {
         responseType?: "json" | "blob" | "sse" | "streaming" | "text" | "arrayBuffer" | "binary-response";
         duplex?: "half";
         endpointMetadata?: EndpointMetadata;
-        /**
-         * The error a streamed body (`responseType` "streaming" or "sse") fails
-         * with when no data arrives within `timeoutMs`. Defaults to a
-         * `DOMException` named "TimeoutError".
-         */
-        streamTimeoutError?: (rawResponse: RawResponse) => unknown;
     }
 
     export type Error = FailedStatusCodeError | NonJsonError | TimeoutError | UnknownError;
@@ -144,19 +138,11 @@ export async function fetcherImpl<R = unknown>(args: Fetcher.Args): Promise<APIR
     const rawResponse = toRawResponse(response);
     if (response.status >= 200 && response.status < 400) {
         if (args.responseType === "streaming" || args.responseType === "sse") {
-            // A stream can be long, so it has no total limit: the timeout
-            // applies to each wait for the next piece of data instead.
+            // A stream can be long, so the timeout ends with the headers, and
+            // the body is handed over as it is: the runtime's own limit
+            // between chunks applies (on Node.js, undici's 300 s `bodyTimeout`).
             timer?.stop();
-            const body =
-                timer != null && response.body != null && typeof response.body.getReader === "function"
-                    ? limitEachRead(
-                          response.body,
-                          timer,
-                          // Bound here, so the stream does not keep the request (and its upload) alive.
-                          bindTimeoutError(args.streamTimeoutError ?? defaultStreamTimeoutError, rawResponse),
-                      )
-                    : response.body;
-            return { ok: true, body: body as R, headers: response.headers, rawResponse };
+            return { ok: true, body: response.body as R, headers: response.headers, rawResponse };
         }
         // A body that is read whole is read within the same timeout as the
         // request: the timer stops once it has arrived.
@@ -191,58 +177,6 @@ export async function fetcherImpl<R = unknown>(args: Fetcher.Args): Promise<APIR
         timer?.stop();
     }
     return { ok: false, error: { reason: "status-code", statusCode: response.status, body }, rawResponse };
-}
-
-function defaultStreamTimeoutError(): unknown {
-    return new DOMException("The request timed out.", "TimeoutError");
-}
-
-function bindTimeoutError(make: (rawResponse: RawResponse) => unknown, rawResponse: RawResponse): () => unknown {
-    return () => make(rawResponse);
-}
-
-/**
- * `body`, with `timer` running only while a read waits for data from the
- * server: a slow consumer is not timed. When it fires, the request is aborted
- * and the stream fails with `timeoutError()`.
- */
-function limitEachRead(
-    body: ReadableStream<Uint8Array>,
-    timer: RequestTimer,
-    timeoutError: () => unknown,
-): ReadableStream<Uint8Array> {
-    // Taken at once: an unlocked body of a response nobody holds can be
-    // cancelled when the response is garbage-collected (undici).
-    const reader = body.getReader();
-    return new ReadableStream<Uint8Array>(
-        {
-            start(controller) {
-                // An abort while nobody reads still reaches the stream.
-                reader.closed.catch((error) => controller.error(timer.fired ? timeoutError() : error));
-            },
-            async pull(controller) {
-                timer.start();
-                try {
-                    const { done, value } = await reader.read();
-                    if (done) {
-                        controller.close();
-                    } else {
-                        controller.enqueue(value);
-                    }
-                } catch (error) {
-                    controller.error(timer.fired ? timeoutError() : error);
-                } finally {
-                    timer.stop();
-                }
-            },
-            cancel(reason) {
-                timer.stop();
-                return reader.cancel(reason);
-            },
-        },
-        // No read ahead: `pull` runs only when the consumer asks for data.
-        { highWaterMark: 0 },
-    );
 }
 
 /** A caller's abort, reported as it always has been. */
