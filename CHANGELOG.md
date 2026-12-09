@@ -3,6 +3,16 @@
 All notable changes to the `fish-audio` npm package are listed here.
 This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a minor version may contain breaking changes; they are listed under "Upgrade notes".
 
+## [Unreleased]
+
+### Fixes
+
+- **`timeoutInSeconds` now also covers the response body.** It stopped applying once the response status and headers had arrived, so a server that sent headers and then stalled kept `voices.*`, `speechToText.convert()`, `user.*` and `voices.ivc.create()` waiting, and kept the audio stream of `textToSpeech.convert()` waiting. On Node.js the call ended only after 300 s, when Node's own body limit gave a plain `FishAudioError` or, for audio, a `TypeError` with the message `terminated`; in browsers, Deno and Bun it could wait forever. Now a call that returns a result reads the body within the same timeout as the request and throws `FishAudioTimeoutError` when it runs out. Audio has no total limit, so long audio is never cut: after the headers, the timeout limits each wait for the next piece of audio, and the stream fails with `FishAudioTimeoutError` when none arrives in time. The time your code takes between reads does not count. An error response whose body stalls still throws the error for its status, with the timeout as `cause`. Each retry still starts its own timer.
+
+### Upgrade notes
+
+- **A response body that takes longer than the time left in `timeoutInSeconds` now fails with `FishAudioTimeoutError`.** This includes a `textToSpeech.convert()` stream that sends no audio for `timeoutInSeconds` (240 s by default). In our measurements the API sent the first audio with the headers and never paused for more than 0.8 s, also over 81 s of audio, so only a stalled connection or a very small `timeoutInSeconds` is affected. Pass a larger `timeoutInSeconds` if you need more.
+
 ## [0.10.0] - 2026-12-09
 
 ### Fixes
