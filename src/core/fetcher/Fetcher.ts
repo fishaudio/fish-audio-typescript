@@ -8,7 +8,8 @@ import { getErrorResponseBody } from "./getErrorResponseBody.js";
 import { getFetchFn } from "./getFetchFn.js";
 import { getRequestBody } from "./getRequestBody.js";
 import { getResponseBody } from "./getResponseBody.js";
-import { makeRequest } from "./makeRequest.js";
+import { isResponseWithBody } from "./ResponseWithBody.js";
+import { makeRequest, type RequestAttempt } from "./makeRequest.js";
 import { abortRawResponse, toRawResponse, unknownRawResponse } from "./RawResponse.js";
 import { requestWithRetries } from "./requestWithRetries.js";
 import { RequestTimedOut } from "./signals.js";
@@ -96,9 +97,9 @@ export async function fetcherImpl<R = unknown>(args: Fetcher.Args): Promise<APIR
     });
     const fetchFn = await getFetchFn();
 
-    let response: Response;
+    let attempt: RequestAttempt;
     try {
-        response = await requestWithRetries(
+        attempt = await requestWithRetries(
             async () =>
                 makeRequest(
                     fetchFn,
@@ -112,6 +113,17 @@ export async function fetcherImpl<R = unknown>(args: Fetcher.Args): Promise<APIR
                     args.duplex,
                 ),
             args.maxRetries,
+            (retried) => {
+                retried.timer?.stop();
+                // Frees the connection; the body of a retried response is not read.
+                const body: unknown = retried.response.body;
+                if (typeof (body as ReadableStream | null)?.cancel === "function") {
+                    (body as ReadableStream).cancel().catch(() => {});
+                } else if (typeof (body as { destroy?: unknown } | null)?.destroy === "function") {
+                    // A Node.js stream, as node-fetch returns.
+                    (body as { destroy: () => void }).destroy();
+                }
+            },
         );
     } catch (error) {
         if (args.abortSignal?.aborted) {
@@ -126,8 +138,23 @@ export async function fetcherImpl<R = unknown>(args: Fetcher.Args): Promise<APIR
 
     // The response is kept from here on, so a body that cannot be read still
     // reports the status and headers.
+    const { response, timer } = attempt;
     const rawResponse = toRawResponse(response);
     if (response.status >= 200 && response.status < 400) {
+        if (args.responseType === "streaming" || args.responseType === "sse") {
+            // A stream can be long, so the timeout ends with the headers, and
+            // the body is handed over as it is: the runtime's own limit
+            // between chunks applies (on Node.js, undici's 300 s `bodyTimeout`).
+            timer?.stop();
+            return {
+                ok: true,
+                body: (isResponseWithBody(response) ? response.body : undefined) as R,
+                headers: response.headers,
+                rawResponse,
+            };
+        }
+        // A body that is read whole is read within the same timeout as the
+        // request: the timer stops once it has arrived.
         try {
             return {
                 ok: true,
@@ -139,16 +166,25 @@ export async function fetcherImpl<R = unknown>(args: Fetcher.Args): Promise<APIR
             if (args.abortSignal?.aborted) {
                 return userAborted();
             }
+            if (timer?.fired) {
+                return { ok: false, error: { reason: "timeout" }, rawResponse };
+            }
             return unknownError(error);
+        } finally {
+            timer?.stop();
         }
     }
 
     let body: unknown;
     try {
         body = await getErrorResponseBody(response);
-    } catch (cause) {
-        // The status is known, so it is reported, whatever stopped the read.
+    } catch (error) {
+        // The status is known, so it is reported, whatever stopped the read
+        // (the timeout included, as `cause`, with the timer's own reason).
+        const cause = timer?.fired ? timer.signal.reason : error;
         return { ok: false, error: { reason: "status-code", statusCode: response.status, body: undefined, cause }, rawResponse };
+    } finally {
+        timer?.stop();
     }
     return { ok: false, error: { reason: "status-code", statusCode: response.status, body }, rawResponse };
 }
