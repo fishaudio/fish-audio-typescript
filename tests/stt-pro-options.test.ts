@@ -67,6 +67,7 @@ describe("speechToText.convert Pro-model options", () => {
 
         expect(received[0]!.fields).toEqual([
             ["audio", "file:audio.wav"],
+            ["ignore_timestamps", "false"],
             ["tag_audio_events", "false"],
             ["diarize", "auto"],
             ["min_speakers", "1"],
@@ -84,11 +85,11 @@ describe("speechToText.convert Pro-model options", () => {
         await client.speechToText.convert({ audio: audio(), diarize: false, tag_audio_events: true });
         await client.speechToText.convert({ audio: audio(), diarize: true, num_speakers: 2 });
 
-        expect(received[0]!.fields.slice(1)).toEqual([
+        expect(received[0]!.fields.slice(2)).toEqual([
             ["tag_audio_events", "true"],
             ["diarize", "false"],
         ]);
-        expect(received[1]!.fields.slice(1)).toEqual([
+        expect(received[1]!.fields.slice(2)).toEqual([
             ["diarize", "true"],
             ["num_speakers", "2"],
         ]);
@@ -101,26 +102,29 @@ describe("speechToText.convert Pro-model options", () => {
         await client.speechToText.convert({ audio: audio(), keyterms: ["only"] });
         await client.speechToText.convert({ audio: audio(), keyterms: [] });
 
-        expect(received[0]!.fields.slice(1)).toEqual([
+        expect(received[0]!.fields.slice(2)).toEqual([
             ["keyterms", "a"],
             ["keyterms", "b"],
             ["keyterms", "c"],
         ]);
-        expect(received[1]!.fields.slice(1)).toEqual([["keyterms", "only"]]);
-        expect(received[2]!.fields).toEqual([["audio", "file:audio.wav"]]);
+        expect(received[1]!.fields.slice(2)).toEqual([["keyterms", "only"]]);
+        expect(received[2]!.fields.slice(2)).toEqual([]);
     });
 
-    it("leaves out options that are not set, so the body is the same as before", async () => {
+    it("asks for timestamps unless ignore_timestamps is true, and leaves out other options that are not set", async () => {
         const { client, received } = await fakeAsr();
 
         await client.speechToText.convert({ audio: audio() });
-        await client.speechToText.convert({ audio: audio(), language: "en", ignore_timestamps: false });
+        await client.speechToText.convert({ audio: audio(), language: "en", ignore_timestamps: true });
 
-        expect(received[0]!.fields).toEqual([["audio", "file:audio.wav"]]);
+        expect(received[0]!.fields).toEqual([
+            ["audio", "file:audio.wav"],
+            ["ignore_timestamps", "false"],
+        ]);
         expect(received[1]!.fields).toEqual([
             ["audio", "file:audio.wav"],
             ["language", "en"],
-            ["ignore_timestamps", "false"],
+            ["ignore_timestamps", "true"],
         ]);
         for (const { audioBytes } of received) {
             expect([...audioBytes]).toEqual([1, 2, 3]);
