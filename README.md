@@ -746,8 +746,16 @@ export async function POST(req: Request) {
         const event = await unwrap(await req.arrayBuffer(), req.headers, {
             secret: process.env.FISH_WEBHOOK_SECRET!,
         });
-        if (event.kind === "call.ended") {
-            console.log(event.payload.session.session_id, event.payload.ended_reason);
+        // Checking kind narrows payload to the type of that event.
+        switch (event.kind) {
+            case "call.ended":
+                console.log(event.payload.session.session_id, event.payload.ended_reason);
+                break;
+            case "call.analyzed":
+                console.log(event.payload.session.session_id, event.payload.analysis.summary);
+                break;
+            default:
+                console.log("not handled:", event.kind); // also an event newer than this SDK
         }
         return new Response(null, { status: 204 });
     } catch (error) {
@@ -772,6 +780,10 @@ app.use("/fish", express.raw({ type: () => true, limit: "10mb" }));
 
 app.post("/fish/inbound", async (req, res) => {
     const event = await unwrap(req.body, req.headers, { secret: process.env.FISH_INBOUND_SECRET! });
+    if (event.kind !== "call.inbound") {
+        res.json({});
+        return;
+    }
     const customer = customers[event.payload.call.caller_number];
     const answer: InboundCallResponse = { dynamic_variables: customer ? { customer_name: customer } : {} };
     res.json(answer);
@@ -790,7 +802,7 @@ app.use("/fish", (error: unknown, _req: express.Request, res: express.Response, 
 app.listen(3000);
 ```
 
-- `unwrap()` returns an event: `payload` is the body as it was sent and `kind` its event name, `payload.event`: `call.ended`, `call.analyzed`, `phone_call.dial_finished`, `call.inbound`, or a name that is newer than your SDK version. Answer 2xx to events you do not handle.
+- `unwrap()` returns an event: `kind` is its name, `payload.event`, and `payload` the body as it was sent. Checking `kind` narrows `payload` to `CallEndedEvent`, `CallAnalyzedEvent`, `PhoneCallDialFinishedEvent` or `CallInboundEvent`, which `fish-audio/webhooks` also exports. An event that is newer than your SDK version arrives too, with its name in `kind`; its `payload` has no type (cast it through `unknown` to read it). Answer 2xx to events you do not handle.
 - `verify()` returns the body of a webhook-tool request: the parsed JSON, `null` when it is empty, or the text when its content type is not JSON. The signature covers the body only. Do not rely on a value in the URL of a tool, and prefer POST to GET.
 - `WebhookSignatureError` means that the request is not proven to come from Fish Audio, or is older than 5 minutes. `WebhookPayloadError` means that the signature is right and the body is not what the function reads. Both are a `WebhookError`.
 

@@ -1,6 +1,14 @@
 // Runs wherever Web Crypto does (Node.js, Bun, Deno, Workers, edge functions):
 // nothing here, and nothing it imports, may use a Node.js built-in.
+import type {
+    CallAnalyzedEvent,
+    CallEndedEvent,
+    CallInboundEvent,
+    PhoneCallDialFinishedEvent,
+} from "./agents/types.js";
 import { FishAudioError } from "./errors/FishAudioError.js";
+
+export type { CallAnalyzedEvent, CallEndedEvent, CallInboundEvent, PhoneCallDialFinishedEvent };
 
 const SIGNATURE_HEADER = "X-Fish-Webhook-Signature";
 const TOLERANCE_SECONDS = 300;
@@ -14,12 +22,28 @@ export type WebhookKind =
     // Any other name. Not plain string, which would hide the names above from autocomplete.
     | (string & {});
 
-/** A verified webhook or inbound-call request. */
-export interface WebhookEvent {
-    /** The event's name, `payload.event`. */
-    kind: WebhookKind;
-    /** The body, exactly as the platform sent it. */
-    payload: Record<string, any>;
+/**
+ * A verified webhook or inbound-call request: `kind` is its event's name,
+ * `payload.event`, and `payload` the body as it was sent. Checking `kind`
+ * narrows `payload` to the type of that event.
+ */
+export type WebhookEvent =
+    | { kind: "call.ended"; payload: CallEndedEvent }
+    | { kind: "call.analyzed"; payload: CallAnalyzedEvent }
+    | { kind: "phone_call.dial_finished"; payload: PhoneCallDialFinishedEvent }
+    | { kind: "call.inbound"; payload: CallInboundEvent }
+    | OtherWebhookEvent;
+
+/**
+ * An event this version of the SDK has no type for, such as one added to the
+ * platform later. It arrives like the others, with its name in `kind`.
+ * `payload` is typed `never` so that checking `kind` still narrows the known
+ * events: TypeScript cannot take their names out of `string`. To read the body
+ * of such an event, cast it through `unknown` to a type of your own.
+ */
+export interface OtherWebhookEvent {
+    kind: string;
+    payload: never;
 }
 
 /** What to answer to a `call.inbound` request, as JSON with status 200. */
@@ -96,7 +120,7 @@ export async function unwrap(
                 "For a webhook-tool request, use verify().",
         );
     }
-    return { kind: event, payload };
+    return { kind: event, payload } as WebhookEvent;
 }
 
 /**
