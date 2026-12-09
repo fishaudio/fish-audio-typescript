@@ -87,9 +87,8 @@ export class SpeechToText {
             _request.append("language", request.language);
         }
 
-        if (request.ignore_timestamps != null) {
-            _request.append("ignore_timestamps", request.ignore_timestamps.toString());
-        }
+        // The API's own default is true, which returns no segments.
+        _request.append("ignore_timestamps", String(request.ignore_timestamps ?? false));
 
         for (const field of [
             "tag_audio_events",
