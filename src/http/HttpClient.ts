@@ -168,6 +168,7 @@ export class HttpClient {
                 redirect: "manual",
                 ...(call.body !== undefined ? { body: call.body } : {}),
             });
+            call.mayHaveReached = true;
             try {
                 return { response, body: await response.arrayBuffer() };
             } catch (readError) {
@@ -179,14 +180,29 @@ export class HttpClient {
             }
         } catch (cause) {
             throwIfAborted(caller);
+            // A connection that never opened sent nothing. Any other failure after
+            // sending may have reached the API, and so may an earlier attempt.
+            if (sending && !neverConnected(cause)) {
+                call.mayHaveReached = true;
+            }
             const check =
-                sending && operation.retry !== "read"
+                call.mayHaveReached && operation.retry !== "read"
                     ? " The API may have processed the request: check before you send it again."
                     : "";
             if (timedOut) {
                 throw withCause(
                     new FishAudioTimeoutError(
                         `${endpoint(operation)} did not answer within ${seconds} s. Pass a larger timeoutInSeconds to wait longer.${check}`,
+                    ),
+                    cause,
+                );
+            }
+            const nodeLimit = nodeTimeout(cause);
+            if (nodeLimit !== undefined) {
+                // Not retried, like the SDK's own timeout: a second attempt would wait as long again.
+                throw withCause(
+                    new FishAudioTimeoutError(
+                        `${endpoint(operation)} ${nodeLimit} within the limit of Node's fetch (300 s by default), which timeoutInSeconds cannot raise.${check}`,
                     ),
                     cause,
                 );
@@ -276,6 +292,8 @@ interface Call {
     readonly body: string | FormData | undefined;
     idempotencyKey: string | undefined;
     baseUrl?: string;
+    /** Whether an attempt so far may have reached the API: it got an answer, or failed after its connection opened. */
+    mayHaveReached?: boolean;
 }
 
 type Received = Pick<WithBody<unknown>, "rawResponse" | "body">;
@@ -438,6 +456,42 @@ function throwIfAborted(signal: AbortSignal | undefined): void {
 function withCause<E extends Error>(error: E, cause: unknown): E {
     error.cause = cause;
     return error;
+}
+
+/** Codes of a connection that failed before it opened, so nothing of the request was sent. */
+const NOT_CONNECTED = new Set([
+    "ECONNREFUSED",
+    "ENOTFOUND",
+    "EAI_AGAIN",
+    "EHOSTUNREACH",
+    "ENETUNREACH",
+    "UND_ERR_CONNECT_TIMEOUT",
+]);
+
+function causeCode(error: unknown): unknown {
+    return error instanceof Error ? (error.cause as { code?: unknown } | undefined)?.code : undefined;
+}
+
+/**
+ * Whether `fetch` failed before its connection opened. With several addresses
+ * (Node's `autoSelectFamily`), the cause is an `AggregateError` of one error per address.
+ */
+function neverConnected(error: unknown): boolean {
+    const cause = error instanceof Error ? error.cause : undefined;
+    const errors = cause instanceof AggregateError ? cause.errors : [cause];
+    return errors.length > 0 && errors.every((e) => NOT_CONNECTED.has((e as { code?: unknown } | undefined)?.code as string));
+}
+
+/** What was missing when a limit of Node's fetch itself ended the request; `undefined` for another failure. */
+function nodeTimeout(error: unknown): string | undefined {
+    switch (causeCode(error)) {
+        case "UND_ERR_HEADERS_TIMEOUT":
+            return "sent no response headers";
+        case "UND_ERR_BODY_TIMEOUT":
+            return "sent no more of its response";
+        default:
+            return undefined;
+    }
 }
 
 /** `fetch` says only "fetch failed"; what went wrong is in its cause. */
