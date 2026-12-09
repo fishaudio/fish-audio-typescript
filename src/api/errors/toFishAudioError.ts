@@ -5,6 +5,7 @@ import { BadRequestError, type BadRequestErrorBody } from "./BadRequestError.js"
 import { UnauthorizedError } from "./UnauthorizedError.js";
 import { PaymentRequiredError } from "./PaymentRequiredError.js";
 import { ForbiddenError } from "./ForbiddenError.js";
+import { ConflictError } from "./ConflictError.js";
 import { NotFoundError } from "./NotFoundError.js";
 import { UnprocessableEntityError, type HttpValidationError } from "./UnprocessableEntityError.js";
 import { TooEarlyError } from "./TooEarlyError.js";
@@ -41,6 +42,8 @@ function classFor(statusCode: number, body: unknown, rawResponse?: core.RawRespo
             return new ForbiddenError(body, rawResponse);
         case 404:
             return new NotFoundError(body, rawResponse);
+        case 409:
+            return new ConflictError(body, rawResponse);
         case 422:
             return new UnprocessableEntityError(body as HttpValidationError, rawResponse);
         case 425:
