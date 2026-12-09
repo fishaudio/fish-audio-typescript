@@ -12,7 +12,7 @@
 
 The official TypeScript library for the [Fish Audio](https://fish.audio/?utm_source=sdk_readme&utm_medium=referral&utm_campaign=typescript&utm_content=intro) API: text-to-speech, speech-to-text, voice cloning and voice agents. Works in Node.js 20+ with ES modules and CommonJS.
 
-**[Docs](https://docs.fish.audio/developer-guide/sdk-guide/quickstart?utm_source=sdk_readme&utm_medium=referral&utm_campaign=typescript&utm_content=nav)** · [SDK guide](https://github.com/fishaudio/fish-audio-typescript/blob/main/docs/guide.md) · [API reference](https://docs.fish.audio/api-reference/sdk/javascript/api-reference?utm_source=sdk_readme&utm_medium=referral&utm_campaign=typescript&utm_content=nav) · [Get an API key](https://fish.audio/app/api-keys/?utm_source=sdk_readme&utm_medium=referral&utm_campaign=typescript&utm_content=nav) · [Migrate from ElevenLabs](https://docs.fish.audio/developer-guide/compat/migrate-from-elevenlabs?utm_source=sdk_readme&utm_medium=referral&utm_campaign=typescript&utm_content=nav) · [Discord](https://discord.gg/dF9Db2Tt3Y)
+**[Docs](https://docs.fish.audio/developer-guide/sdk-guide/quickstart?utm_source=sdk_readme&utm_medium=referral&utm_campaign=typescript&utm_content=nav)** · [SDK guide](https://github.com/fishaudio/fish-audio-typescript/blob/main/docs/guide.md) · [API reference](https://docs.fish.audio/api-reference/sdk/javascript/api-reference?utm_source=sdk_readme&utm_medium=referral&utm_campaign=typescript&utm_content=nav) · [Get an API key](https://fish.audio/app/api-keys/?utm_source=sdk_readme&utm_medium=referral&utm_campaign=typescript&utm_content=nav) · [Examples](https://github.com/fishaudio/fish-audio-typescript/tree/main/examples) · [Migrate from ElevenLabs](https://docs.fish.audio/developer-guide/compat/migrate-from-elevenlabs?utm_source=sdk_readme&utm_medium=referral&utm_campaign=typescript&utm_content=nav) · [Discord](https://discord.gg/dF9Db2Tt3Y)
 
 > **New: [S3 Pro](https://fish.audio/s3-pro/?utm_source=sdk_readme&utm_medium=referral&utm_campaign=typescript&utm_content=promo)**, our newest text-to-speech model, is the default in this SDK. Leave the model out and you get it.
 
@@ -73,7 +73,7 @@ Or point it at [docs.fish.audio/llms.txt](https://docs.fish.audio/llms.txt), or 
 
 ## Coming from ElevenLabs?
 
-The [migration guide](https://docs.fish.audio/developer-guide/compat/migrate-from-elevenlabs?utm_source=sdk_readme&utm_medium=referral&utm_campaign=typescript&utm_content=migrate) shows how to run your existing ElevenLabs code on Fish Audio by changing the base URL and API key.
+The [migration guide](https://docs.fish.audio/developer-guide/compat/migrate-from-elevenlabs?utm_source=sdk_readme&utm_medium=referral&utm_campaign=typescript&utm_content=migrate) shows how to point the official ElevenLabs SDK at Fish Audio by changing the base URL and API key. Your `modelId` values keep working; voice IDs become your Fish voice IDs (or `default`).
 
 ## Contributing · Support · License
 
