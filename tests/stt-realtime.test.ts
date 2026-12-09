@@ -1592,14 +1592,14 @@ describe("realtime STT audio source iterator", () => {
     });
 });
 
-// The README's "stop a microphone" example, with a recorder that can be observed.
-describe("README example: stopping a blocking audio source with an AbortSignal", () => {
+// The guide's (docs/guide.md) "stop a microphone" example, with a recorder that can be observed.
+describe("guide example: stopping a blocking audio source with an AbortSignal", () => {
     interface Recorder {
         read(): Promise<Uint8Array>;
         close(): void;
     }
 
-    // ----- copied from README.md ------------------------------------------
+    // ----- copied from docs/guide.md --------------------------------------
     async function* microphone(openRecorder: () => Recorder, signal: AbortSignal) {
         const recorder = openRecorder(); // your own capture code
         try {
