@@ -13,6 +13,8 @@ import { UpdateVoiceResponse } from "./types/UpdateVoiceResponse.js";
 import { appendList } from "./appendList.js";
 import { fillPath } from "../../../http/guards.js";
 import { jsonObject, toFishAudioError } from "../../errors/toFishAudioError.js";
+import { HttpClient } from "../../../http/HttpClient.js";
+import type { HttpClientOptions } from "../../../http/types.js";
 
 export declare namespace Voices {
     export interface Options {
@@ -48,9 +50,13 @@ export class Voices {
     protected readonly _options: Voices.Options;
     protected _ivc: Ivc | undefined;
 
+    private readonly _http: HttpClient;
+
     constructor(_options: Voices.Options = {}) {
         this._options = _options;
         handleRejectionsLater(_options.headers, _options.apiKey);
+        // The client passes all its options, so its timeoutInSeconds and maxRetries apply here.
+        this._http = new HttpClient(_options as HttpClientOptions);
     }
 
     public get ivc(): Ivc {
@@ -58,13 +64,13 @@ export class Voices {
     }
 
     /**
-     * Returns a list of all available voices for a user.
+     * Returns a list of all available voices for a user. Sent again after a lost connection, 408, 429 or 5xx.
      *
      * @param {ModelListRequest} request
      * @param {Voices.RequestOptions} requestOptions - Request-specific configuration.
      *
      * @throws {@link errors.FishAudioError} or a subclass: one per HTTP status (such as {@link apiErrors.NotFoundError}),
-     * {@link errors.FishAudioTimeoutError} on a timeout.
+     * {@link errors.FishAudioConnectionError} when the connection fails, {@link errors.FishAudioTimeoutError} on a timeout.
      *
      * @example
      *     await client.voices.search()
@@ -73,62 +79,21 @@ export class Voices {
         request: ModelListRequest = {},
         requestOptions?: Voices.RequestOptions,
     ): core.HttpResponsePromise<ModelListResponse> {
-        return core.HttpResponsePromise.fromPromise(this.__search(request, requestOptions));
-    }
-
-    private async __search(
-        request: ModelListRequest = {},
-        requestOptions?: Voices.RequestOptions,
-    ): Promise<core.WithRawResponse<ModelListResponse>> {
-        handleRejectionsLater(requestOptions?.headers);
-        const _queryParams: Record<string, string | string[] | object | object[] | null> = {};
-        for (const [key, value] of Object.entries(request)) {
-            if (value != null) {
-                _queryParams[key] = value;
-            }
-        }
-        const _authHeader = authorizationHeader(requestOptions?.apiKey, this._options?.apiKey);
-
-        let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
-            this._options?.headers,
-            mergeOnlyDefinedHeaders({
-                Authorization: _authHeader,
-            }),
-            requestOptions?.headers,
+        return core.HttpResponsePromise.fromPromise(
+            this._http
+                .request<ModelListResponse>({ method: "GET", path: "/model", query: request, retry: "read" }, requestOptions)
+                .withRawResponse(),
         );
-
-        const _response = await core.fetcher({
-            url: core.url.join(
-                (await core.Supplier.get(this._options.baseUrl)) ??
-                    (await core.Supplier.get(this._options.environment)) ??
-                    environments.FishAudioEnvironment.Production,
-                "model",
-            ),
-            method: "GET",
-            headers: _headers,
-            queryParameters: { ..._queryParams, ...requestOptions?.queryParams },
-            timeoutMs: requestOptions?.timeoutInSeconds != null ? requestOptions.timeoutInSeconds * 1000 : 240000,
-            ...(requestOptions?.maxRetries != null ? { maxRetries: requestOptions.maxRetries } : {}),
-            ...(requestOptions?.abortSignal != null ? { abortSignal: requestOptions.abortSignal } : {}),
-        });
-        if (_response.ok) {
-            return {
-                data: jsonObject<ModelListResponse>(_response.body, _response.rawResponse, "GET /model"),
-                rawResponse: _response.rawResponse,
-            };
-        }
-
-        throw toFishAudioError(_response.error, _response.rawResponse, "GET /model");
     }
-    
+
     /**
-     * Returns metadata about a specific voice.
+     * Returns metadata about a specific voice. Sent again after a lost connection, 408, 429 or 5xx.
      *
      * @param {string} voiceId - ID of the voice to be used.
      * @param {Voices.RequestOptions} requestOptions - Request-specific configuration.
      *
      * @throws {@link errors.FishAudioError} or a subclass: one per HTTP status (such as {@link apiErrors.NotFoundError}),
-     * {@link errors.FishAudioTimeoutError} on a timeout.
+     * {@link errors.FishAudioConnectionError} when the connection fails, {@link errors.FishAudioTimeoutError} on a timeout.
      *
      * @example
      *     await client.voices.get("21m00Tcm4TlvDq8ikWAM")
@@ -137,46 +102,14 @@ export class Voices {
         voiceId: string,
         requestOptions?: Voices.RequestOptions,
     ): core.HttpResponsePromise<ModelEntity> {
-        return core.HttpResponsePromise.fromPromise(this.__get(voiceId, requestOptions));
-    }
-
-    private async __get(
-        voiceId: string,
-        requestOptions?: Voices.RequestOptions,
-    ): Promise<core.WithRawResponse<ModelEntity>> {
-        handleRejectionsLater(requestOptions?.headers);
-        const _authHeader = authorizationHeader(requestOptions?.apiKey, this._options?.apiKey);
-
-        let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
-            this._options?.headers,
-            mergeOnlyDefinedHeaders({
-                Authorization: _authHeader,
-            }),
-            requestOptions?.headers,
+        return core.HttpResponsePromise.fromPromise(
+            this._http
+                .request<ModelEntity>(
+                    { method: "GET", path: "/model/{voice_id}", pathParams: { voice_id: voiceId }, retry: "read" },
+                    requestOptions,
+                )
+                .withRawResponse(),
         );
-
-        const _response = await core.fetcher({
-            url: core.url.join(
-                (await core.Supplier.get(this._options.baseUrl)) ??
-                    (await core.Supplier.get(this._options.environment)) ??
-                    environments.FishAudioEnvironment.Production,
-                fillPath({ path: "/model/{voice_id}", pathParams: { voice_id: voiceId } }),
-            ),
-            method: "GET",
-            headers: _headers,
-            queryParameters: requestOptions?.queryParams ?? {},
-            timeoutMs: requestOptions?.timeoutInSeconds != null ? requestOptions.timeoutInSeconds * 1000 : 240000,
-            ...(requestOptions?.maxRetries != null ? { maxRetries: requestOptions.maxRetries } : {}),
-            ...(requestOptions?.abortSignal != null ? { abortSignal: requestOptions.abortSignal } : {}),
-        });
-        if (_response.ok) {
-            return {
-                data: jsonObject<ModelEntity>(_response.body, _response.rawResponse, "GET /model/{voice_id}"),
-                rawResponse: _response.rawResponse,
-            };
-        }
-
-        throw toFishAudioError(_response.error, _response.rawResponse, "GET /model/{voice_id}");
     }
 
     /**
