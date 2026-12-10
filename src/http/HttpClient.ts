@@ -29,13 +29,13 @@ export class HttpClient {
     constructor(private readonly options: HttpClientOptions) {}
 
     request<T>(operation: Operation, options: IdempotentRequestOptions = {}): ResponsePromise<T> {
-        return new ResponsePromise(this.sendObject<T>(operation, options), ({ data }) => data);
+        return new ResponsePromise(this.sendObject<T>(operation, options, true), ({ data }) => data);
     }
 
     /** Takes any response: `await` gives its JSON, `withRawResponse()` also a body that is not JSON. */
     requestAny<T>(operation: Operation, options: RetryableRequestOptions = {}): ResponsePromise<T, WithBody<T>> {
         return new ResponsePromise(this.sendAny<T>(operation, options), ({ data, rawResponse, body }) => {
-            if (data === undefined && rawResponse.status !== 204 && operation.method !== "HEAD") {
+            if (data === undefined && rawResponse.status !== 204 && rawResponse.status !== 304 && operation.method !== "HEAD") {
                 const problem = "a body that is not JSON. Await withRawResponse() on the call instead to get it as an ArrayBuffer";
                 throw unexpected(operation, problem, rawResponse, decode(body));
             }
@@ -70,8 +70,16 @@ export class HttpClient {
         return { data: page as Page<Item, Extra>, rawResponse };
     }
 
-    private async sendObject<T>(operation: Operation, options: IdempotentRequestOptions): Promise<WithRawResponse<T>> {
+    /** @param notModified - Resolve a 304 with `data` undefined, as the older calls do; a page needs a body. */
+    private async sendObject<T>(
+        operation: Operation,
+        options: IdempotentRequestOptions,
+        notModified = false,
+    ): Promise<WithRawResponse<T>> {
         const { rawResponse, body } = await this.send(operation, options);
+        if (notModified && rawResponse.status === 304) {
+            return { data: undefined as T, rawResponse };
+        }
         const text = decode(body);
         const data = parseJson(text);
         if (operation.noContent && (text === "" || data !== undefined)) {
@@ -127,13 +135,17 @@ export class HttpClient {
             type: response.type,
             url: response.url,
         };
+        if (response.status === 304) {
+            // Not Modified: the answer to a conditional request the caller made, such as with If-None-Match.
+            return { rawResponse, body };
+        }
         const location = response.headers.get("location");
         if (response.status >= 300 && response.status < 400 && location !== null) {
             const message = `HTTP ${response.status}: ${endpoint(call.operation)} is redirected to ${shownLocation(location, response.url || requestUrl(call))}, which the SDK does not follow. Check baseUrl.`;
             throw withResponse(new FishAudioError({ message }), response.status, errorBody(body), rawResponse);
         }
         if (!response.ok) {
-            throw statusError(response.status, errorBody(body), rawResponse, readError);
+            throw withResetWait(statusError(response.status, errorBody(body), rawResponse, readError));
         }
         return { rawResponse, body };
     }
@@ -225,7 +237,9 @@ export class HttpClient {
                 );
             }
             throw cause instanceof FishAudioError
-                ? cause
+                ? cause.rawResponse
+                    ? cause
+                    : withStandIn(cause)
                 : withCause(
                       new FishAudioError({
                           message: `Could not build ${endpoint(operation)}: ${describe(cause)}`,
@@ -496,6 +510,20 @@ function retryDelay(error: unknown, { retry }: Operation, retries: number): numb
         return wait <= MAX_RETRY_AFTER_SECONDS ? wait * 1000 : undefined;
     }
     return 500 * 2 ** Math.min(retries, 4) * (1 - Math.random() / 4);
+}
+
+/**
+ * Puts the wait of `X-RateLimit-Reset` on the error as `retryAfter`, in whole
+ * seconds rounded up, when the response has no `Retry-After`.
+ */
+function withResetWait(error: FishAudioError): FishAudioError {
+    if (error.retryAfter === undefined) {
+        const seconds = rateLimitReset(error);
+        if (seconds !== undefined) {
+            Object.assign(error, { retryAfter: Math.ceil(seconds) });
+        }
+    }
+    return error;
 }
 
 /**

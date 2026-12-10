@@ -12,6 +12,7 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 ### Fixes
 
 - **A `baseUrl` with a query no longer swallows the path in `client.agents` and `client.request()`.** `https://proxy.example/api?tenant=a` sent requests to `/api?tenant=a/v1/...`; now to `/api/v1/...?tenant=a`, as the other calls do. A plain object in `query` or `queryParams` is sent as `name[key]=value` instead of `[object Object]`. ([#87](https://github.com/fishaudio/fish-audio-typescript/pull/87))
+- **A 304 to a conditional request resolves in `client.agents` and `client.request()`**, with `data` undefined and `rawResponse.status` 304, as in the other calls, instead of throwing. It comes only when you send a header such as `If-None-Match`. An error the SDK finds before sending, such as a header value with a line break, now has the stand-in `rawResponse` with status 0, as in the other calls. ([#87](https://github.com/fishaudio/fish-audio-typescript/pull/87))
 
 ### Upgrade notes
 

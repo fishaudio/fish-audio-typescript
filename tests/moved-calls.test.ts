@@ -247,8 +247,40 @@ describe.each(MOVED)("%s after the move", (_name, path, call) => {
         expect(seen[1]!.at).toBeGreaterThanOrEqual(at - 20);
         seen = [];
         handlers = [(_q, r) => r.writeHead(429, { "X-RateLimit-Reset": reset(120) }).end()];
-        await expect(call(new FishAudioClient({ apiKey: "key", baseUrl }))).rejects.toMatchObject({ statusCode: 429 });
+        const error = (await call(new FishAudioClient({ apiKey: "key", baseUrl })).catch((e: unknown) => e)) as FishAudioError;
+        expect(error.statusCode).toBe(429);
+        // The wait is on the error, as for a Retry-After over 60 s.
+        expect(error.retryAfter).toBeGreaterThanOrEqual(118);
+        expect(error.retryAfter).toBeLessThanOrEqual(121);
         expect(seen).toHaveLength(1);
+    });
+
+    it("keeps the stand-in rawResponse (status 0) of a header the SDK refuses before sending, as before", async () => {
+        const options = { headers: { "X-Bad": "line\nbreak" } };
+        const old = await before({ apiKey: "key", baseUrl }, path, options).catch((e: unknown) => e);
+        const moved = await call(new FishAudioClient({ apiKey: "key", baseUrl }), options).catch((e: unknown) => e);
+        for (const error of [old, moved]) {
+            expect(error).toBeInstanceOf(FishAudioError);
+            expect((error as FishAudioError).rawResponse?.status).toBe(0);
+        }
+        expect(seen).toHaveLength(0);
+    });
+
+    it("resolves a 304 to a conditional request with no data, as before", async () => {
+        const options = { headers: { "If-None-Match": '"v1"' } };
+        const results = [];
+        for (const run of [
+            () => before({ apiKey: "key", baseUrl }, path, options),
+            () => call(new FishAudioClient({ apiKey: "key", baseUrl }), options).withRawResponse(),
+        ]) {
+            handlers = [(_q, r) => r.writeHead(304, { ETag: '"v1"' }).end()];
+            results.push(await run());
+        }
+        for (const { data, rawResponse } of results) {
+            expect(data).toBeUndefined();
+            expect(rawResponse.status).toBe(304);
+        }
+        expect(seen.map((s) => s.headers.find(([name]) => name === "if-none-match")?.[1])).toEqual(['"v1"', '"v1"']);
     });
 });
 
