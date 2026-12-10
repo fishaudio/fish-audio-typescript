@@ -17,7 +17,7 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { decode } from "@msgpack/msgpack";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FishAudioClient, FishAudioError } from "../src/index.js";
+import { FishAudioClient } from "../src/index.js";
 
 const BASE = "https://api.test";
 const fetchMock = vi.fn<typeof fetch>();
@@ -188,10 +188,22 @@ describe("multipart calls: each field replaces a form field of its name", () => 
         expect(fields.get("audio")).toBeInstanceOf(Blob);
     });
 
-    it("speechToText.convert() refuses an object field and sends nothing", async () => {
-        await expect(
-            client.speechToText.convert({ audio: audioFile(), model: "transcribe-2-pro" }, { additionalBodyParameters: { nested: { a: 1 } } }),
-        ).rejects.toThrow(FishAudioError);
+    it.each([
+        ["speechToText.convert()", "an object", { n: 1 }, (extra: Record<string, unknown>) =>
+            client.speechToText.convert({ audio: audioFile(), model: "transcribe-2-pro" }, { additionalBodyParameters: extra })],
+        ["voices.ivc.create()", "an array", [1, 2], (extra: Record<string, unknown>) =>
+            client.voices.ivc.create({ title: "t", voices: [audioFile()] }, { additionalBodyParameters: extra })],
+        ["voices.update()", "an object", { n: 1 }, (extra: Record<string, unknown>) =>
+            client.voices.update("v1", { title: "t" }, { additionalBodyParameters: extra })],
+    ] as const)("%s refuses %s field with a TypeError that names it, and sends nothing", async (_call, _kind, value, call) => {
+        const error = await (call({ obj: value }) as Promise<unknown>).then(
+            () => undefined,
+            (e: unknown) => e,
+        );
+        expect(error).toBeInstanceOf(TypeError);
+        expect((error as TypeError).message).toBe(
+            "additionalBodyParameters.obj cannot be sent in an upload: a field must be a File or Blob, a string, a number or a boolean.",
+        );
         expect(fetchMock).not.toHaveBeenCalled();
     });
 

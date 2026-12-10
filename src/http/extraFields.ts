@@ -32,9 +32,17 @@ export function appendFormField(data: FormData, name: string, value: unknown): v
     }
 }
 
-/** Sets each field on `data`, replacing any field of that name already there. */
+/**
+ * Sets each field of `additionalBodyParameters` on an upload, replacing any field of
+ * that name already there. Throws a `TypeError` for a value a form field cannot hold.
+ */
 export function setFormFields(data: FormData, fields: Record<string, unknown>): void {
     for (const [name, value] of Object.entries(fields)) {
+        if (typeof value === "object" && value !== null && !(value instanceof Blob)) {
+            throw new TypeError(
+                `additionalBodyParameters.${name} cannot be sent in an upload: a field must be a File or Blob, a string, a number or a boolean.`,
+            );
+        }
         data.delete(name);
         appendFormField(data, name, value);
     }

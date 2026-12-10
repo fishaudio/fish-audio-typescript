@@ -44,7 +44,8 @@ export declare namespace Voices {
         /**
          * Top-level fields to add to the upload of `update()`, such as one this version of the SDK does not have yet,
          * each replacing a field of its name: a `File` or `Blob` as a file, a string, number or boolean as text.
-         * Ignored by `search()`, `get()` and `delete()`, which send no body. Named as in the ElevenLabs SDK.
+         * Any other object throws a `TypeError`. Ignored by `search()`, `get()` and `delete()`, which send no body.
+         * Named as in the ElevenLabs SDK; these calls take no `bodyParams`.
          */
         additionalBodyParameters?: Record<string, unknown> | undefined;
     }

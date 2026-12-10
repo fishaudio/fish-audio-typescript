@@ -34,7 +34,7 @@ export declare namespace User {
         headers?: Record<string, string | core.Supplier<string | null | undefined> | null | undefined>;
         /**
          * Ignored: these calls are GETs and send no body, as in the ElevenLabs SDK, so that code written for it
-         * compiles. Passing it together with `bodyParams` throws a `TypeError`.
+         * compiles. These calls take no `bodyParams`; passing both names throws a `TypeError`.
          */
         additionalBodyParameters?: Record<string, unknown> | undefined;
     }

@@ -60,7 +60,7 @@ export declare namespace TextToSpeech {
         headers?: Record<string, string | core.Supplier<string | null | undefined> | null | undefined>;
         /**
          * Top-level fields to add to the request body, such as one this version of the SDK does not have yet,
-         * each replacing a field of its name. Named as in the ElevenLabs SDK.
+         * each replacing a field of its name. Named as in the ElevenLabs SDK; this call takes no `bodyParams`.
          */
         additionalBodyParameters?: Record<string, unknown> | undefined;
     }
