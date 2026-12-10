@@ -27,6 +27,7 @@ it("hides a signed URL when the response is printed, and keeps it for the caller
     expect(structuredClone(preview)).toEqual(body);
     expect(preview).toEqual(body);
     expect(Object.keys(preview)).toEqual(["url", "expires_at"]);
+    expect(inspect(new Proxy(preview, {}))).not.toContain("secret1");
 });
 
 it("hides credentials deep in a response, in every item", async () => {
