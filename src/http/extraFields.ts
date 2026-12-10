@@ -8,14 +8,17 @@ export interface BodyFieldOptions {
 
 /**
  * Throws a `TypeError` when a call is given both `bodyParams` and
- * `additionalBodyParameters`, its name in the ElevenLabs SDK. Every HTTP call
- * runs this before it sends anything, also a call that sends no body.
+ * `additionalBodyParameters`, its name in the ElevenLabs SDK, or, on an upload,
+ * an `additionalBodyParameters` field a form cannot hold. Every HTTP call runs
+ * this before it reads or sends anything, also a call that sends no body.
+ * `null` counts as not given, as in the ElevenLabs SDK.
  */
-export function checkBodyFieldOptions(options: BodyFieldOptions | undefined): void {
-    if (options?.bodyParams !== undefined && options.additionalBodyParameters !== undefined) {
-        throw new TypeError(
-            "Pass bodyParams or additionalBodyParameters, not both: additionalBodyParameters is another name for bodyParams.",
-        );
+export function checkBodyFieldOptions(options: BodyFieldOptions | undefined, upload = false): void {
+    if (options?.bodyParams != null && options.additionalBodyParameters != null) {
+        throw new TypeError("Pass bodyParams or additionalBodyParameters, not both.");
+    }
+    if (upload && options?.additionalBodyParameters != null) {
+        checkFormFields(options.additionalBodyParameters);
     }
 }
 
@@ -32,11 +35,7 @@ export function appendFormField(data: FormData, name: string, value: unknown): v
     }
 }
 
-/**
- * Sets each field of `additionalBodyParameters` on an upload, replacing any field of
- * that name already there. Throws a `TypeError` for a value a form field cannot hold.
- */
-export function setFormFields(data: FormData, fields: Record<string, unknown>): void {
+export function checkFormFields(fields: Record<string, unknown>): void {
     for (const [name, value] of Object.entries(fields)) {
         const allowed =
             value == null ||
@@ -49,8 +48,21 @@ export function setFormFields(data: FormData, fields: Record<string, unknown>): 
                 `additionalBodyParameters.${name} cannot be sent in an upload: a field must be a File or Blob, a string, a number or a boolean.`,
             );
         }
-        data.delete(name);
-        appendFormField(data, name, value);
+    }
+}
+
+/**
+ * Sets each field of `additionalBodyParameters` on an upload, replacing any field of
+ * that name already there; a `null` or `undefined` field is left out and changes
+ * nothing. Throws a `TypeError` for a value a form field cannot hold.
+ */
+export function setFormFields(data: FormData, fields: Record<string, unknown>): void {
+    checkFormFields(fields);
+    for (const [name, value] of Object.entries(fields)) {
+        if (value != null) {
+            data.delete(name);
+            appendFormField(data, name, value);
+        }
     }
 }
 

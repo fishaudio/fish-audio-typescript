@@ -33,7 +33,7 @@ import { FishAudioClient } from "fish-audio";
 const fishAudio = new FishAudioClient({apiKey: "your_api_key", baseUrl: "https://your-proxy-domain"});
 ```
 
-The last argument of a call takes its options, such as `timeoutInSeconds`, `abortSignal`, `headers` and `queryParams`. `additionalBodyParameters` adds top-level fields to the request body, such as one this version of the SDK does not have yet; each replaces the SDK's field of that name. The names are those of the ElevenLabs SDK, so request options written for it keep working:
+The last argument of an HTTP call takes its options, such as `timeoutInSeconds`, `abortSignal`, `headers` and `queryParams`. `additionalBodyParameters` adds top-level fields to the request body, such as one this version of the SDK does not have yet; each replaces the SDK's field of that name. The names are those of the ElevenLabs SDK, so request options written for it keep working; its `stream` option has no counterpart here, and `client.agents` calls that create or change something take no `maxRetries`, since they are sent once:
 
 ```typescript
 const audio = await fishAudio.textToSpeech.convert({ text: "Hello!" }, "s3-pro", {
@@ -42,9 +42,9 @@ const audio = await fishAudio.textToSpeech.convert({ text: "Hello!" }, "s3-pro",
 });
 ```
 
-In an upload (`speechToText.convert()`, `voices.ivc.create()`, `voices.update()`) each field is a form field: a `File` or `Blob` as a file, a string, number or boolean as text; any other object throws a `TypeError` before anything is sent. A call that sends no body, such as `voices.get()`, ignores it, and so does any GET or HEAD.
+In an upload (`speechToText.convert()`, `voices.ivc.create()`, `voices.update()`, and the uploads of `fishAudio.agents`) each field is a form field: a `File` or `Blob` as a file, a string, number or boolean as text; any other value throws a `TypeError` before anything is read or sent. A call that sends no body, such as `voices.get()` or `agents.delete()`, ignores it, and so does any GET or HEAD. `null`, as the option or as a field, changes nothing.
 
-Only `fishAudio.agents` and `fishAudio.request()` also take `bodyParams`, the SDK's own name for the same option; there `additionalBodyParameters` does what `bodyParams` does, except that a GET or HEAD ignores it and a JSON array body is sent unchanged, as in the ElevenLabs SDK. The other calls take only `additionalBodyParameters`. Passing both names to one call throws a `TypeError` before anything is sent.
+Only `fishAudio.agents` and `fishAudio.request()` also take `bodyParams`, the SDK's own name for the same option; there `additionalBodyParameters` does what `bodyParams` does, except as in the ElevenLabs SDK: a call without a body and a GET or HEAD ignore it, and a JSON body that is not an object, such as an array, is sent unchanged. The other calls take only `additionalBodyParameters`. Passing both names to one call throws a `TypeError` before anything is sent.
 
 ### Text to Speech
 

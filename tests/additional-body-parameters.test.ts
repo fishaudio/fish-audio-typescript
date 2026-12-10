@@ -56,10 +56,45 @@ describe("client.agents and client.request(): another name for bodyParams", () =
         expect(JSON.parse(String(sent().body))).toEqual({ a: 1, b: 3, c: 4 });
     });
 
-    it("is the whole JSON body when the call has none", async () => {
-        fetchMock.mockImplementation(async () => json({}));
+    it("is ignored by a call that sends no body, as in ElevenLabs; bodyParams is still sent", async () => {
+        fetchMock.mockImplementation(async () => new Response(null, { status: 204 }));
         await client.request("POST", "/v1/x", {}, { additionalBodyParameters: { c: 4 } });
-        expect(JSON.parse(String(sent().body))).toEqual({ c: 4 });
+        await client.agents.delete("a", { additionalBodyParameters: { a: 1 } });
+        await client.agents.sessions.end("s", { additionalBodyParameters: { a: 1 } });
+        await client.agents.delete("a", { bodyParams: { a: 1 } });
+        expect([sent(0).body, sent(1).body, sent(2).body]).toEqual([undefined, undefined, undefined]);
+        expect(sent(3).body).toBe('{"a":1}');
+    });
+
+    it("null counts as not given, as in ElevenLabs", async () => {
+        fetchMock.mockImplementation(async () => json({}));
+        const none = null as unknown as Record<string, unknown>;
+        await client.request("POST", "/v1/x", { body: { a: 1 } }, { additionalBodyParameters: none });
+        await client.request("POST", "/v1/x", { body: { a: 1 } }, { bodyParams: { b: 2 }, additionalBodyParameters: none });
+        await client.speechToText.convert(
+            { audio: new File([Uint8Array.of(1)], "a.wav"), model: "transcribe-2-pro", language: "en" },
+            { additionalBodyParameters: none },
+        );
+        expect(sent(0).body).toBe('{"a":1}');
+        expect(sent(1).body).toBe('{"a":1,"b":2}');
+        expect(form(2).get("language")).toBe("en");
+    });
+
+    it("leaves a JSON body that is not an object unchanged, as in ElevenLabs", async () => {
+        fetchMock.mockImplementation(async () => json({}));
+        await client.request("POST", "/v1/x", { body: "raw" }, { additionalBodyParameters: { a: 1 } });
+        await client.request("POST", "/v1/x", { body: 42 }, { additionalBodyParameters: { a: 1 } });
+        expect([sent(0).body, sent(1).body]).toEqual(['"raw"', "42"]);
+    });
+
+    it("on an upload of client.agents, refuses a function or an object with a TypeError and sends nothing", async () => {
+        const source = new File(["hi"], "a.md");
+        for (const value of [() => "x", { n: 1 }]) {
+            await expect(
+                client.agents.knowledge.sources.create({ source } as never, { additionalBodyParameters: { odd: value } }),
+            ).rejects.toThrow(TypeError);
+        }
+        expect(fetchMock).not.toHaveBeenCalled();
     });
 
     it("adds the same fields to client.request()'s form as bodyParams", async () => {
@@ -82,14 +117,6 @@ describe("client.agents and client.request(): another name for bodyParams", () =
     it("on a GET, bodyParams still throws, and sends nothing", async () => {
         await expect(client.request("GET", "/v1/x", {}, { bodyParams: { a: 1 } })).rejects.toThrow("A GET request has no body");
         expect(fetchMock).not.toHaveBeenCalled();
-    });
-
-    it("on a DELETE, sends what bodyParams sends", async () => {
-        fetchMock.mockImplementation(async () => new Response(null, { status: 204 }));
-        await client.agents.delete("a", { bodyParams: { a: 1 } });
-        await client.agents.delete("a", { additionalBodyParameters: { a: 1 } });
-        expect(sent(0).body).toBe('{"a":1}');
-        expect(sent(1).body).toBe(sent(0).body);
     });
 
     it("leaves a JSON array body an array, and drops the fields, as ElevenLabs does", async () => {
@@ -137,7 +164,7 @@ describe("both names in one call: a TypeError naming both, and nothing sent", ()
         );
         expect(error).toBeInstanceOf(TypeError);
         expect((error as TypeError).message).toBe(
-            "Pass bodyParams or additionalBodyParameters, not both: additionalBodyParameters is another name for bodyParams.",
+            "Pass bodyParams or additionalBodyParameters, not both.",
         );
         expect(fetchMock).not.toHaveBeenCalled();
     });
@@ -232,6 +259,30 @@ describe("multipart calls: each field replaces a form field of its name", () => 
             "additionalBodyParameters.obj cannot be sent in an upload: a field must be a File or Blob, a string, a number or a boolean.",
         );
         expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("speechToText.convert() leaves a field given as null as the call set it", async () => {
+        fetchMock.mockImplementation(async () => json({ text: "", duration: 0, segments: [] }));
+        await client.speechToText.convert(
+            { audio: audioFile(), model: "transcribe-2-pro", language: "en" },
+            { additionalBodyParameters: { language: null } },
+        );
+        expect(form().getAll("language")).toEqual(["en"]);
+    });
+
+    it("refuses a bad field before it reads the caller's audio stream", async () => {
+        let read = false;
+        const audio = new ReadableStream<Uint8Array>({
+            pull(controller) {
+                read = true;
+                controller.enqueue(Uint8Array.of(1));
+                controller.close();
+            },
+        }, { highWaterMark: 0 });
+        await expect(
+            client.speechToText.convert({ audio, model: "transcribe-2-pro" } as never, { additionalBodyParameters: { bad: { n: 1 } } }),
+        ).rejects.toThrow(TypeError);
+        expect(read).toBe(false);
     });
 
     it("voices.ivc.create() adds a field and replaces every tags entry", async () => {

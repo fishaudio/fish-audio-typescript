@@ -209,7 +209,7 @@ export class Voices {
         requestOptions?: Voices.RequestOptions,
     ): Promise<core.WithRawResponse<UpdateVoiceResponse>> {
         handleRejectionsLater(requestOptions?.headers);
-        checkBodyFieldOptions(requestOptions);
+        checkBodyFieldOptions(requestOptions, true);
         const _request = await core.newFormData();
         if (request.title != null) {
             _request.append("title", request.title);
@@ -231,7 +231,7 @@ export class Voices {
             appendList(_request, "tags", request.tags);
         }
 
-        if (requestOptions?.additionalBodyParameters !== undefined) {
+        if (requestOptions?.additionalBodyParameters != null) {
             _request.setFields(requestOptions.additionalBodyParameters);
         }
         const _maybeEncodedRequest = await _request.getRequest();

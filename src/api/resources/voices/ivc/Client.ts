@@ -78,7 +78,7 @@ export class Ivc {
         requestOptions?: Ivc.RequestOptions,
     ): Promise<core.WithRawResponse<ModelEntity>> {
         handleRejectionsLater(requestOptions?.headers);
-        checkBodyFieldOptions(requestOptions);
+        checkBodyFieldOptions(requestOptions, true);
         const _request = await core.newFormData();
         _request.append("type", request.type ?? "tts");
         _request.append("title", request.title);
@@ -111,7 +111,7 @@ export class Ivc {
             _request.append("enhance_audio_quality", request.enhance_audio_quality.toString());
         }
 
-        if (requestOptions?.additionalBodyParameters !== undefined) {
+        if (requestOptions?.additionalBodyParameters != null) {
             _request.setFields(requestOptions.additionalBodyParameters);
         }
         const _maybeEncodedRequest = await _request.getRequest();

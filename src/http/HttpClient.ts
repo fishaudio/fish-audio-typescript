@@ -6,7 +6,7 @@ import { FishAudioConnectionError } from "../errors/FishAudioConnectionError.js"
 import { FishAudioError } from "../errors/FishAudioError.js";
 import { FishAudioTimeoutError } from "../errors/FishAudioTimeoutError.js";
 import { withResponse } from "../errors/httpErrorMessage.js";
-import { appendFormField, checkBodyFieldOptions, type BodyFieldOptions } from "./extraFields.js";
+import { appendFormField, checkBodyFieldOptions, checkFormFields, type BodyFieldOptions } from "./extraFields.js";
 import { checkedHeader, fillPath } from "./guards.js";
 import { Page, PagePromise } from "./page.js";
 import { hideCredentials } from "./credentials.js";
@@ -449,26 +449,33 @@ function mergeHeaders(...sources: (HeaderValues | undefined)[]): Map<string, Sup
 /**
  * `bodyParams` is sent as given. `additionalBodyParameters`, its name in the
  * ElevenLabs SDK, does the same, except as the ElevenLabs SDK does: a GET or HEAD
- * ignores it, and a JSON array body is sent unchanged.
+ * and a call that sends no body ignore it, `null` counts as not given, and a JSON
+ * body that is not an object, such as an array, is sent unchanged.
  */
 function encodeBody({ method, body, form }: Operation, options: BodyFieldOptions): string | FormData | undefined {
     if (body !== undefined && form !== undefined) {
         throw new FishAudioError({ message: "Pass body (sent as JSON) or form (sent as multipart/form-data), not both." });
     }
     const bodyless = method === "GET" || method === "HEAD";
-    const fromAlias = options.bodyParams === undefined && !bodyless ? options.additionalBodyParameters : undefined;
-    const extra = options.bodyParams !== undefined ? options.bodyParams : fromAlias;
-    if (body === undefined && form === undefined && extra === undefined) {
+    const hasBody = body !== undefined || form !== undefined;
+    const alias = options.bodyParams == null && !bodyless && hasBody ? options.additionalBodyParameters ?? undefined : undefined;
+    const extra = options.bodyParams !== undefined ? options.bodyParams : undefined;
+    if (!hasBody && extra === undefined) {
         return undefined;
     }
     if (bodyless) {
         throw new FishAudioError({ message: `A ${method} request has no body. Use queryParams instead.` });
     }
     if (form !== undefined) {
-        return encodeForm({ ...form, ...extra });
+        if (alias === undefined) {
+            return encodeForm({ ...form, ...extra });
+        }
+        checkFormFields(alias);
+        return encodeForm({ ...form, ...Object.fromEntries(Object.entries(alias).filter(([, value]) => value != null)) });
     }
-    if (fromAlias !== undefined && Array.isArray(body)) {
-        return JSON.stringify(body);
+    if (alias !== undefined) {
+        const isObject = typeof body === "object" && body !== null && !Array.isArray(body);
+        return JSON.stringify(isObject ? { ...body, ...alias } : body);
     }
     return JSON.stringify(extra === undefined ? body : { ...body, ...extra });
 }

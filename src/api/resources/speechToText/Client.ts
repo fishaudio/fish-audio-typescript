@@ -87,7 +87,7 @@ export class SpeechToText {
         requestOptions?: SpeechToText.RequestOptions,
     ): Promise<core.WithRawResponse<STTResponse>> {
         handleRejectionsLater(requestOptions?.headers);
-        checkBodyFieldOptions(requestOptions);
+        checkBodyFieldOptions(requestOptions, true);
         const _request = await core.newFormData();
         await _request.appendFile("audio", request.audio);
 
@@ -123,7 +123,7 @@ export class SpeechToText {
             _request.append("keyterms", term);
         }
 
-        if (requestOptions?.additionalBodyParameters !== undefined) {
+        if (requestOptions?.additionalBodyParameters != null) {
             _request.setFields(requestOptions.additionalBodyParameters);
         }
         const _maybeEncodedRequest = await _request.getRequest();
