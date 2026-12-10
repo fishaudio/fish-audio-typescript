@@ -1,3 +1,4 @@
+import { checkedHeader } from "../../http/guards.js";
 import { toJson } from "../json.js";
 import { withUserAgent } from "../userAgent.js";
 import { APIResponse } from "./APIResponse.js";
@@ -7,7 +8,7 @@ import { EndpointSupplier } from "./EndpointSupplier.js";
 import { getErrorResponseBody } from "./getErrorResponseBody.js";
 import { getFetchFn } from "./getFetchFn.js";
 import { getRequestBody } from "./getRequestBody.js";
-import { getResponseBody } from "./getResponseBody.js";
+import { getResponseBody, NonJsonBody } from "./getResponseBody.js";
 import { isResponseWithBody } from "./ResponseWithBody.js";
 import { makeRequest, type RequestAttempt } from "./makeRequest.js";
 import { abortRawResponse, toRawResponse, unknownRawResponse } from "./RawResponse.js";
@@ -86,7 +87,11 @@ async function getHeaders(args: Fetcher.Args): Promise<Record<string, string>> {
         newHeaders[key] = `${result}`;
     }
     // Every HTTP request goes through here, also from a resource client built without FishAudioClient.
-    return withUserAgent(newHeaders);
+    const headers = withUserAgent(newHeaders);
+    for (const [name, value] of Object.entries(headers)) {
+        checkedHeader(name, value);
+    }
+    return headers;
 }
 
 export async function fetcherImpl<R = unknown>(args: Fetcher.Args): Promise<APIResponse<R, Fetcher.Error>> {
@@ -163,6 +168,9 @@ export async function fetcherImpl<R = unknown>(args: Fetcher.Args): Promise<APIR
                 rawResponse,
             };
         } catch (error) {
+            if (error instanceof NonJsonBody) {
+                return { ok: false, error: { reason: "non-json", statusCode: response.status, rawBody: error.text }, rawResponse };
+            }
             if (args.abortSignal?.aborted) {
                 return userAborted();
             }

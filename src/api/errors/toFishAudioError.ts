@@ -62,7 +62,7 @@ function classFor(statusCode: number, body: unknown, rawResponse?: core.RawRespo
  * The error every HTTP method throws for a failed request, so they all map
  * statuses and timeouts the same way.
  *
- * @param endpoint - Method and path for the timeout message, such as `GET /model`.
+ * @param endpoint - Method and path for the message, such as `GET /model`.
  */
 export function toFishAudioError(
     error: core.Fetcher.Error,
@@ -73,10 +73,26 @@ export function toFishAudioError(
         case "status-code":
             return statusError(error.statusCode, error.body, rawResponse, error.cause);
         case "non-json":
-            return statusError(error.statusCode, error.rawBody, rawResponse);
+            return notJsonObject(endpoint, error.statusCode, error.rawBody, rawResponse);
         case "timeout":
             return new errors.FishAudioTimeoutError(`Timeout exceeded when calling ${endpoint}.`, rawResponse);
         case "unknown":
             return new errors.FishAudioError({ message: error.errorMessage, rawResponse });
     }
+}
+
+/**
+ * The data of a call that returns a JSON object. Any other success body (an
+ * empty one, a list, a string) is an error, as in the new core.
+ */
+export function jsonObject<T>(body: unknown, rawResponse: core.RawResponse, endpoint: string): T {
+    if (typeof body !== "object" || body === null || Array.isArray(body)) {
+        throw notJsonObject(endpoint, rawResponse.status, body === undefined ? "" : body, rawResponse);
+    }
+    return body as T;
+}
+
+function notJsonObject(endpoint: string, statusCode: number, body: unknown, rawResponse: core.RawResponse): errors.FishAudioError {
+    const message = `${endpoint} answered ${statusCode} with a body that is not a JSON object.`;
+    return withResponse(new errors.FishAudioError({ message }), statusCode, body, rawResponse);
 }

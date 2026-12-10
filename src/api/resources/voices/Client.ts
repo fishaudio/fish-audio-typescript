@@ -11,7 +11,8 @@ import { ModelListResponse } from "./types/ModelListResponse.js";
 import { DeleteVoiceResponse } from "./types/DeleteVoiceResponse.js";
 import { UpdateVoiceResponse } from "./types/UpdateVoiceResponse.js";
 import { appendList } from "./appendList.js";
-import { toFishAudioError } from "../../errors/toFishAudioError.js";
+import { fillPath } from "../../../http/guards.js";
+import { jsonObject, toFishAudioError } from "../../errors/toFishAudioError.js";
 
 export declare namespace Voices {
     export interface Options {
@@ -112,7 +113,7 @@ export class Voices {
         });
         if (_response.ok) {
             return {
-                data: _response.body as ModelListResponse,
+                data: jsonObject<ModelListResponse>(_response.body, _response.rawResponse, "GET /model"),
                 rawResponse: _response.rawResponse,
             };
         }
@@ -159,7 +160,7 @@ export class Voices {
                 (await core.Supplier.get(this._options.baseUrl)) ??
                     (await core.Supplier.get(this._options.environment)) ??
                     environments.FishAudioEnvironment.Production,
-                `model/${encodeURIComponent(voiceId)}`,
+                fillPath({ path: "/model/{voice_id}", pathParams: { voice_id: voiceId } }),
             ),
             method: "GET",
             headers: _headers,
@@ -170,7 +171,7 @@ export class Voices {
         });
         if (_response.ok) {
             return {
-                data: _response.body as ModelEntity,
+                data: jsonObject<ModelEntity>(_response.body, _response.rawResponse, "GET /model/{voice_id}"),
                 rawResponse: _response.rawResponse,
             };
         }
@@ -217,7 +218,7 @@ export class Voices {
                 (await core.Supplier.get(this._options.baseUrl)) ??
                     (await core.Supplier.get(this._options.environment)) ??
                     environments.FishAudioEnvironment.Production,
-                `model/${encodeURIComponent(voiceId)}`,
+                fillPath({ path: "/model/{voice_id}", pathParams: { voice_id: voiceId } }),
             ),
             method: "DELETE",
             headers: _headers,
@@ -303,7 +304,7 @@ export class Voices {
                 (await core.Supplier.get(this._options.baseUrl)) ??
                     (await core.Supplier.get(this._options.environment)) ??
                     environments.FishAudioEnvironment.Production,
-                `model/${encodeURIComponent(voiceId)}`,
+                fillPath({ path: "/model/{voice_id}", pathParams: { voice_id: voiceId } }),
             ),
             method: "PATCH",
             headers: _headers,

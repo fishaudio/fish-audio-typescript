@@ -5,6 +5,7 @@ import { FishAudioConnectionError } from "../errors/FishAudioConnectionError.js"
 import { FishAudioError } from "../errors/FishAudioError.js";
 import { FishAudioTimeoutError } from "../errors/FishAudioTimeoutError.js";
 import { withResponse } from "../errors/httpErrorMessage.js";
+import { checkedHeader, fillPath } from "./guards.js";
 import { Page, PagePromise } from "./page.js";
 import { ResponsePromise, type RawResponse, type WithBody, type WithRawResponse } from "./response.js";
 import type {
@@ -330,37 +331,6 @@ function mergeHeaders(...sources: (HeaderValues | undefined)[]): Map<string, Sup
         }
     }
     return merged;
-}
-
-/** Checked here because the error of `fetch` quotes the value, which may be the API key. */
-function checkedHeader(name: string, value: string): string {
-    try {
-        new Headers([[name, value]]);
-        return value;
-    } catch {
-        throw new FishAudioError({ message: `The ${name} header has a name or value that HTTP does not allow.` });
-    }
-}
-
-function fillPath({ path, pathParams = {} }: Operation): string {
-    if (!path.startsWith("/") || path.startsWith("//")) {
-        const message = `The path must start with one "/", such as "/v1/agent/agents": ${path}. Set another host as baseUrl of the client.`;
-        throw new FishAudioError({ message });
-    }
-    if (path.includes("?")) {
-        throw new FishAudioError({ message: `Pass the query of the path as { query: { name: value } }: ${path}` });
-    }
-    return path.replace(/\{(\w+)\}/g, (placeholder, name: string) => {
-        if (!(name in pathParams)) {
-            return placeholder;
-        }
-        const value = String(pathParams[name] ?? "");
-        // These would address another resource, such as the whole collection.
-        if (["", ".", ".."].includes(value.trim())) {
-            throw new FishAudioError({ message: `${name} is ${JSON.stringify(value)}, which is not an id (${path}).` });
-        }
-        return encodeURIComponent(value);
-    });
 }
 
 function encodeBody({ method, body, form }: Operation, extra?: Record<string, unknown>): string | FormData | undefined {
