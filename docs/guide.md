@@ -195,7 +195,7 @@ After a stream that the server finished, the connection stays open: you can send
 
 #### Stopping synthesis: when the listener hangs up
 
-Pass an `AbortSignal` as `abortSignal` in the fourth argument, as on `speechToText.convertRealtime()` and the HTTP methods. When it aborts, the SDK drops the connection at once: a running stream ends with `ERROR`, carrying the signal's reason (an `AbortError` unless you pass your own), then `CLOSE`, and no audio of it is emitted after that. If it aborts before `convertRealtime()` has returned, while your API key or header functions are still being awaited, or if it was aborted already, `convertRealtime()` rejects with that reason and nothing is sent. A connection waiting between streams is closed without events.
+Pass an `AbortSignal` as `abortSignal` in the options (the fourth argument), as on `speechToText.convertRealtime()` and the HTTP methods. When it aborts, the SDK drops the connection at once and emits no more audio of the stream; the server sees the connection end. The stream then ends with `ERROR`, carrying the signal's reason (an `AbortError` unless you pass your own; a reason that is not an `Error` is wrapped, with the reason as `cause`), then `CLOSE`, on the next turn of the event loop, so listeners you attach right after `await convertRealtime()` receive them. If it aborts before `convertRealtime()` has returned, while your API key or header functions are still being awaited, or if it was aborted already, `convertRealtime()` rejects with that reason and nothing is sent. A connection waiting between streams is closed without events.
 
 ```typescript
 import { FishAudioClient, RealtimeEvents } from "fish-audio";

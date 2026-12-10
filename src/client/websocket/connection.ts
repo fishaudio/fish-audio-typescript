@@ -149,11 +149,6 @@ export class RealtimeConnection {
         abortSignal?: AbortSignal,
     ): void {
         this.websocket = websocket;
-        if (abortSignal) {
-            const onAbort = () => this.abort(abortSignal.reason);
-            abortSignal.addEventListener("abort", onAbort, { once: true });
-            websocket.once("close", () => abortSignal.removeEventListener("abort", onAbort));
-        }
         let connectTimer: ReturnType<typeof setTimeout> | undefined;
 
         this.websocket.on("upgrade", (response: IncomingMessage) => {
@@ -269,6 +264,15 @@ export class RealtimeConnection {
                     : undefined,
             );
         });
+
+        // Last, so that the socket's own listeners are in place when an abort terminates it.
+        if (abortSignal) {
+            const onAbort = () => this.abort(abortSignal.reason);
+            abortSignal.addEventListener("abort", onAbort, { once: true });
+            websocket.once("close", () => abortSignal.removeEventListener("abort", onAbort));
+            // Aborted since the caller's check: the listener above missed it.
+            if (abortSignal.aborted) onAbort();
+        }
     }
 
     /** The failure a `finish` or `error` message reports, if any. */
@@ -306,24 +310,37 @@ export class RealtimeConnection {
     }
 
     /**
-     * The caller's abort signal fired: the connection is dropped at once. A
-     * stream that is running ends with ERROR (the signal's reason, as it is,
-     * as realtime speech to text throws it), then CLOSE; nothing of it follows.
-     * A connection with no stream running closes without events.
+     * The caller's abort signal fired: the connection is dropped at once and
+     * nothing more of the stream is emitted. A stream that is running ends
+     * with ERROR (the signal's reason, as realtime speech to text throws it;
+     * a reason that is not an Error is wrapped, with the reason as `cause`),
+     * then CLOSE. A connection with no stream running closes without events.
+     *
+     * The two events are emitted on the next turn of the event loop, as a
+     * Node.js stream reports its abort: an abort while `convertRealtime()` is
+     * handing over the connection, or from inside a listener, reaches
+     * listeners attached right after it, and after every listener of the
+     * event being emitted.
      */
     private abort(reason: unknown): void {
-        const running = this.streaming && !this.closedByCaller;
-        // As after close(): the socket's own error and close are not reported.
+        // Not after the caller's close(), and not after the socket's own error,
+        // which was the stream's ERROR; its close event still brings CLOSE.
+        const running = this.streaming && !this.closedByCaller && !this.socketFailed;
+        // As after close(): the socket's own error and close are not reported,
+        // and a refusal whose body is still arriving is dropped.
         this.closedByCaller = true;
+        this.refusal = undefined;
         this.websocket?.terminate();
         if (!running) return;
         this.streaming = false;
         notifyStreamEnd(this);
-        try {
-            this.eventEmitter.emit(RealtimeEvents.ERROR, reason);
-        } finally {
-            this.eventEmitter.emit(RealtimeEvents.CLOSE);
-        }
+        setImmediate(() => {
+            try {
+                this.eventEmitter.emit(RealtimeEvents.ERROR, abortError(reason));
+            } finally {
+                this.eventEmitter.emit(RealtimeEvents.CLOSE);
+            }
+        });
     }
 
     /**
@@ -459,6 +476,16 @@ export class RealtimeConnection {
     }
 }
 
+
+/** The signal's reason as the ERROR value: an Error as it is, anything else wrapped. */
+function abortError(reason: unknown): Error {
+    try {
+        if (reason instanceof Error || types.isNativeError(reason)) return reason as Error;
+    } catch {
+        // A revoked Proxy throws on `instanceof`.
+    }
+    return new Error("The operation was aborted", { cause: reason });
+}
 
 /**
  * The error a failure is reported with. An Error, also one from another realm

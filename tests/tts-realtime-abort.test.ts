@@ -81,8 +81,11 @@ describe("abortSignal on realtime text to speech", () => {
 
     it("ends with ERROR (the reason) and CLOSE, and drops the socket, when aborted during the handshake", async () => {
         let dropped!: () => void;
+        let accepted!: () => void;
         const socketClosed = new Promise<void>((resolve) => (dropped = resolve));
+        const socketAccepted = new Promise<void>((resolve) => (accepted = resolve));
         const silent = net.createServer((socket) => {
+            accepted();
             socket.resume();
             socket.on("error", () => {});
             socket.once("close", dropped);
@@ -96,6 +99,7 @@ describe("abortSignal on realtime text to speech", () => {
                 abortSignal: controller.signal,
             });
             const { seen, closed } = watch(connection);
+            await socketAccepted;
             const reason = new Error("page closed");
             controller.abort(reason);
             await closed;
@@ -147,6 +151,24 @@ describe("abortSignal on realtime text to speech", () => {
         expect(seen.audio).toBe(audioAtClose);
         expect(seen.events.filter((event) => event === "close")).toHaveLength(1);
         await serverConnection.closed;
+    });
+
+    it("reports an abort made while the connection is handed over to listeners attached right after await", async () => {
+        const server = await serve(() => {});
+        const client = new FishAudioClient({ apiKey: "test-key", baseUrl: server.url });
+        const controller = new AbortController();
+
+        const pending = client.textToSpeech.convertRealtime({ text: "" }, ["Hello."], "s3-pro", {
+            abortSignal: controller.signal,
+        });
+        // Runs before the caller's `await` resumes: no listener is attached yet.
+        void pending.then(() => controller.abort("hung up"));
+        const connection = await pending;
+        const { seen, closed } = watch(connection);
+        await closed;
+
+        expect(seen.events).toEqual(["error", "close"]);
+        expect((seen.errors[0] as Error).cause).toBe("hung up");
     });
 
     it("closes a connection that waits for its next stream without events", async () => {

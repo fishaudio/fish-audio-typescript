@@ -86,8 +86,10 @@ export class TextToSpeechWebSocket extends TextToSpeech {
      * `abortSignal`: ends the connection when aborted, as on `speechToText.convertRealtime()`. Before
      * the connection is returned (an already aborted signal, or while the API key and header suppliers
      * are awaited), the returned promise rejects with the signal's reason and nothing is sent. After
-     * that, a stream that is running ends with `ERROR` (the signal's reason), then `CLOSE`, and no
-     * further audio is emitted; a connection waiting between streams is closed without events.
+     * that, the connection is dropped and no further audio is emitted; a stream that is running ends
+     * with `ERROR` (the signal's reason; one that is not an `Error` is wrapped, as `cause`), then
+     * `CLOSE`, on the next turn of the event loop. A connection waiting between streams is closed
+     * without events.
      * @returns A promise that resolves to a RealtimeConnection instance. It rejects
      * when a header supplier of the client or of this call throws, or does not answer in time,
      * or with the signal's reason when `abortSignal` aborts first.
