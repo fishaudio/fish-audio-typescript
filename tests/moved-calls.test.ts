@@ -141,6 +141,29 @@ describe.each(MOVED)("%s after the move", (_name, path, call) => {
         expect(moved.rawResponse.headers.get("content-type")).toBe(old.rawResponse.headers.get("content-type"));
     });
 
+    it.each([
+        ["an abort", 499],
+        ["a timeout", 499],
+        ["a lost connection", 0],
+    ] as const)("keeps the stand-in rawResponse of %s, as before (and as elevenlabs-js on an abort)", async (kind, status) => {
+        const drop: Handler = (request) => request.socket.destroy();
+        const errors: unknown[] = [];
+        for (const run of [
+            (o: FishAudioClient.RequestOptions) => before({ apiKey: "key", baseUrl }, path, o),
+            (o: FishAudioClient.RequestOptions) => call(new FishAudioClient({ apiKey: "key", baseUrl }), o),
+        ]) {
+            const controller = new AbortController();
+            if (kind === "an abort") controller.abort();
+            handlers = kind === "a lost connection" ? [drop, drop, drop] : [() => {}];
+            const options = { maxRetries: 0, abortSignal: controller.signal, timeoutInSeconds: 0.1 };
+            errors.push(await run(options).then(() => undefined, (e: unknown) => e));
+        }
+        for (const error of errors) {
+            expect(error).toBeInstanceOf(FishAudioError);
+            expect((error as FishAudioError).rawResponse?.status).toBe(status);
+        }
+    });
+
     it("returns an HttpResponsePromise, as before", () => {
         const promise = call(new FishAudioClient({ apiKey: "key", baseUrl }));
         expect(promise).toBeInstanceOf(core.HttpResponsePromise);

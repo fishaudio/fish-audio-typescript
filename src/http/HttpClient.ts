@@ -1,4 +1,5 @@
 import { statusError } from "../api/errors/toFishAudioError.js";
+import { abortRawResponse, unknownRawResponse } from "../core/fetcher/RawResponse.js";
 import { withUserAgent } from "../core/userAgent.js";
 import { FishAudioEnvironment } from "../environments.js";
 import { FishAudioConnectionError } from "../errors/FishAudioConnectionError.js";
@@ -202,6 +203,7 @@ export class HttpClient {
                 throw withCause(
                     new FishAudioTimeoutError(
                         `${endpoint(operation)} did not answer within ${seconds} s. Pass a larger timeoutInSeconds to wait longer.${check}`,
+                        abortRawResponse,
                     ),
                     cause,
                 );
@@ -212,16 +214,25 @@ export class HttpClient {
                 throw withCause(
                     new FishAudioTimeoutError(
                         `${endpoint(operation)} ${nodeLimit} within the limit of Node's fetch (300 s by default), which timeoutInSeconds cannot raise.${check}`,
+                        abortRawResponse,
                     ),
                     cause,
                 );
             }
             if (sending) {
-                throw new FishAudioConnectionError(`Connection failed on ${endpoint(operation)}: ${describe(cause)}.${check}`, cause);
+                throw withStandIn(
+                    new FishAudioConnectionError(`Connection failed on ${endpoint(operation)}: ${describe(cause)}.${check}`, cause),
+                );
             }
             throw cause instanceof FishAudioError
                 ? cause
-                : withCause(new FishAudioError({ message: `Could not build ${endpoint(operation)}: ${describe(cause)}` }), cause);
+                : withCause(
+                      new FishAudioError({
+                          message: `Could not build ${endpoint(operation)}: ${describe(cause)}`,
+                          rawResponse: unknownRawResponse,
+                      }),
+                      cause,
+                  );
         } finally {
             clearTimeout(timer);
             caller?.removeEventListener("abort", onAbort);
@@ -523,8 +534,18 @@ function untilAborted<T>(signal: AbortSignal, work: () => Promise<T>): Promise<T
 
 function throwIfAborted(signal: AbortSignal | undefined): void {
     if (signal?.aborted) {
-        throw withCause(new FishAudioError({ message: "The user aborted a request" }), signal.reason);
+        const error = new FishAudioError({ message: "The user aborted a request", rawResponse: abortRawResponse });
+        throw withCause(error, signal.reason);
     }
+}
+
+/**
+ * Errors without a response carry the stand-in `rawResponse` of the older calls
+ * and of the ElevenLabs SDK (status 499 for an abort or a timeout, 0 for any
+ * other failure), so that code reading `error.rawResponse.status` keeps working.
+ */
+function withStandIn<E extends FishAudioError>(error: E): E {
+    return Object.assign(error, { rawResponse: unknownRawResponse });
 }
 
 function withCause<E extends Error>(error: E, cause: unknown): E {
