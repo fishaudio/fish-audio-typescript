@@ -1,3 +1,4 @@
+import { onAbort } from "./abortListener.js";
 import WebSocket from "ws";
 import type { ClientRequest, IncomingMessage } from "node:http";
 import { encode, decode } from "@msgpack/msgpack";
@@ -139,8 +140,15 @@ export class RealtimeConnection {
      * @param url - The address the WebSocket connects to, for the handshake response on errors.
      * @param connectTimeoutMs - How long the connection may take to open. Default: 30 s.
      * @param startedAt - When the opening started (`performance.now()`); the limit counts from then.
+     * @param abortSignal - Ends the connection when aborted, from now until the socket closes.
      */
-    public setWebSocket(websocket: WebSocket, url: string = "", connectTimeoutMs?: number, startedAt?: number): void {
+    public setWebSocket(
+        websocket: WebSocket,
+        url: string = "",
+        connectTimeoutMs?: number,
+        startedAt?: number,
+        abortSignal?: AbortSignal,
+    ): void {
         this.websocket = websocket;
         let connectTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -257,6 +265,15 @@ export class RealtimeConnection {
                     : undefined,
             );
         });
+
+        // Last, so that the socket's own listeners are in place when an abort terminates it.
+        if (abortSignal) {
+            const abort = () => this.abort(abortSignal.reason);
+            const stopListening = onAbort(abortSignal, abort);
+            websocket.once("close", stopListening);
+            // Aborted since the caller's check: the listener above missed it.
+            if (abortSignal.aborted) abort();
+        }
     }
 
     /** The failure a `finish` or `error` message reports, if any. */
@@ -291,6 +308,40 @@ export class RealtimeConnection {
     public failStream(error: unknown): void {
         if (!this.streaming) return;
         this.endStream(toError(error));
+    }
+
+    /**
+     * The caller's abort signal fired: the connection is dropped at once and
+     * nothing more of the stream is emitted. A stream that is running ends
+     * with ERROR (the signal's reason, as realtime speech to text throws it;
+     * a reason that is not an Error is wrapped, with the reason as `cause`),
+     * then CLOSE. A connection with no stream running closes without events.
+     *
+     * The two events are emitted on a later turn of the event loop
+     * (`setImmediate`), so that an abort while `convertRealtime()` is
+     * handing over the connection, or from inside a listener, reaches
+     * listeners attached right after it, and after every listener of the
+     * event being emitted.
+     */
+    private abort(reason: unknown): void {
+        // Not after the caller's close(), and not after the socket's own error,
+        // which was the stream's ERROR; its close event still brings CLOSE.
+        const running = this.streaming && !this.closedByCaller && !this.socketFailed;
+        // As after close(): the socket's own error and close are not reported,
+        // and a refusal whose body is still arriving is dropped.
+        this.closedByCaller = true;
+        this.refusal = undefined;
+        this.websocket?.terminate();
+        if (!running) return;
+        this.streaming = false;
+        notifyStreamEnd(this);
+        setImmediate(() => {
+            try {
+                this.eventEmitter.emit(RealtimeEvents.ERROR, abortError(reason));
+            } finally {
+                this.eventEmitter.emit(RealtimeEvents.CLOSE);
+            }
+        });
     }
 
     /**
@@ -426,6 +477,16 @@ export class RealtimeConnection {
     }
 }
 
+
+/** The signal's reason as the ERROR value: an Error as it is, anything else wrapped. */
+function abortError(reason: unknown): Error {
+    try {
+        if (reason instanceof Error || types.isNativeError(reason)) return reason as Error;
+    } catch {
+        // A revoked Proxy throws on `instanceof`.
+    }
+    return new Error("The operation was aborted", { cause: reason });
+}
 
 /**
  * The error a failure is reported with. An Error, also one from another realm
