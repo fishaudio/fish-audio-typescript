@@ -70,7 +70,9 @@ describe("stopped during the request (the reference)", () => {
         const call = new FishAudioClient({ baseUrl, apiKey: "k" }).user.get_api_credit({ timeoutInSeconds: 0.1 });
         const error = await failureWithin(call, 1000);
         expect(error).toBeInstanceOf(FishAudioTimeoutError);
-        expect((error as Error).message).toBe("Timeout exceeded when calling GET /wallet/self/api-credit.");
+        expect((error as Error).message).toBe(
+            "GET /wallet/self/api-credit did not answer within 0.1 s. Pass a larger timeoutInSeconds to wait longer.",
+        );
     });
 });
 
@@ -90,7 +92,9 @@ describe.each(hanging)("stopped while %s is pending", (_name, client) => {
         const call = client().user.get_api_credit({ timeoutInSeconds: 0.1 });
         const error = await failureWithin(call, 600);
         expect(error).toBeInstanceOf(FishAudioTimeoutError);
-        expect((error as Error).message).toBe("Timeout exceeded when calling GET /wallet/self/api-credit.");
+        expect((error as Error).message).toBe(
+            "GET /wallet/self/api-credit did not answer within 0.1 s. Pass a larger timeoutInSeconds to wait longer.",
+        );
     });
 
     it("one timeout covers the function and the request together", async () => {
