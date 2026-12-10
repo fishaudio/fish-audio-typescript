@@ -258,7 +258,7 @@ class RealtimeConnection
   on(event: RealtimeEvents.ERROR, listener: (error: Error) => void): void
   on(event: RealtimeEvents.OPEN | RealtimeEvents.CLOSE, listener: () => void): void
   send(message: WebSocketMessage): void
-  setWebSocket(websocket: WebSocket, url?: string = "", connectTimeoutMs?: number | undefined, startedAt?: number | undefined): void
+  setWebSocket(websocket: WebSocket, url?: string = "", connectTimeoutMs?: number | undefined, startedAt?: number | undefined, abortSignal?: AbortSignal | undefined): void
 
 enum RealtimeEvents
   AUDIO_CHUNK = "audio_chunk"
@@ -631,7 +631,7 @@ class TextEvent
 class TextToSpeechWebSocket extends TextToSpeech
   new(options?: Options = {}): TextToSpeechWebSocket
   convert(request: TTSRequest, backend?: Backends = "s3-pro", requestOptions?: RequestOptions | undefined): HttpResponsePromise<ReadableStream<Uint8Array<ArrayBufferLike>>>
-  convertRealtime(request: TTSRequest, textStream: AsyncIterable<string | FlushEvent> | Iterable<string | FlushEvent>, backend?: Backends = "s3-pro", requestOptions?: Pick<RequestOptions, "headers" | "timeoutInSeconds"> & { autoFlush?: boolean; } = {}): Promise<RealtimeConnection>
+  convertRealtime(request: TTSRequest, textStream: AsyncIterable<string | FlushEvent> | Iterable<string | FlushEvent>, backend?: Backends = "s3-pro", requestOptions?: Pick<RequestOptions, "abortSignal" | "headers" | "timeoutInSeconds"> & { autoFlush?: boolean; } = {}): Promise<RealtimeConnection>
 
 class TooEarlyError extends FishAudioError
   new(body?: unknown, rawResponse?: RawResponse | undefined): TooEarlyError
