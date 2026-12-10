@@ -1,0 +1,18 @@
+{
+    // Type-checks the examples against the built package, as a user's project would:
+    // "fish-audio" resolves to ../dist through the package's own "exports".
+    //   npm run build && npx tsc -p examples
+    "compilerOptions": {
+        "target": "ES2024",
+        "module": "NodeNext",
+        "moduleResolution": "NodeNext",
+        "types": ["node"],
+        "strict": true,
+        "noEmit": true,
+        "allowJs": true,
+        "checkJs": true,
+        "skipLibCheck": true,
+        "verbatimModuleSyntax": true
+    },
+    "include": ["*.ts", "*.mjs"]
+}

@@ -1,22 +1,19 @@
-import { FishAudioClient } from "../dist/esm/index.js";
+// Show the API credit and package of the account behind FISH_API_KEY.
+//
+//   node examples/user.mjs
+import { FishAudioClient } from "fish-audio";
 
 async function main() {
-    const fishAudio = new FishAudioClient();
+    const fishAudio = new FishAudioClient(); // reads FISH_API_KEY
 
-    try {
-        const credits = await fishAudio.user.get_api_credit();
-        console.log("API Credits:", credits);
+    const credits = await fishAudio.user.get_api_credit();
+    console.log("API Credits:", credits);
 
-        const pkg = await fishAudio.user.get_package();
-        console.log("Package:", pkg);
-    } catch (err) {
-        console.error("User info request failed:", err);
-    }
+    const pkg = await fishAudio.user.get_package();
+    console.log("Package:", pkg);
 }
 
-main()
-    .then(() => process.exit(0))
-    .catch((err) => {
-        console.error(err);
-        process.exit(1);
-    });
+main().catch((err) => {
+    console.error("User info request failed:", err);
+    process.exit(1);
+});

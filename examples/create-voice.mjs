@@ -1,33 +1,43 @@
-import { FishAudioClient } from "../dist/esm/index.js";
-import { createReadStream } from "fs";
+// Clone a voice from an audio sample, with an optional cover image.
+//
+//   node examples/create-voice.mjs sample.mp3 [cover.png]
+//
+// The voice stays in your account: delete it with fishAudio.voices.delete(id)
+// or on fish.audio when you no longer need it.
+import { readFile } from "node:fs/promises";
+import { basename } from "node:path";
+import { FishAudioClient } from "fish-audio";
 
-async function main() {
-    const fishAudio = new FishAudioClient();
-
-    const title = "cloned-voice-name";
-    const audioFile = createReadStream("/path/to/your/audio/file");
-    const coverImageFile = createReadStream("/path/to/your/cover/image/file");
-
-    try {
-        const response = await fishAudio.voices.ivc.create({
-            title: title,
-            voices: [audioFile],
-            cover_image: coverImageFile,
-        });
-
-        console.log("Voice created:", {
-            id: response._id,
-            title: response.title,
-            state: response.state,
-        });
-    } catch (err) {
-        console.error("Create voice request failed:", err);
-    }
+/**
+ * Reads a file into the File object that uploads take.
+ * @param {string} path
+ */
+async function fileFrom(path) {
+    return new File([await readFile(path)], basename(path));
 }
 
-main()
-    .then(() => process.exit(0))
-    .catch((err) => {
-        console.error(err);
-        process.exit(1);
+async function main() {
+    const [audioPath, coverPath] = process.argv.slice(2);
+    if (!audioPath) {
+        throw new Error("Usage: node examples/create-voice.mjs <audio file> [cover image]");
+    }
+
+    const fishAudio = new FishAudioClient(); // reads FISH_API_KEY
+
+    const response = await fishAudio.voices.ivc.create({
+        title: "cloned-voice-name",
+        voices: [await fileFrom(audioPath)],
+        ...(coverPath ? { cover_image: await fileFrom(coverPath) } : {}),
     });
+
+    console.log("Voice created:", {
+        id: response._id,
+        title: response.title,
+        state: response.state,
+    });
+}
+
+main().catch((err) => {
+    console.error("Create voice request failed:", err);
+    process.exit(1);
+});

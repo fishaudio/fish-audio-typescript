@@ -8,12 +8,13 @@
 // 8000, 12000, 16000, 22050, 24000, 32000, 44100 or 48000 Hz. To convert a recording:
 //   ffmpeg -i input.mp3 -ac 1 -ar 16000 -c:a pcm_s16le -bitexact speech.wav
 import { readFile } from "node:fs/promises";
-import { FishAudioClient } from "../dist/esm/index.js";
+import { FishAudioClient } from "fish-audio";
 
 const CHUNK_MS = 40; // 20-40 ms per chunk suits live audio
 
 const wav = await readFile(process.argv[2]);
-const sampleRate = wav.readUInt32LE(24);
+/** @typedef {8000 | 12000 | 16000 | 22050 | 24000 | 32000 | 44100 | 48000} SampleRate */
+const sampleRate = /** @type {SampleRate} */ (wav.readUInt32LE(24));
 const pcm = wav.subarray(44);
 const chunkBytes = ((sampleRate * CHUNK_MS) / 1000) * 2;
 
