@@ -26,7 +26,7 @@ All for `user.get_package()`, `user.get_api_credit()`, `voices.get()` and `voice
 - **A `Retry-After` (or `X-RateLimit-Reset`) more than 60 s away fails at once** with the status error, its `retryAfter` holding the wait, instead of waiting 60 s and sending again. Shorter waits are honoured as before; without one, the waits between attempts are about 0.5 s and 1 s instead of 1 s and 2 s.
 - **One value per header name, sent with a lower-case name.** A header set in two spellings, such as `Accept` on the client and `accept` on the call, was sent with both values joined; now the call's value wins, and a per-call `User-Agent` is appended to the SDK's instead of being ignored. HTTP header names are case-insensitive, so only a server that needs two values for one name sees a difference.
 - **A `null` query value is left out** instead of sent empty (`name=`).
-- **A timeout reads `GET /wallet/self/package did not answer within 240 s. Pass a larger timeoutInSeconds to wait longer.`** instead of `Timeout exceeded when calling GET /wallet/self/package.`; the class is still `FishAudioTimeoutError`, and `error.rawResponse` is still the stand-in with status 499 on an abort or a timeout and 0 on a failed connection.
+- **A timeout reads `GET /wallet/self/package did not answer within 240 s. Pass a larger timeoutInSeconds to wait longer.`** instead of `Timeout exceeded when calling GET /wallet/self/package.`; the class is still `FishAudioTimeoutError`, and `error.rawResponse` is still the stand-in with status 499 on an abort or a timeout before the response headers and 0 on a failed connection. A timeout after the headers, while the body is arriving, has the real `rawResponse`, as before.
 
 ## [0.12.0] - 2026-12-10
 

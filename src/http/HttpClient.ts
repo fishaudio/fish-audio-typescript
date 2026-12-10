@@ -240,7 +240,9 @@ export class HttpClient {
             // A header or API key function's own error keeps its message, as in the older calls.
             const message = invalidUrl(cause)
                 ? `Could not build ${endpoint(operation)}: ${describe(cause)}. Check baseUrl.`
-                : describe(cause);
+                : cause instanceof Error
+                  ? cause.message
+                  : String(cause);
             throw withCause(new FishAudioError({ message, rawResponse: unknownRawResponse }), cause);
         } finally {
             clearTimeout(timer);

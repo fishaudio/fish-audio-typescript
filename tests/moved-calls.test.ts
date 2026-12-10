@@ -293,6 +293,28 @@ describe.each(MOVED)("%s after the move", (_name, path, operation, call, query) 
 });
 
 describe("the shared core, as the older calls did it", () => {
+    it("voices.search sends the search as it was when called, as before", async () => {
+        const search: { title: string } = { title: "one" };
+        const pending = new FishAudioClient({ apiKey: "key", baseUrl }).voices.search(search);
+        search.title = "two";
+        await pending;
+        expect(seen[0]!.url).toBe("/model?title=one");
+    });
+
+    it("an error of an API key function keeps its own message, as before", async () => {
+        const apiKey = () => {
+            throw new Error("refresh failed", { cause: new Error("inner detail") });
+        };
+        for (const run of [
+            () => before({ apiKey, baseUrl }, "model/v"),
+            () => new FishAudioClient({ apiKey, baseUrl }).voices.get("v"),
+        ]) {
+            const error = await run().catch((e: unknown) => e);
+            expect(error).toBeInstanceOf(FishAudioError);
+            expect((error as Error).message).toBe("refresh failed");
+        }
+    });
+
     it("keeps a query of baseUrl and adds the path to its path", async () => {
         const options = { apiKey: "key", baseUrl: `${baseUrl}/api?tenant=a` };
         await before(options, "wallet/self/package");

@@ -81,7 +81,7 @@ export class Voices {
     ): core.HttpResponsePromise<ModelListResponse> {
         return core.HttpResponsePromise.fromPromise(
             this._http
-                .request<ModelListResponse>({ method: "GET", path: "/model", query: request, retry: "read" }, requestOptions)
+                .request<ModelListResponse>({ method: "GET", path: "/model", query: { ...request }, retry: "read" }, requestOptions)
                 .withRawResponse(),
         );
     }
