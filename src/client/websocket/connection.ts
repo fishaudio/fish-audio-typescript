@@ -138,8 +138,9 @@ export class RealtimeConnection {
      *
      * @param url - The address the WebSocket connects to, for the handshake response on errors.
      * @param connectTimeoutMs - How long the connection may take to open. Default: 30 s.
+     * @param startedAt - When the opening started (`Date.now()`); the limit counts from then.
      */
-    public setWebSocket(websocket: WebSocket, url: string = "", connectTimeoutMs?: number): void {
+    public setWebSocket(websocket: WebSocket, url: string = "", connectTimeoutMs?: number, startedAt?: number): void {
         this.websocket = websocket;
         let connectTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -176,10 +177,14 @@ export class RealtimeConnection {
             this.eventEmitter.emit(RealtimeEvents.OPEN);
         } else {
             // Otherwise, wait for the open event
-            connectTimer = startConnectTimer(connectTimeoutMs, (message) => {
-                if (!this.streaming || this.closedByCaller) return;
-                this.endStream(this.streamError(message));
-            });
+            connectTimer = startConnectTimer(
+                connectTimeoutMs,
+                (message) => {
+                    if (!this.streaming || this.closedByCaller) return;
+                    this.endStream(this.streamError(message));
+                },
+                startedAt,
+            );
             const emitOpen = () => {
                 clearTimeout(connectTimer);
                 this.eventEmitter.emit(RealtimeEvents.OPEN);

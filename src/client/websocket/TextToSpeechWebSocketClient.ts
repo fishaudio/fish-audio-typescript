@@ -11,6 +11,8 @@ import { handshakeHeaders } from "./handshakeHeaders.js";
 import { handleRejectionsLater } from "../../core/headers.js";
 import { realtimeUrl } from "./realtimeUrl.js";
 import { warnIfDeprecatedModel } from "../../api/resources/deprecatedModels.js";
+import { startConnectTimer } from "./connectTimer.js";
+import { RealtimeTTSError } from "../../errors/RealtimeTTSError.js";
 
 /** Whether `autoFlush` is on when the caller does not say. */
 const AUTO_FLUSH_DEFAULT = true;
@@ -65,6 +67,27 @@ export class TextToSpeechWebSocket extends TextToSpeech {
         return realtimeUrl(baseUrl, "v1/tts/live");
     }
 
+    /** The address and headers of the handshake. */
+    private async handshake(
+        backend: Backends,
+        requestOptions: Pick<TextToSpeech.RequestOptions, "headers">,
+    ): Promise<{ uri: string; headers: Record<string, string> }> {
+        const apiKey = await core.Supplier.get(this._options.apiKey);
+        if (!apiKey) {
+            throw new Error("API key is required");
+        }
+        const uri = await this.getWebSocketUri();
+        // The client's and the call's headers go along; a User-Agent among
+        // them is appended to the SDK's own.
+        const headers = withUserAgent(
+            await handshakeHeaders(this._options.headers, requestOptions.headers, {
+                Authorization: `Bearer ${apiKey}`,
+                model: backend,
+            }),
+        );
+        return { uri, headers };
+    }
+
     /**
      * Establishes a WebSocket connection for real-time text-to-speech.
      *
@@ -77,10 +100,12 @@ export class TextToSpeechWebSocket extends TextToSpeech {
      * `autoFlush` (default `true`): when the text source pauses for 300 ms after text that
      * ends a sentence, send one `FlushEvent`, so the server speaks that sentence now
      * instead of waiting for more text.
-     * `timeoutInSeconds` (default 30): the maximum time to wait for the connection to open,
-     * once the header suppliers have resolved. At the limit the stream ends with a `RealtimeTTSError`.
+     * `timeoutInSeconds` (default 30): the maximum time for the connection to open, counted
+     * from this call, including the wait for the API key and header suppliers. If those have
+     * not answered by then, the returned promise rejects with a `RealtimeTTSError`; after that,
+     * the stream ends with one.
      * @returns A promise that resolves to a RealtimeConnection instance. It rejects
-     * when a header supplier of the client or of this call throws.
+     * when a header supplier of the client or of this call throws, or does not answer in time.
      *
      * @remarks
      * **Node.js only**: This method uses Node.js-specific APIs.
@@ -101,22 +126,27 @@ export class TextToSpeechWebSocket extends TextToSpeech {
         requestOptions: Pick<TextToSpeech.RequestOptions, "headers" | "timeoutInSeconds"> & { autoFlush?: boolean } = {},
     ): Promise<RealtimeConnection> {
         handleRejectionsLater(requestOptions.headers);
-        const apiKey = await core.Supplier.get(this._options.apiKey);
-        if (!apiKey) {
-            throw new Error("API key is required");
+        // One limit for the whole opening, as in realtime speech to text: the
+        // key, base URL and header suppliers (any of which may never answer),
+        // then connecting and the WebSocket handshake.
+        const startedAt = Date.now();
+        const connectTimeoutMs =
+            requestOptions.timeoutInSeconds != null ? requestOptions.timeoutInSeconds * 1000 : undefined;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const limit = new Promise<never>((_, reject) => {
+            timer = startConnectTimer(connectTimeoutMs, (message) => reject(new RealtimeTTSError({ message })), startedAt);
+        });
+        let uri: string;
+        let headers: Record<string, string>;
+        try {
+            // A supplier that settles after the limit is ignored; the race has
+            // handled its rejection, so it is not reported as unhandled.
+            ({ uri, headers } = await Promise.race([this.handshake(backend, requestOptions), limit]));
+        } finally {
+            clearTimeout(timer);
         }
 
         const connection = new RealtimeConnection();
-
-        const uri = await this.getWebSocketUri();
-        // The client's and the call's headers go along; a User-Agent among
-        // them is appended to the SDK's own.
-        const headers = withUserAgent(
-            await handshakeHeaders(this._options.headers, requestOptions.headers, {
-                Authorization: `Bearer ${apiKey}`,
-                model: backend,
-            }),
-        );
 
         // The handshake always sends `backend` as the model.
         warnIfDeprecatedModel("tts", backend);
@@ -126,11 +156,7 @@ export class TextToSpeechWebSocket extends TextToSpeech {
 
             // Attach websocket to connection immediately so error handlers are registered
             // This ensures errors during handshake (like 403) are properly emitted via event emitter
-            connection.setWebSocket(
-                websocket,
-                uri,
-                requestOptions.timeoutInSeconds != null ? requestOptions.timeoutInSeconds * 1000 : undefined,
-            );
+            connection.setWebSocket(websocket, uri, connectTimeoutMs, startedAt);
 
             // Resolve immediately with connection so users can attach listeners
             resolve(connection);

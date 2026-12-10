@@ -264,6 +264,45 @@ describe("a realtime text-to-speech connection that does not open", () => {
         }
     });
 
+    // An API key fetched from the caller's secret service that never answers.
+    it("rejects with RealtimeTTSError at the limit while the key function has not answered, and connects nowhere", async () => {
+        const server = await serve(() => {});
+        const hanging = new FishAudioClient({ apiKey: () => new Promise<string>(() => {}), baseUrl: server.url });
+
+        const failure = await hanging.textToSpeech
+            .convertRealtime({ text: "" }, ["Hello."], "s3-pro", { timeoutInSeconds: 0.2 })
+            .then(() => "resolved", (error: unknown) => error);
+
+        expect(failure).toBeInstanceOf(RealtimeTTSError);
+        expect((failure as Error).message).toBe("The realtime connection timed out: it did not open within 0.2 s.");
+        expect(server.connections).toHaveLength(0);
+    });
+
+    it("ignores a key and a header that settle after the limit: no connection, no unhandled rejection", async () => {
+        const unhandled: unknown[] = [];
+        const onUnhandled = (reason: unknown) => unhandled.push(reason);
+        process.on("unhandledRejection", onUnhandled);
+        try {
+            const server = await serve(() => {});
+            const late = new FishAudioClient({
+                apiKey: () => new Promise<string>((resolve) => setTimeout(() => resolve("test-key"), 300)),
+                headers: { "X-Late": () => new Promise<string>((_, reject) => setTimeout(() => reject(new Error("late")), 50)) },
+                baseUrl: server.url,
+            });
+
+            const failure = await late.textToSpeech
+                .convertRealtime({ text: "" }, ["Hello."], "s3-pro", { timeoutInSeconds: 0.1 })
+                .then(() => "resolved", (error: unknown) => error);
+            await new Promise((resolve) => setTimeout(resolve, 400));
+
+            expect(failure).toBeInstanceOf(RealtimeTTSError);
+            expect(server.connections).toHaveLength(0);
+            expect(unhandled).toEqual([]);
+        } finally {
+            process.off("unhandledRejection", onUnhandled);
+        }
+    });
+
     it("does not limit a stream whose connection opened in time", async () => {
         const server = await serve(async (connection) => {
             await connection.next();
