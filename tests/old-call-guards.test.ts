@@ -37,19 +37,30 @@ describe("an id in the path", () => {
     });
 });
 
+/** The error, its message, stack and JSON, and the same of each cause. */
+function everything(error: unknown): string {
+    const parts: string[] = [];
+    for (let e = error, depth = 0; e != null && depth < 10; e = (e as { cause?: unknown }).cause, depth++) {
+        parts.push(String(e), (e as Error).stack ?? "", JSON.stringify(e) ?? "");
+    }
+    return parts.join("\n");
+}
+
 it.each([
-    ["a line break", "sk-FAKE-SECRET-123\nx"],
-    ["a character outside Latin-1", "sk-FAKE-SECRET-123密"],
-])("an API key with %s is not quoted in the error", async (_, apiKey) => {
+    ["an API key with a line break", { apiKey: "sk-FAKE-SECRET-123\nx" }, "The Authorization header has a value that HTTP does not allow."],
+    ["an API key with a character outside Latin-1", { apiKey: "sk-FAKE-SECRET-123密" }, "The Authorization header has a value that HTTP does not allow."],
+    ["a key given as a header name", { headers: { "Bearer sk-FAKE-SECRET-123": "x" } }, "A header name is not allowed by HTTP."],
+])("%s is not quoted in the error", async (_, options, message) => {
     // As fetch does: building the request checks the headers.
     fetchMock.mockImplementation(async (url, init) => {
         new Request(url, init);
         return new Response("{}", { status: 200 });
     });
-    const error = await client(apiKey).voices.get("v1").catch((e: unknown) => e);
+    const { apiKey = "key", headers } = options as { apiKey?: string; headers?: Record<string, string> };
+    const error = await client(apiKey).voices.get("v1", { headers }).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(FishAudioError);
-    expect((error as Error).message).toBe("The Authorization header has a name or value that HTTP does not allow.");
-    expect(JSON.stringify(error) + String(error) + (error as Error).stack).not.toContain("FAKE-SECRET");
+    expect((error as Error).message).toBe(message);
+    expect(everything(error)).not.toContain("FAKE-SECRET");
 });
 
 describe("a success body that is not a JSON object", () => {
@@ -72,6 +83,13 @@ describe("a success body that is not a JSON object", () => {
         }
     });
 
+    it("leaves a 3xx as it was: a 304 without a body resolves", async () => {
+        fetchMock.mockResolvedValueOnce(new Response(null, { status: 304 }));
+        const { data, rawResponse } = await client().voices.get("v1").withRawResponse();
+        expect(rawResponse.status).toBe(304);
+        expect(data).toBeUndefined();
+    });
+
     it.each([
         ["voices.delete", "DELETE", (c: FishAudioClient) => c.voices.delete("v1")],
         ["voices.update", "PATCH", (c: FishAudioClient) => c.voices.update("v1", { title: "T" })],
@@ -81,6 +99,6 @@ describe("a success body that is not a JSON object", () => {
             await call(client());
         }
         fetchMock.mockResolvedValueOnce(new Response("<html>maintenance</html>", { status: 200 }));
-        await expect(call(client())).rejects.toThrow(`${method} /model/{voice_id} answered 200 with a body that is not a JSON object.`);
+        await expect(call(client())).rejects.toThrow(`${method} /model/{voice_id} answered 200 with a body that is not JSON.`);
     });
 });

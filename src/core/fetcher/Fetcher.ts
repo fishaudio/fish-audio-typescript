@@ -169,7 +169,11 @@ export async function fetcherImpl<R = unknown>(args: Fetcher.Args): Promise<APIR
             };
         } catch (error) {
             if (error instanceof NonJsonBody) {
-                return { ok: false, error: { reason: "non-json", statusCode: response.status, rawBody: error.text }, rawResponse };
+                const nonJson = { reason: "non-json", statusCode: response.status, rawBody: error.text } as const;
+                // A 3xx is passed on as it always was, with this as its body.
+                return response.status < 300
+                    ? { ok: false, error: nonJson, rawResponse }
+                    : { ok: true, body: { ok: false, error: nonJson } as R, headers: response.headers, rawResponse };
             }
             if (args.abortSignal?.aborted) {
                 return userAborted();

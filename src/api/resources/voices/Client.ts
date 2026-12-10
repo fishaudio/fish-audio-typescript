@@ -234,7 +234,7 @@ export class Voices {
             };
         }
 
-        throw toFishAudioError(_response.error, _response.rawResponse, "DELETE /model/{voice_id}");
+        throw toFishAudioError(_response.error, _response.rawResponse, "DELETE /model/{voice_id}", "nothing");
     }
 
     /**
@@ -323,7 +323,7 @@ export class Voices {
             };
         }
 
-        throw toFishAudioError(_response.error, _response.rawResponse, "PATCH /model/{voice_id}");
+        throw toFishAudioError(_response.error, _response.rawResponse, "PATCH /model/{voice_id}", "nothing");
     }
 
     // /**

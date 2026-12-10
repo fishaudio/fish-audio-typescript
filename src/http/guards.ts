@@ -1,13 +1,26 @@
 import { FishAudioError } from "../errors/FishAudioError.js";
 import type { Operation } from "./types.js";
 
-/** Checked here because the error of `fetch` quotes the value, which may be the API key. */
+/**
+ * Checked here because the error of `fetch` quotes the header, which may hold
+ * the API key. A bad name is not named either: it may be a key put in its place.
+ */
 export function checkedHeader(name: string, value: string): string {
+    if (!allowed(name, "")) {
+        throw new FishAudioError({ message: "A header name is not allowed by HTTP." });
+    }
+    if (!allowed(name, value)) {
+        throw new FishAudioError({ message: `The ${name} header has a value that HTTP does not allow.` });
+    }
+    return value;
+}
+
+function allowed(name: string, value: string): boolean {
     try {
         new Headers([[name, value]]);
-        return value;
+        return true;
     } catch {
-        throw new FishAudioError({ message: `The ${name} header has a name or value that HTTP does not allow.` });
+        return false;
     }
 }
 
