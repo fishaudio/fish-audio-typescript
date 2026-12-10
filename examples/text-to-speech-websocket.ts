@@ -1,12 +1,11 @@
-// TTS WebSocket
-// Set these variables to run:
-const apiKey = "your_api_key";
-const referenceId = "";
+// Realtime text to speech over a WebSocket: stream text in, collect audio, write out.mp3.
+//
+//   node examples/text-to-speech-websocket.ts [voice id]
+import { writeFile } from "node:fs/promises";
+import path from "node:path";
+import { FishAudioClient, FishAudioError, RealtimeEvents } from "fish-audio";
 
-import { FishAudioClient, FishAudioError, RealtimeEvents } from "../dist/esm/index.js";
-import { writeFile } from "fs/promises";
-import path from "path";
-
+const referenceId = process.argv[2];
 
 async function main() {
     // Simple async generator that yields text chunks to speak
@@ -22,12 +21,12 @@ async function main() {
         }
     }
 
-    const client = new FishAudioClient({ apiKey: apiKey });
+    const client = new FishAudioClient(); // reads FISH_API_KEY
 
     // For realtime, set text to "" and stream the content via textStream instead
     const request = {
         text: "",
-        reference_id: referenceId,
+        ...(referenceId ? { reference_id: referenceId } : {}),
     };
 
     const connection = await client.textToSpeech.convertRealtime(request, makeTextStream());

@@ -43,6 +43,11 @@ jobs:
       - name: Run tests
         run: npm test
 
+      # The examples import "fish-audio", which resolves to dist/ through the
+      # package's own "exports". This checks that they still compile against it.
+      - name: Type-check the examples
+        run: npx tsc -p examples
+
       # Packs the package, installs the tarball in an empty project, loads it from
       # CommonJS and ESM, and type-checks a TypeScript consumer against it.
       - name: Smoke test the packed tarball

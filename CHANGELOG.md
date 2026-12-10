@@ -5,6 +5,10 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ## [Unreleased]
 
+### Fixes
+
+- **Realtime text to speech no longer waits forever for an API key function that never answers.** With `apiKey` given as a function (for example one that fetches a short-lived key from your secret service), `textToSpeech.convertRealtime()` waited for it with no limit: its `timeoutInSeconds` (30 s by default) started only once the key and header functions had answered. Now the limit counts from the call and covers those functions, connecting and the handshake together, as on `speechToText.convertRealtime()`; the HTTP methods already stopped at their timeout while waiting for a key function. If the key or a header function has not answered by then, the returned promise rejects with a `RealtimeTTSError` (`The realtime connection timed out: it did not open within 30 s.`), and nothing is sent when it answers later. A key function that throws still rejects with its own error.
+
 ## [0.11.0] - 2026-12-09
 
 ### Features
