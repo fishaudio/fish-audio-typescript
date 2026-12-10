@@ -21,6 +21,7 @@ import {
 } from "../src/index.js";
 
 interface Seen {
+    at?: number;
     method: string;
     url: string;
     headers: [string, string][];
@@ -48,6 +49,7 @@ beforeAll(async () => {
                 headers.push([request.rawHeaders[i]!.toLowerCase(), request.rawHeaders[i + 1]!]);
             }
             seen.push({
+                at: Date.now(),
                 method: request.method!,
                 url: request.url!,
                 headers: headers.sort(),
@@ -132,7 +134,7 @@ describe.each(MOVED)("%s after the move", (_name, path, call) => {
         const old = await before(clientOptions, path, requestOptions);
         const moved = await call(new FishAudioClient(clientOptions), requestOptions).withRawResponse();
         expect(seen).toHaveLength(2);
-        expect(seen[1]).toEqual(seen[0]);
+        expect({ ...seen[1], at: 0 }).toEqual({ ...seen[0], at: 0 });
         expect(moved.data).toEqual(old.data);
         expect(Object.keys(moved).sort()).toEqual(["data", "rawResponse"]);
         expect(moved.rawResponse.status).toBe(old.rawResponse.status);
@@ -209,11 +211,17 @@ describe.each(MOVED)("%s after the move", (_name, path, call) => {
 
     it("waits for X-RateLimit-Reset, as before, up to 60 s", async () => {
         const reset = (seconds: number) => String(Math.ceil(Date.now() / 1000) + seconds);
-        handlers = [(_q, r) => r.writeHead(429, { "X-RateLimit-Reset": reset(1) }).end()];
-        const started = Date.now();
+        let at = 0;
+        handlers = [
+            (_q, r) => {
+                const value = reset(2);
+                at = Number(value) * 1000;
+                r.writeHead(429, { "X-RateLimit-Reset": value }).end();
+            },
+        ];
         await call(new FishAudioClient({ apiKey: "key", baseUrl }));
         expect(seen).toHaveLength(2);
-        expect(Date.now() - started).toBeGreaterThanOrEqual(400);
+        expect(seen[1]!.at).toBeGreaterThanOrEqual(at - 20);
         seen = [];
         handlers = [(_q, r) => r.writeHead(429, { "X-RateLimit-Reset": reset(120) }).end()];
         await expect(call(new FishAudioClient({ apiKey: "key", baseUrl }))).rejects.toMatchObject({ statusCode: 429 });
@@ -221,7 +229,39 @@ describe.each(MOVED)("%s after the move", (_name, path, call) => {
     });
 });
 
+describe("the shared core, as the older calls did it", () => {
+    it("keeps a query of baseUrl and adds the path to its path", async () => {
+        const options = { apiKey: "key", baseUrl: `${baseUrl}/api?tenant=a` };
+        await before(options, "wallet/self/package");
+        await new FishAudioClient(options).user.get_package();
+        expect(seen.map((s) => s.url)).toEqual(["/api/wallet/self/package?tenant=a", "/api/wallet/self/package?tenant=a"]);
+    });
+
+    it("runs header functions one after another, in order", async () => {
+        let token = "stale";
+        const client = new FishAudioClient({
+            apiKey: "key",
+            baseUrl,
+            headers: {
+                "X-Token": async () => {
+                    await new Promise((done) => setTimeout(done, 20));
+                    token = "fresh";
+                    return token;
+                },
+            },
+        });
+        await client.user.get_package({ headers: { "X-Copy": () => token } });
+        expect(seen[0]!.headers).toContainEqual(["x-copy", "fresh"]);
+    });
+});
+
 describe("query values on the shared core", () => {
+    it("differ from the older fetcher only in form encoding: a space is +, and null is left out", async () => {
+        const client = new FishAudioClient({ apiKey: "key", baseUrl });
+        await client.user.get_package({ queryParams: { s: "a b", gone: null } });
+        expect(seen[0]!.url).toBe("/wallet/self/package?s=a+b");
+    });
+
     it("a plain object is sent as name[key], as the older calls send it; null and undefined are left out", async () => {
         const client = new FishAudioClient({ apiKey: "key", baseUrl });
         await client.request("GET", "/v1/x", { query: { filter: { a: "1", b: [2, 3] }, gone: null, skip: undefined } });

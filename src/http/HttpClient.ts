@@ -89,9 +89,9 @@ export class HttpClient {
 
     private async send(operation: Operation, options: IdempotentRequestOptions): Promise<Received> {
         for (const value of Object.values(options.headers ?? {})) {
-            if (value instanceof Promise) {
+            if (typeof (value as PromiseLike<unknown> | undefined)?.then === "function") {
                 // A call that fails before it reads the header must not leave an unhandled rejection.
-                value.catch(() => {});
+                (value as PromiseLike<unknown>).then(undefined, () => {});
             }
         }
         const call: Call = {
@@ -244,10 +244,13 @@ export class HttpClient {
         if (call.idempotencyKey !== undefined) {
             values.delete("idempotency-key");
         }
-        const [baseUrl, ...resolved] = await Promise.all([
-            call.baseUrl ?? resolve(this.options.baseUrl).then((url) => url ?? resolve(this.options.environment)),
-            ...[...values].map(async ([name, value]) => [name, await resolve(value)] as const),
-        ]);
+        const baseUrl = call.baseUrl ?? (await resolve(this.options.baseUrl)) ?? (await resolve(this.options.environment));
+        // One after another, in order, as the older calls ran them: a header
+        // function may read what an earlier one (such as a token refresh) set.
+        const resolved: (readonly [string, string | null | undefined])[] = [];
+        for (const [name, value] of values) {
+            resolved.push([name, await resolve(value)]);
+        }
 
         // Read once, so that an idempotency key never reaches a second host.
         call.baseUrl = baseUrl ?? FishAudioEnvironment.Production;
@@ -269,7 +272,7 @@ export class HttpClient {
             headers["idempotency-key"] = checkedHeader("idempotency-key", call.idempotencyKey);
         }
 
-        const url = new URL(call.baseUrl.replace(/\/+$/, "") + path);
+        const url = joinUrl(call.baseUrl, path);
         for (const [name, value] of Object.entries({ ...operation.query, ...options.queryParams })) {
             appendQuery(url.searchParams, name, value);
         }
@@ -306,10 +309,26 @@ type Received = Pick<WithBody<unknown>, "rawResponse" | "body">;
 /** Method and path for messages, such as `GET /v1/agent/sessions/{session_id}`. */
 const endpoint = ({ method, path }: Operation) => `${method} ${path.split(/[?#]/, 1)[0]}`;
 
+/** The base URL with `path` added to its path; a query of the base URL is kept, its fragment dropped. */
+function joinUrl(baseUrl: string, path: string): URL {
+    const url = new URL(baseUrl);
+    const [pathOnly = "", query] = path.split("?", 2);
+    url.pathname = url.pathname.replace(/\/+$/, "") + pathOnly;
+    url.hash = "";
+    if (query !== undefined) {
+        for (const [name, value] of new URLSearchParams(query)) {
+            url.searchParams.append(name, value);
+        }
+    }
+    return url;
+}
+
 /** The URL a call was sent to, without its query or fragment; `undefined` when it cannot be built. */
 function requestUrl(call: Call): string | undefined {
     try {
-        return new URL((call.baseUrl ?? "").replace(/\/+$/, "") + call.path.split(/[?#]/, 1)[0]).href;
+        const url = joinUrl(call.baseUrl ?? "", call.path.split(/[?#]/, 1)[0]!);
+        url.search = "";
+        return url.href;
     } catch {
         return undefined;
     }
@@ -474,7 +493,7 @@ function retryDelay(error: unknown, { retry }: Operation, retries: number): numb
  */
 function rateLimitReset(error: FishAudioError): number | undefined {
     const value = error.rawResponse?.headers?.get("x-ratelimit-reset");
-    const reset = value != null && /^\d+$/.test(value.trim()) ? Number(value) : NaN;
+    const reset = value != null && /^\d+(\.\d+)?$/.test(value.trim()) ? Number(value) : NaN;
     const seconds = reset - Date.now() / 1000;
     return seconds > 0 ? seconds : undefined;
 }
