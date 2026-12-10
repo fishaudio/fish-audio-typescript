@@ -332,10 +332,10 @@ function shownLocation(location: string, base: string | undefined): string {
     } catch {
         return "an address that is not a URL";
     }
-    if (url.protocol !== "http:" && url.protocol !== "https:") {
-        return `a ${url.protocol} address`;
-    }
-    const shown = `${url.protocol}//${url.host}${url.pathname}`;
+    const shown =
+        url.protocol === "http:" || url.protocol === "https:"
+            ? `${url.protocol}//${url.host}${url.pathname}`
+            : `a ${url.protocol} address`;
     return shown.length > 300 ? `${shown.slice(0, 299)}…` : shown;
 }
 

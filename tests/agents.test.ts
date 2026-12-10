@@ -254,6 +254,7 @@ describe("client.agents: responses", () => {
             ["//cdn.test/x", "https://cdn.test/x"],
             ["http:alice:pw@cdn.test/p", "http://cdn.test/p"],
             ["data:text/plain,tok789", "a data: address"],
+            [`${"a".repeat(301)}:tok789`, `a ${"a".repeat(297)}…`],
             [`/${"a".repeat(400)}`, `https://api.test/${"a".repeat(299 - "https://api.test/".length)}…`],
         ];
         answer(...cases.map(([location]) => redirect(location)));
