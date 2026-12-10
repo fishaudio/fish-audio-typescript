@@ -128,7 +128,7 @@ export class HttpClient {
         };
         const location = response.headers.get("location");
         if (response.status >= 300 && response.status < 400 && location !== null) {
-            const message = `HTTP ${response.status}: ${endpoint(call.operation)} is redirected to ${shownLocation(location)}, which the SDK does not follow. Check baseUrl.`;
+            const message = `HTTP ${response.status}: ${endpoint(call.operation)} is redirected to ${shownLocation(location, response.url || requestUrl(call))}, which the SDK does not follow. Check baseUrl.`;
             throw withResponse(new FishAudioError({ message }), response.status, errorBody(body), rawResponse);
         }
         if (!response.ok) {
@@ -310,20 +310,33 @@ type Received = Pick<WithBody<unknown>, "rawResponse" | "body">;
 /** Method and path for messages, such as `GET /v1/agent/sessions/{session_id}`. */
 const endpoint = ({ method, path }: Operation) => `${method} ${path.split(/[?#]/, 1)[0]}`;
 
-/**
- * Where a redirect points, for an error message: scheme, host and path only.
- * User and password, the query and the fragment can hold credentials (signed
- * URLs, tokens), and error messages end up in logs.
- */
-function shownLocation(location: string): string {
-    let shown: string;
+/** The URL a call was sent to, without its query or fragment; `undefined` when it cannot be built. */
+function requestUrl(call: Call): string | undefined {
     try {
-        const url = new URL(location, "http://relative.invalid");
-        shown = url.host === "relative.invalid" ? url.pathname : `${url.protocol}//${url.host}${url.pathname}`;
+        return new URL((call.baseUrl ?? "").replace(/\/+$/, "") + call.path.split(/[?#]/, 1)[0]).href;
     } catch {
-        shown = "an address that is not a URL";
+        return undefined;
     }
-    return shown.length > 300 ? `${shown.slice(0, 300)}…` : shown;
+}
+
+/**
+ * Where a redirect points, for an error message: scheme, host and path of an
+ * http(s) address, resolved against the request's URL as fetch would; only the
+ * scheme of any other address. User and password, the query and the fragment
+ * can hold credentials (signed URLs, tokens), and error messages end up in logs.
+ */
+function shownLocation(location: string, base: string | undefined): string {
+    let url: URL;
+    try {
+        url = new URL(location, base);
+    } catch {
+        return "an address that is not a URL";
+    }
+    if (url.protocol !== "http:" && url.protocol !== "https:") {
+        return `a ${url.protocol} address`;
+    }
+    const shown = `${url.protocol}//${url.host}${url.pathname}`;
+    return shown.length > 300 ? `${shown.slice(0, 299)}…` : shown;
 }
 
 /** The error for a success status whose body is not what the operation returns. */

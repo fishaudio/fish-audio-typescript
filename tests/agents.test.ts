@@ -246,21 +246,24 @@ describe("client.agents: responses", () => {
     });
 
     it("names where a redirect points without its credentials, query or fragment", async () => {
-        answer(
-            new Response(null, {
-                status: 302,
-                headers: { location: "https://user:pw@cdn.test/a/b?X-Amz-Signature=sig123#access_token=tok123" },
-            }),
-            new Response(null, { status: 307, headers: { location: "/moved?token=tok456" } }),
-        );
-        const absolute = await settle(client.agents.sessions.create({ agent_id: "a" })).catch((e: unknown) => e);
-        expect(String((absolute as Error).message)).toContain("is redirected to https://cdn.test/a/b, which");
-        const relative = await settle(client.request("GET", "/v1/x#note")).catch((e: unknown) => e);
-        expect(String((relative as Error).message)).toBe(
-            "HTTP 307: GET /v1/x is redirected to /moved, which the SDK does not follow. Check baseUrl.",
-        );
-        for (const error of [absolute, relative]) {
-            expect(String((error as Error).message)).not.toMatch(/pw|sig123|tok123|tok456|s789|note/);
+        const redirect = (location: string) => new Response(null, { status: 307, headers: { location } });
+        const cases: [string, string][] = [
+            ["https://user:pw@cdn.test/a/b?X-Amz-Signature=sig123#access_token=tok123", "https://cdn.test/a/b"],
+            ["/moved?token=tok456", "https://api.test/moved"],
+            ["../login", "https://api.test/v1/login"],
+            ["//cdn.test/x", "https://cdn.test/x"],
+            ["http:alice:pw@cdn.test/p", "http://cdn.test/p"],
+            ["data:text/plain,tok789", "a data: address"],
+            [`/${"a".repeat(400)}`, `https://api.test/${"a".repeat(299 - "https://api.test/".length)}…`],
+        ];
+        answer(...cases.map(([location]) => redirect(location)));
+        for (const [, shown] of cases) {
+            const error = await settle(client.request("GET", "/v1/x/y#note")).catch((e: unknown) => e);
+            const message = String((error as Error).message);
+            expect(message).toBe(
+                `HTTP 307: GET /v1/x/y is redirected to ${shown}, which the SDK does not follow. Check baseUrl.`,
+            );
+            expect(message).not.toMatch(/pw|sig123|tok123|tok456|tok789|note/);
         }
     });
 
