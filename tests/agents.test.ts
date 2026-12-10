@@ -253,6 +253,29 @@ describe("client.agents: responses", () => {
         expect(fetchMock.mock.calls[0]![1]?.redirect).toBe("manual");
     });
 
+    it("names where a redirect points without its credentials, query or fragment", async () => {
+        const redirect = (location: string) => new Response(null, { status: 307, headers: { location } });
+        const cases: [string, string][] = [
+            ["https://user:pw@cdn.test/a/b?X-Amz-Signature=sig123#access_token=tok123", "https://cdn.test/a/b"],
+            ["/moved?token=tok456", "https://api.test/moved"],
+            ["../login", "https://api.test/v1/login"],
+            ["//cdn.test/x", "https://cdn.test/x"],
+            ["http:alice:pw@cdn.test/p", "http://cdn.test/p"],
+            ["data:text/plain,tok789", "a data: address"],
+            [`${"a".repeat(301)}:tok789`, `a ${"a".repeat(297)}…`],
+            [`/${"a".repeat(400)}`, `https://api.test/${"a".repeat(299 - "https://api.test/".length)}…`],
+        ];
+        answer(...cases.map(([location]) => redirect(location)));
+        for (const [, shown] of cases) {
+            const error = await settle(client.request("GET", "/v1/x/y#note")).catch((e: unknown) => e);
+            const message = String((error as Error).message);
+            expect(message).toBe(
+                `HTTP 307: GET /v1/x/y is redirected to ${shown}, which the SDK does not follow. Check baseUrl.`,
+            );
+            expect(message).not.toMatch(/pw|sig123|tok123|tok456|tok789|note/);
+        }
+    });
+
     it("rejects a success that is not what the method returns, such as a proxy's page", async () => {
         const page = () => new Response("<html>", { status: 200 });
         answer(page(), page(), json(200, [1]), json(200, null), json(200, null), json(200, { sessions: "ab" }));
