@@ -7,7 +7,7 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ### Features
 
-- **`textToSpeech.convertRealtime()` takes an `abortSignal`, as `speechToText.convertRealtime()` and the HTTP methods do.** When a caller hangs up or a page closes, abort it: the SDK drops the connection at once and emits no more audio, and a running stream ends with `ERROR` (the signal's reason) and `CLOSE`. Aborted before the call starts or while your API key and header functions are still being awaited, `convertRealtime()` rejects with the reason and sends nothing; aborted later, the returned connection reports it as `ERROR` and `CLOSE` (a reason that is not an `Error` is wrapped, with the reason as `cause`). Pass it in the options, the fourth argument: `convertRealtime(request, textStream, "s3-pro", { abortSignal })`. Nothing changes when you do not pass one.
+- **`textToSpeech.convertRealtime()` takes an `abortSignal`, as `speechToText.convertRealtime()` and the HTTP methods do.** When a caller hangs up or a page closes, abort it: the SDK drops the connection at once and emits no more audio, and a running stream ends with `ERROR` (the signal's reason) and `CLOSE`. Aborted before the call starts or while your API key and header functions are still being awaited, `convertRealtime()` rejects with the reason and sends nothing; aborted later, during the handshake or a running stream, the returned connection reports it as `ERROR` and `CLOSE` (a connection waiting between streams just closes) (a reason that is not an `Error` is wrapped, with the reason as `cause`). Pass it in the options, the fourth argument: `convertRealtime(request, textStream, "s3-pro", { abortSignal })`. Nothing changes when you do not pass one.
 
 ### Fixes
 

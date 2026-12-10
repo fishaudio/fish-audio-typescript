@@ -117,6 +117,7 @@ export class TextToSpeechWebSocket extends TextToSpeech {
     ): Promise<RealtimeConnection> {
         handleRejectionsLater(requestOptions.headers);
         const signal = requestOptions.abortSignal;
+        signal?.throwIfAborted();
         // One limit for the whole opening, as in realtime speech to text: the
         // key, base URL and header suppliers (any of which may never answer),
         // then connecting and the WebSocket handshake.
@@ -139,7 +140,7 @@ export class TextToSpeechWebSocket extends TextToSpeech {
             );
             return { uri, headers };
         };
-        // Already aborted: no supplier is called and nothing is sent.
+        // Already aborted, also while the options were read: no supplier is called and nothing is sent.
         signal?.throwIfAborted();
         let timer: ReturnType<typeof setTimeout> | undefined;
         let stopListening: (() => void) | undefined;
