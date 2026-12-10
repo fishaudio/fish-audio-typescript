@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConflictError, FishAudioClient, FishAudioError, ServerError, UnprocessableEntityError } from "../src/index.js";
+import type { agents } from "../src/index.js";
 
 type Answer = Response | Error | (() => Promise<Response>);
 
@@ -223,6 +224,13 @@ describe("client.agents: responses", () => {
         expect(await client.agents.sessions.get("s")).toEqual(body);
     });
 
+    it("gives a background sound preview's url and expiry", async () => {
+        const body = { url: "https://r2.test/clip.ogg?sig=1", expires_at: "2026-01-01T00:10:00Z" };
+        answer(json(200, body));
+        const preview: agents.AgentBackgroundSoundPreview = await client.agents.backgroundSounds.getPreview("c");
+        expect([preview.url, preview.expires_at]).toEqual([body.url, body.expires_at]);
+    });
+
     it("gives the API's reason, field errors and wait", async () => {
         const errors = [{ field: "voice.speed", in: "body", code: "invalid_type", message: "Must be a number" }];
         answer(
@@ -243,6 +251,29 @@ describe("client.agents: responses", () => {
         const call = client.agents.sessions.create({ agent_id: "a" });
         await expect(settle(call)).rejects.toThrow("redirected to https://api.test/v1/agent/sessions");
         expect(fetchMock.mock.calls[0]![1]?.redirect).toBe("manual");
+    });
+
+    it("names where a redirect points without its credentials, query or fragment", async () => {
+        const redirect = (location: string) => new Response(null, { status: 307, headers: { location } });
+        const cases: [string, string][] = [
+            ["https://user:pw@cdn.test/a/b?X-Amz-Signature=sig123#access_token=tok123", "https://cdn.test/a/b"],
+            ["/moved?token=tok456", "https://api.test/moved"],
+            ["../login", "https://api.test/v1/login"],
+            ["//cdn.test/x", "https://cdn.test/x"],
+            ["http:alice:pw@cdn.test/p", "http://cdn.test/p"],
+            ["data:text/plain,tok789", "a data: address"],
+            [`${"a".repeat(301)}:tok789`, `a ${"a".repeat(297)}…`],
+            [`/${"a".repeat(400)}`, `https://api.test/${"a".repeat(299 - "https://api.test/".length)}…`],
+        ];
+        answer(...cases.map(([location]) => redirect(location)));
+        for (const [, shown] of cases) {
+            const error = await settle(client.request("GET", "/v1/x/y#note")).catch((e: unknown) => e);
+            const message = String((error as Error).message);
+            expect(message).toBe(
+                `HTTP 307: GET /v1/x/y is redirected to ${shown}, which the SDK does not follow. Check baseUrl.`,
+            );
+            expect(message).not.toMatch(/pw|sig123|tok123|tok456|tok789|note/);
+        }
     });
 
     it("rejects a success that is not what the method returns, such as a proxy's page", async () => {

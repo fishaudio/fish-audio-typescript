@@ -1,11 +1,12 @@
 import * as environments from "../../../environments.js";
 import * as core from "../../../core/index.js";
-import { authorizationHeader, handleRejectionsLater, mergeHeaders, mergeOnlyDefinedHeaders } from "../../../core/headers.js";
+import { handleRejectionsLater } from "../../../core/headers.js";
 import * as errors from "../../../errors/index.js";
 import * as apiErrors from "../../../api/errors/index.js";
 import { APICreditResponse } from "./types/APICreditResponse.js";
 import { PackageResponse } from "./types/PackageResponse.js";
-import { toFishAudioError } from "../../errors/toFishAudioError.js";
+import { HttpClient } from "../../../http/HttpClient.js";
+import type { HttpClientOptions } from "../../../http/types.js";
 
 export declare namespace User {
     export interface Options {
@@ -36,105 +37,46 @@ export declare namespace User {
 
 export class User {
     protected readonly _options: User.Options;
+    private readonly _http: HttpClient;
 
     constructor(_options: User.Options = {}) {
         this._options = _options;
         handleRejectionsLater(_options.headers, _options.apiKey);
+        // The client passes all its options, so its timeoutInSeconds and maxRetries apply here.
+        this._http = new HttpClient(_options as HttpClientOptions);
     }
 
     /**
-     * Gets the user's API credit
+     * Gets the user's API credit. Sent again after a lost connection, 408, 429 or 5xx.
      *
      * @throws {@link errors.FishAudioError} or a subclass: one per HTTP status (such as {@link apiErrors.NotFoundError}),
-     * {@link errors.FishAudioTimeoutError} on a timeout.
+     * {@link errors.FishAudioConnectionError} when the connection fails, {@link errors.FishAudioTimeoutError} on a timeout.
      *
      * @example
      *     await client.user.get_api_credit()
      */
     public get_api_credit(requestOptions?: User.RequestOptions): core.HttpResponsePromise<APICreditResponse> {
-        return core.HttpResponsePromise.fromPromise(this.__get_api_credit(requestOptions));
-    }
-
-    private async __get_api_credit(requestOptions?: User.RequestOptions): Promise<core.WithRawResponse<APICreditResponse>> {
-        handleRejectionsLater(requestOptions?.headers);
-        const _authHeader = authorizationHeader(requestOptions?.apiKey, this._options?.apiKey);
-
-        let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
-            this._options?.headers,
-            mergeOnlyDefinedHeaders({
-                Authorization: _authHeader,
-            }),
-            requestOptions?.headers,
+        return core.HttpResponsePromise.fromPromise(
+            this._http
+                .request<APICreditResponse>({ method: "GET", path: "/wallet/self/api-credit", retry: "read" }, requestOptions)
+                .withRawResponse(),
         );
-        const _response = await core.fetcher({
-            url: core.url.join(
-                (await core.Supplier.get(this._options.baseUrl)) ??
-                    (await core.Supplier.get(this._options.environment)) ??
-                    environments.FishAudioEnvironment.Production,
-                "wallet/self/api-credit",
-            ),
-            method: "GET",
-            headers: _headers,
-            queryParameters: { ...requestOptions?.queryParams },
-            timeoutMs: requestOptions?.timeoutInSeconds != null ? requestOptions.timeoutInSeconds * 1000 : 240000,
-            ...(requestOptions?.maxRetries != null ? { maxRetries: requestOptions.maxRetries } : {}),
-            ...(requestOptions?.abortSignal != null ? { abortSignal: requestOptions.abortSignal } : {}),
-        });
-        if (_response.ok) {
-            return {
-                data: _response.body as APICreditResponse,
-                rawResponse: _response.rawResponse,
-            };
-        }
-
-        throw toFishAudioError(_response.error, _response.rawResponse, "GET /wallet/self/api-credit");
     }
 
     /**
-     * Gets the user's package
+     * Gets the user's package. Sent again after a lost connection, 408, 429 or 5xx.
      *
      * @throws {@link errors.FishAudioError} or a subclass: one per HTTP status (such as {@link apiErrors.NotFoundError}),
-     * {@link errors.FishAudioTimeoutError} on a timeout.
+     * {@link errors.FishAudioConnectionError} when the connection fails, {@link errors.FishAudioTimeoutError} on a timeout.
      *
      * @example
      *     await client.user.get_package()
      */
     public get_package(requestOptions?: User.RequestOptions): core.HttpResponsePromise<PackageResponse> {
-        return core.HttpResponsePromise.fromPromise(this.__get_package(requestOptions));
-    }
-
-    private async __get_package(requestOptions?: User.RequestOptions): Promise<core.WithRawResponse<PackageResponse>> {
-        handleRejectionsLater(requestOptions?.headers);
-        const _authHeader = authorizationHeader(requestOptions?.apiKey, this._options?.apiKey);
-
-        let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
-            this._options?.headers,
-            mergeOnlyDefinedHeaders({
-                Authorization: _authHeader,
-            }),
-            requestOptions?.headers,
+        return core.HttpResponsePromise.fromPromise(
+            this._http
+                .request<PackageResponse>({ method: "GET", path: "/wallet/self/package", retry: "read" }, requestOptions)
+                .withRawResponse(),
         );
-        const _response = await core.fetcher({
-            url: core.url.join(
-                (await core.Supplier.get(this._options.baseUrl)) ??
-                    (await core.Supplier.get(this._options.environment)) ??
-                    environments.FishAudioEnvironment.Production,
-                "wallet/self/package",
-            ),
-            method: "GET",
-            headers: _headers,
-            queryParameters: { ...requestOptions?.queryParams },
-            timeoutMs: requestOptions?.timeoutInSeconds != null ? requestOptions.timeoutInSeconds * 1000 : 240000,
-            ...(requestOptions?.maxRetries != null ? { maxRetries: requestOptions.maxRetries } : {}),
-            ...(requestOptions?.abortSignal != null ? { abortSignal: requestOptions.abortSignal } : {}),
-        });
-        if (_response.ok) {
-            return {
-                data: _response.body as PackageResponse,
-                rawResponse: _response.rawResponse,
-            };
-        }
-
-        throw toFishAudioError(_response.error, _response.rawResponse, "GET /wallet/self/package");
     }
 }

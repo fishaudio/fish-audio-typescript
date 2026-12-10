@@ -118,13 +118,6 @@ export interface AgentBackgroundSound {
     created_at: string;
 }
 
-/**
- * Stored/read shape. Lenient like the rest of voice: a broken shape (a
- * pairing a later write could never produce) reads as off rather than
- * raising, so a row never fails to load. An asset later soft-deleted is not
- * a broken shape — the session build drops it and logs a warning, this
- * config keeps naming it.
- */
 export interface AgentBackgroundSoundConfig {
     preset?: OpenEnum<"off" | "office" | "call_center" | "restaurant" | "cafe" | "city_street" | "phone_line" | "phone_line_digital" | "custom"> | undefined;
     volume?: number | undefined;
@@ -140,6 +133,11 @@ export interface AgentBackgroundSoundPayload {
     preset?: OpenEnum<"off" | "office" | "call_center" | "restaurant" | "cafe" | "city_street" | "phone_line" | "phone_line_digital" | "custom"> | undefined;
     volume?: number | undefined;
     custom_asset_id?: string | null | undefined;
+}
+
+export interface AgentBackgroundSoundPreview {
+    url: string;
+    expires_at: string;
 }
 
 export interface AgentConfig {

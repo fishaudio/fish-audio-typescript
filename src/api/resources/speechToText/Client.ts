@@ -6,7 +6,7 @@ import * as apiErrors from "../../../api/errors/index.js";
 import { STTRequest } from "./requests/STTRequest.js";
 import { checkingModel } from "../deprecatedModels.js";
 import { STTResponse } from "./types/STTResponse.js";
-import { toFishAudioError } from "../../errors/toFishAudioError.js";
+import { jsonObject, toFishAudioError } from "../../errors/toFishAudioError.js";
 
 export declare namespace SpeechToText {
     export interface Options {
@@ -147,7 +147,7 @@ export class SpeechToText {
             ...(requestOptions?.abortSignal != null ? { abortSignal: requestOptions.abortSignal } : {}),
         });
         if (_response.ok) {
-            return { data: _response.body as STTResponse, rawResponse: _response.rawResponse };
+            return { data: jsonObject<STTResponse>(_response.body, _response.rawResponse, "POST /v1/asr"), rawResponse: _response.rawResponse };
         }
 
         throw toFishAudioError(_response.error, _response.rawResponse, "POST /v1/asr");

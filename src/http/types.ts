@@ -85,6 +85,8 @@ export interface Operation {
     timeoutInSeconds?: number;
     /** The response has no data: a JSON body is ignored. */
     noContent?: boolean;
+    /** Where the response holds credentials, hidden when it is printed (see `hideCredentials`). */
+    sensitive?: readonly (readonly string[])[];
 }
 
 /** A known value, or one the API added after this version of the SDK. */

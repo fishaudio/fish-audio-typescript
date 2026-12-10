@@ -6,7 +6,7 @@ import * as apiErrors from "../../../../api/errors/index.js";
 import { ModelEntity } from "../types/ModelEntity.js";
 import { ModelCreateRequest } from "./requests/ModelCreateRequest.js";
 import { appendList } from "../appendList.js";
-import { toFishAudioError } from "../../../errors/toFishAudioError.js";
+import { jsonObject, toFishAudioError } from "../../../errors/toFishAudioError.js";
 
 export declare namespace Ivc {
     export interface Options {
@@ -133,7 +133,7 @@ export class Ivc {
         });
         if (_response.ok) {
             return {
-                data: _response.body as ModelEntity,
+                data: jsonObject<ModelEntity>(_response.body, _response.rawResponse, "POST /model"),
                 rawResponse: _response.rawResponse,
             };
         }
