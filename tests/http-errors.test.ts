@@ -186,8 +186,8 @@ describe("timeouts", () => {
         expect(error).toBeInstanceOf(FishAudioTimeoutError);
         expect(error).toBeInstanceOf(FishAudioError);
         expect(error.name).toBe("TimeoutError");
-        expect(error.message).toBe("Timeout exceeded when calling GET /model.");
-        // The fetcher's placeholder for a request without a response.
+        expect(error.message).toBe("GET /model did not answer within 0.2 s. Pass a larger timeoutInSeconds to wait longer.");
+        // The placeholder for a request without a response, as before the move to the shared core.
         expect(error.rawResponse?.status).toBe(499);
     });
 });

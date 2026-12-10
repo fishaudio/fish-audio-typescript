@@ -77,6 +77,8 @@ async function before(
     options: FishAudioClient.Options,
     path: string,
     requestOptions?: FishAudioClient.RequestOptions,
+    query: Record<string, unknown> = {},
+    operation = `/${path}`,
 ): Promise<core.WithRawResponse<unknown>> {
     const client = new FishAudioClient(options) as unknown as { _options: FishAudioClient.Options };
     const _options = client._options;
@@ -95,21 +97,27 @@ async function before(
         ),
         method: "GET",
         headers: _headers,
-        queryParameters: { ...requestOptions?.queryParams },
+        queryParameters: { ...query, ...requestOptions?.queryParams },
         timeoutMs: requestOptions?.timeoutInSeconds != null ? requestOptions.timeoutInSeconds * 1000 : 240000,
         ...(requestOptions?.maxRetries != null ? { maxRetries: requestOptions.maxRetries } : {}),
         ...(requestOptions?.abortSignal != null ? { abortSignal: requestOptions.abortSignal } : {}),
     });
     if (_response.ok) {
-        return { data: jsonObject(_response.body, _response.rawResponse, `GET /${path}`), rawResponse: _response.rawResponse };
+        return { data: jsonObject(_response.body, _response.rawResponse, `GET ${operation}`), rawResponse: _response.rawResponse };
     }
-    throw toFishAudioError(_response.error, _response.rawResponse, `GET /${path}`);
+    throw toFishAudioError(_response.error, _response.rawResponse, `GET ${operation}`);
 }
 
-const MOVED = [
-    ["user.get_api_credit", "wallet/self/api-credit", (c: FishAudioClient, o?: FishAudioClient.RequestOptions) => c.user.get_api_credit(o)],
-    ["user.get_package", "wallet/self/package", (c: FishAudioClient, o?: FishAudioClient.RequestOptions) => c.user.get_package(o)],
-] as const;
+type Options = FishAudioClient.RequestOptions | undefined;
+const SEARCH = { title: "a b", tag: ["x", "y"], self: true, page_size: 5, language: ["en", "zh"] };
+
+/** Name, path on the wire, path in messages, the call, and the query the call adds. */
+const MOVED: [string, string, string, (c: FishAudioClient, o?: Options) => core.HttpResponsePromise<unknown>, Record<string, unknown>][] = [
+    ["user.get_api_credit", "wallet/self/api-credit", "/wallet/self/api-credit", (c, o) => c.user.get_api_credit(o), {}],
+    ["user.get_package", "wallet/self/package", "/wallet/self/package", (c, o) => c.user.get_package(o), {}],
+    ["voices.get", "model/v%201%2Fx", "/model/{voice_id}", (c, o) => c.voices.get("v 1/x", o), {}],
+    ["voices.search", "model", "/model", (c, o) => c.voices.search(SEARCH, o), SEARCH],
+];
 
 const CASES: [string, FishAudioClient.Options, FishAudioClient.RequestOptions | undefined][] = [
     ["plain", {}, undefined],
@@ -128,10 +136,10 @@ const CASES: [string, FishAudioClient.Options, FishAudioClient.RequestOptions | 
     ],
 ];
 
-describe.each(MOVED)("%s after the move", (_name, path, call) => {
+describe.each(MOVED)("%s after the move", (_name, path, operation, call, query) => {
     it.each(CASES)("sends what it sent before: %s", async (_case, options, requestOptions) => {
         const clientOptions = { apiKey: "key", baseUrl, ...options };
-        const old = await before(clientOptions, path, requestOptions);
+        const old = await before(clientOptions, path, requestOptions, query, operation);
         const moved = await call(new FishAudioClient(clientOptions), requestOptions).withRawResponse();
         expect(seen).toHaveLength(2);
         expect({ ...seen[1], at: 0 }).toEqual({ ...seen[0], at: 0 });
@@ -149,7 +157,7 @@ describe.each(MOVED)("%s after the move", (_name, path, call) => {
         const drop: Handler = (request) => request.socket.destroy();
         const errors: unknown[] = [];
         for (const run of [
-            (o: FishAudioClient.RequestOptions) => before({ apiKey: "key", baseUrl }, path, o),
+            (o: FishAudioClient.RequestOptions) => before({ apiKey: "key", baseUrl }, path, o, query, operation),
             (o: FishAudioClient.RequestOptions) => call(new FishAudioClient({ apiKey: "key", baseUrl }), o),
         ]) {
             const controller = new AbortController();
@@ -189,7 +197,7 @@ describe.each(MOVED)("%s after the move", (_name, path, call) => {
         );
         expect(error).toBeInstanceOf(FishAudioTimeoutError);
         expect((error as Error).message).toBe(
-            `GET /${path} did not answer within 0.1 s. Pass a larger timeoutInSeconds to wait longer.`,
+            `GET ${operation} did not answer within 0.1 s. Pass a larger timeoutInSeconds to wait longer.`,
         );
     });
 
@@ -202,7 +210,7 @@ describe.each(MOVED)("%s after the move", (_name, path, call) => {
         expect(error).toBeInstanceOf(FishAudioError);
         expect(error).toMatchObject({ statusCode: 302 });
         expect((error as Error).message).toBe(
-            `HTTP 302: GET /${path} is redirected to https://elsewhere.test/v1/x, which the SDK does not follow. Check baseUrl.`,
+            `HTTP 302: GET ${operation} is redirected to https://elsewhere.test/v1/x, which the SDK does not follow. Check baseUrl.`,
         );
         expect(seen).toHaveLength(1);
     });
@@ -285,6 +293,28 @@ describe.each(MOVED)("%s after the move", (_name, path, call) => {
 });
 
 describe("the shared core, as the older calls did it", () => {
+    it("voices.search sends the search as it was when called, as before", async () => {
+        const search: { title: string } = { title: "one" };
+        const pending = new FishAudioClient({ apiKey: "key", baseUrl }).voices.search(search);
+        search.title = "two";
+        await pending;
+        expect(seen[0]!.url).toBe("/model?title=one");
+    });
+
+    it("an error of an API key function keeps its own message, as before", async () => {
+        const apiKey = () => {
+            throw new Error("refresh failed", { cause: new Error("inner detail") });
+        };
+        for (const run of [
+            () => before({ apiKey, baseUrl }, "model/v"),
+            () => new FishAudioClient({ apiKey, baseUrl }).voices.get("v"),
+        ]) {
+            const error = await run().catch((e: unknown) => e);
+            expect(error).toBeInstanceOf(FishAudioError);
+            expect((error as Error).message).toBe("refresh failed");
+        }
+    });
+
     it("keeps a query of baseUrl and adds the path to its path", async () => {
         const options = { apiKey: "key", baseUrl: `${baseUrl}/api?tenant=a` };
         await before(options, "wallet/self/package");
@@ -311,10 +341,10 @@ describe("the shared core, as the older calls did it", () => {
 });
 
 describe("query values on the shared core", () => {
-    it("differ from the older fetcher only in form encoding: a space is +, and null is left out", async () => {
+    it("are encoded as the older fetcher encodes them (a space is %20); null is left out", async () => {
         const client = new FishAudioClient({ apiKey: "key", baseUrl });
-        await client.user.get_package({ queryParams: { s: "a b", gone: null } });
-        expect(seen[0]!.url).toBe("/wallet/self/package?s=a+b");
+        await client.user.get_package({ queryParams: { s: "a b+c&d", gone: null } });
+        expect(seen[0]!.url).toBe("/wallet/self/package?s=a%20b%2Bc%26d");
     });
 
     it("a plain object is sent as name[key], as the older calls send it; null and undefined are left out", async () => {

@@ -10,7 +10,9 @@ export function checkedHeader(name: string, value: string): string {
         throw new FishAudioError({ message: "A header name is not allowed by HTTP." });
     }
     if (!allowed(name, value)) {
-        throw new FishAudioError({ message: `The ${name} header has a value that HTTP does not allow.` });
+        // Names reach here in lower case; the message spells them as HTTP documents them.
+        const shown = name.replace(/(^|-)([a-z])/g, (_, dash: string, letter: string) => dash + letter.toUpperCase());
+        throw new FishAudioError({ message: `The ${shown} header has a value that HTTP does not allow.` });
     }
     return value;
 }
