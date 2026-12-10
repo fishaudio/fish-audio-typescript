@@ -1,17 +1,47 @@
 // Text to speech: the default voice, a voice by id, and a voice from a reference recording.
 //
-//   node examples/text-to-speech.ts                                       # writes hello.mp3
-//   node examples/text-to-speech.ts <voice id>                            # also writes hello-voice.mp3
-//   node examples/text-to-speech.ts <voice id> reference.mp3 "its words"  # also writes hello-reference.mp3
+//   node examples/text-to-speech.ts                                               # writes hello.mp3
+//   node examples/text-to-speech.ts <voice id>                                    # also writes hello-voice.mp3
+//   node examples/text-to-speech.ts "" reference.mp3 "words spoken in it"         # also writes hello-reference.mp3
+//   node examples/text-to-speech.ts <voice id> reference.mp3 "words spoken in it" # all three
 //
-// Pass "" as the voice id to skip it. To hear the audio instead of saving it,
-// `await play(audio)` (needs ffplay from ffmpeg).
-import { writeFile, readFile } from "node:fs/promises";
+// The model defaults to "s3-pro", which uses API credit. With a $0 balance, pass
+// "s3-pro-free" as the second argument of convert(): the same model, free under fair-use limits.
+//
+// To hear the audio instead of saving it, `import { FishAudioClient, play } from "fish-audio"`
+// and `await play(audio1)` (needs ffplay from ffmpeg).
+import { readFile, stat, writeFile } from "node:fs/promises";
 import { basename } from "node:path";
-import { FishAudioClient } from "fish-audio";
+import { FishAudioClient, FishAudioError } from "fish-audio";
 import type { ReferenceAudio, TTSRequest } from "fish-audio";
 
-const [referenceId, referencePath, referenceText] = process.argv.slice(2);
+const OUTPUTS = { plain: "hello.mp3", voice: "hello-voice.mp3", reference: "hello-reference.mp3" };
+const USAGE = 'Usage: node examples/text-to-speech.ts [<voice id> | "" ] [<reference audio> "<words spoken in it>"]';
+
+/** Reads and checks the arguments before any request is made, so a mistake costs no credit. */
+async function parseArgs(args: string[]) {
+    if (args.length > 3 || args.length === 2) {
+        // Two arguments are most likely a reference recording and its words without
+        // the voice id in front: they would be sent as a voice id. Pass "" first.
+        throw new Error(USAGE);
+    }
+    const [referenceId, referencePath, referenceText] = args;
+    if (referencePath === undefined) {
+        return { referenceId };
+    }
+    if (!referenceText) {
+        throw new Error(`Give the words spoken in ${referencePath}.\n${USAGE}`);
+    }
+    // The outputs must not overwrite the reference recording.
+    const input = await stat(referencePath);
+    for (const output of Object.values(OUTPUTS)) {
+        const existing = await stat(output).catch(() => undefined);
+        if (existing && existing.dev === input.dev && existing.ino === input.ino) {
+            throw new Error(`${referencePath} is also an output file (${output}): rename or move it first.`);
+        }
+    }
+    return { referenceId, referencePath, referenceText };
+}
 
 async function save(audio: ReadableStream<Uint8Array>, fileName: string): Promise<void> {
     await writeFile(fileName, Buffer.from(await new Response(audio).arrayBuffer()));
@@ -19,16 +49,18 @@ async function save(audio: ReadableStream<Uint8Array>, fileName: string): Promis
 }
 
 async function main() {
+    const { referenceId, referencePath, referenceText } = await parseArgs(process.argv.slice(2));
+
     const fishAudio = new FishAudioClient(); // reads FISH_API_KEY
 
-    // 1. The default voice. The model defaults to "s3-pro".
+    // 1. The default voice.
     const audio1 = await fishAudio.textToSpeech.convert({ text: "Hello, world!" });
-    await save(audio1, "hello.mp3");
+    await save(audio1, OUTPUTS.plain);
 
     // 2. A voice by its id, from fish.audio or your own clones.
     if (referenceId) {
         const request: TTSRequest = { text: "Hello, world!", reference_id: referenceId };
-        await save(await fishAudio.textToSpeech.convert(request), "hello-voice.mp3");
+        await save(await fishAudio.textToSpeech.convert(request), OUTPUTS.voice);
     }
 
     // 3. A voice from a short recording and the words spoken in it.
@@ -38,11 +70,16 @@ async function main() {
             text: referenceText,
         };
         const request: TTSRequest = { text: "Hello, world!", references: [reference] };
-        await save(await fishAudio.textToSpeech.convert(request), "hello-reference.mp3");
+        await save(await fishAudio.textToSpeech.convert(request), OUTPUTS.reference);
     }
 }
 
-main().catch((err) => {
-    console.error(err);
+main().catch((err: unknown) => {
+    // Log the message, status and request id only: the whole error object can
+    // include the response headers (cookies among them) and the body.
+    const status = err instanceof FishAudioError ? err.statusCode : undefined;
+    const requestId = err instanceof FishAudioError ? err.requestId : undefined;
+    const details = [status && `status ${status}`, requestId && `request id ${requestId}`].filter(Boolean);
+    console.error("Text to speech failed:", err instanceof Error ? err.message : String(err), details.length ? `(${details.join(", ")})` : "");
     process.exit(1);
 });
