@@ -237,6 +237,7 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 - Default TTS model `s2-pro` in the source; the package published to npm sends `s1`.
 
+[0.12.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.8.0...v0.9.0
