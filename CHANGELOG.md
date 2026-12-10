@@ -7,6 +7,7 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ### Features
 
+- **`agents.backgroundSounds.getPreview(assetId)` gives a short-lived URL to play or download a background sound.** It calls `GET /v1/agent/background-sounds/{asset_id}/preview` and returns `AgentBackgroundSoundPreview` with `url` and `expires_at`; the URL works until at least `expires_at`. Like the other reads, it is sent again after a lost connection, 408, 429 or 5xx. ([#77](https://github.com/fishaudio/fish-audio-typescript/pull/77))
 - **`user.get_package()` and `user.get_api_credit()` go through the same request core as `client.agents`.** They take the client's `timeoutInSeconds` and `maxRetries` (`new FishAudioClient({ maxRetries: 0 })` now applies to them; before, only the per-call options did), and are sent again after a lost connection, which now throws `FishAudioConnectionError` (a `FishAudioError`), as well as after 408, 429 and 5xx. The request they send is unchanged. ([#87](https://github.com/fishaudio/fish-audio-typescript/pull/87))
 
 ### Fixes
