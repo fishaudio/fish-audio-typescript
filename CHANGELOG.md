@@ -9,6 +9,22 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 - **`agents.backgroundSounds.getPreview(assetId)` gives a short-lived URL to play or download a background sound.** It calls `GET /v1/agent/background-sounds/{asset_id}/preview` and returns `AgentBackgroundSoundPreview` with `url` and `expires_at`; the URL works until at least `expires_at`. Like the other reads, it is sent again after a lost connection, 408, 429 or 5xx. ([#77](https://github.com/fishaudio/fish-audio-typescript/pull/77))
 - **A signed URL, token or secret in an Agent API response shows as `**********` when the response is printed in Node.** This covers `backgroundSounds.getPreview()` (`url`), `sessions.getRecording()` (each track's `url`), `sessions.create()` and `sessions.listen()` (`token`), and `tools.rotateSigningSecret()` (`secret`). `console.log` and `util.inspect` show the mask; reading the field, `JSON.stringify`, a spread copy and `structuredClone` still give the full value. A browser console, `console.dir`, `console.table` and loggers that read the fields themselves, such as pino, still show it. ([#81](https://github.com/fishaudio/fish-audio-typescript/pull/81))
+- **`user.get_package()` and `user.get_api_credit()` go through the same request core as `client.agents`.** They take the client's `timeoutInSeconds` and `maxRetries` (`new FishAudioClient({ maxRetries: 0 })` now applies to them; before, only the per-call options did), and are sent again after a lost connection, which now throws `FishAudioConnectionError` (a `FishAudioError`), as well as after 408, 429 and 5xx. The request they send is unchanged. ([#87](https://github.com/fishaudio/fish-audio-typescript/pull/87))
+
+### Fixes
+
+- **A `baseUrl` with a query no longer swallows the path in `client.agents` and `client.request()`.** `https://proxy.example/api?tenant=a` sent requests to `/api?tenant=a/v1/...`; now to `/api/v1/...?tenant=a`, as the other calls do. A plain object in `query` or `queryParams` is sent as `name[key]=value` instead of `[object Object]`. ([#87](https://github.com/fishaudio/fish-audio-typescript/pull/87))
+- **A 304 to a conditional request resolves in `client.agents` and `client.request()`**, with `data` undefined and `rawResponse.status` 304, as in the other calls, instead of throwing. It comes only when you send a header such as `If-None-Match`. An error the SDK finds before sending, such as a header value with a line break, now has the stand-in `rawResponse` with status 0, as in the other calls. ([#87](https://github.com/fishaudio/fish-audio-typescript/pull/87))
+
+### Upgrade notes
+
+All for `user.get_package()` and `user.get_api_credit()`; the other calls follow when they move. ([#87](https://github.com/fishaudio/fish-audio-typescript/pull/87))
+
+- **A redirect is refused instead of followed**: `HTTP 302: GET /wallet/self/package is redirected to https://host/path, which the SDK does not follow. Check baseUrl.` The API does not redirect; only a wrong `baseUrl` or a proxy does.
+- **A `Retry-After` (or `X-RateLimit-Reset`) more than 60 s away fails at once** with the status error, its `retryAfter` holding the wait, instead of waiting 60 s and sending again. Shorter waits are honoured as before; without one, the waits between attempts are about 0.5 s and 1 s instead of 1 s and 2 s.
+- **One value per header name, sent with a lower-case name.** A header set in two spellings, such as `Accept` on the client and `accept` on the call, was sent with both values joined; now the call's value wins, and a per-call `User-Agent` is appended to the SDK's instead of being ignored. HTTP header names are case-insensitive, so only a server that needs two values for one name sees a difference.
+- **Query values use form encoding**: a space is sent as `+` instead of `%20`, and a `null` value is left out instead of sent empty.
+- **A timeout reads `GET /wallet/self/package did not answer within 240 s. Pass a larger timeoutInSeconds to wait longer.`** instead of `Timeout exceeded when calling GET /wallet/self/package.`; the class is still `FishAudioTimeoutError`, and `error.rawResponse` is still the stand-in with status 499 on an abort or a timeout and 0 on a failed connection.
 
 ## [0.12.0] - 2026-12-10
 
