@@ -3,6 +3,12 @@
 All notable changes to the `fish-audio` npm package are listed here.
 This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a minor version may contain breaking changes; they are listed under "Upgrade notes".
 
+## [Unreleased]
+
+### Features
+
+- **`agents.backgroundSounds.getPreview(assetId)` gives a short-lived URL to play or download a background sound.** It calls `GET /v1/agent/background-sounds/{asset_id}/preview` and returns `AgentBackgroundSoundPreview` with `url` and `expires_at`; the URL works until at least `expires_at`. Like the other reads, it is sent again after a lost connection, 408, 429 or 5xx. ([#77](https://github.com/fishaudio/fish-audio-typescript/pull/77))
+
 ## [0.12.0] - 2026-12-10
 
 ### Features
