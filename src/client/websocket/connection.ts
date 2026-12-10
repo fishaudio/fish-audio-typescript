@@ -139,9 +139,21 @@ export class RealtimeConnection {
      * @param url - The address the WebSocket connects to, for the handshake response on errors.
      * @param connectTimeoutMs - How long the connection may take to open. Default: 30 s.
      * @param startedAt - When the opening started (`performance.now()`); the limit counts from then.
+     * @param abortSignal - Ends the connection when aborted, from now until the socket closes.
      */
-    public setWebSocket(websocket: WebSocket, url: string = "", connectTimeoutMs?: number, startedAt?: number): void {
+    public setWebSocket(
+        websocket: WebSocket,
+        url: string = "",
+        connectTimeoutMs?: number,
+        startedAt?: number,
+        abortSignal?: AbortSignal,
+    ): void {
         this.websocket = websocket;
+        if (abortSignal) {
+            const onAbort = () => this.abort(abortSignal.reason);
+            abortSignal.addEventListener("abort", onAbort, { once: true });
+            websocket.once("close", () => abortSignal.removeEventListener("abort", onAbort));
+        }
         let connectTimer: ReturnType<typeof setTimeout> | undefined;
 
         this.websocket.on("upgrade", (response: IncomingMessage) => {
@@ -291,6 +303,27 @@ export class RealtimeConnection {
     public failStream(error: unknown): void {
         if (!this.streaming) return;
         this.endStream(toError(error));
+    }
+
+    /**
+     * The caller's abort signal fired: the connection is dropped at once. A
+     * stream that is running ends with ERROR (the signal's reason, as it is,
+     * as realtime speech to text throws it), then CLOSE; nothing of it follows.
+     * A connection with no stream running closes without events.
+     */
+    private abort(reason: unknown): void {
+        const running = this.streaming && !this.closedByCaller;
+        // As after close(): the socket's own error and close are not reported.
+        this.closedByCaller = true;
+        this.websocket?.terminate();
+        if (!running) return;
+        this.streaming = false;
+        notifyStreamEnd(this);
+        try {
+            this.eventEmitter.emit(RealtimeEvents.ERROR, reason);
+        } finally {
+            this.eventEmitter.emit(RealtimeEvents.CLOSE);
+        }
     }
 
     /**

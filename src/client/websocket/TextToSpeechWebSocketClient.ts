@@ -83,8 +83,14 @@ export class TextToSpeechWebSocket extends TextToSpeech {
      * from this call, including the wait for the API key and header suppliers. If those have
      * not answered by then, the returned promise rejects with a `RealtimeTTSError`; after that,
      * the stream ends with one.
+     * `abortSignal`: ends the connection when aborted, as on `speechToText.convertRealtime()`. Before
+     * the connection is returned (an already aborted signal, or while the API key and header suppliers
+     * are awaited), the returned promise rejects with the signal's reason and nothing is sent. After
+     * that, a stream that is running ends with `ERROR` (the signal's reason), then `CLOSE`, and no
+     * further audio is emitted; a connection waiting between streams is closed without events.
      * @returns A promise that resolves to a RealtimeConnection instance. It rejects
-     * when a header supplier of the client or of this call throws, or does not answer in time.
+     * when a header supplier of the client or of this call throws, or does not answer in time,
+     * or with the signal's reason when `abortSignal` aborts first.
      *
      * @remarks
      * **Node.js only**: This method uses Node.js-specific APIs.
@@ -102,9 +108,14 @@ export class TextToSpeechWebSocket extends TextToSpeech {
         request: TTSRequest,
         textStream: Iterable<string | FlushEvent> | AsyncIterable<string | FlushEvent>,
         backend: Backends = "s3-pro",
-        requestOptions: Pick<TextToSpeech.RequestOptions, "headers" | "timeoutInSeconds"> & { autoFlush?: boolean } = {},
+        requestOptions: Pick<TextToSpeech.RequestOptions, "headers" | "timeoutInSeconds" | "abortSignal"> & {
+            autoFlush?: boolean;
+        } = {},
     ): Promise<RealtimeConnection> {
         handleRejectionsLater(requestOptions.headers);
+        const signal = requestOptions.abortSignal;
+        // Already aborted: no supplier is called and nothing is sent.
+        signal?.throwIfAborted();
         // One limit for the whole opening, as in realtime speech to text: the
         // key, base URL and header suppliers (any of which may never answer),
         // then connecting and the WebSocket handshake.
@@ -128,18 +139,24 @@ export class TextToSpeechWebSocket extends TextToSpeech {
             return { uri, headers };
         };
         let timer: ReturnType<typeof setTimeout> | undefined;
+        let onAbort: (() => void) | undefined;
         const limit = new Promise<never>((_, reject) => {
             timer = startConnectTimer(connectTimeoutMs, (message) => reject(new RealtimeTTSError({ message })), startedAt);
+            // An abort while the suppliers are awaited rejects with the signal's reason.
+            onAbort = () => reject(signal?.reason);
+            signal?.addEventListener("abort", onAbort, { once: true });
         });
         let uri: string;
         let headers: Record<string, string>;
         try {
-            // A supplier that settles after the limit is ignored; the race has
-            // handled its rejection, so it is not reported as unhandled.
+            // A supplier that settles after the limit or the abort is ignored; the
+            // race has handled its rejection, so it is not reported as unhandled.
             ({ uri, headers } = await Promise.race([handshake(), limit]));
         } finally {
             clearTimeout(timer);
+            signal?.removeEventListener("abort", onAbort!);
         }
+        signal?.throwIfAborted();
         // A busy event loop can run the last supplier before the timer that
         // is already due: the limit has passed all the same, so nothing is sent.
         const expired = connectExpired(connectTimeoutMs, startedAt);
@@ -157,7 +174,9 @@ export class TextToSpeechWebSocket extends TextToSpeech {
 
             // Attach websocket to connection immediately so error handlers are registered
             // This ensures errors during handshake (like 403) are properly emitted via event emitter
-            connection.setWebSocket(websocket, uri, connectTimeoutMs, startedAt);
+            // From here on an abort ends the connection: during the handshake,
+            // during a stream, or while it waits for the next one.
+            connection.setWebSocket(websocket, uri, connectTimeoutMs, startedAt, signal);
 
             // Resolve immediately with connection so users can attach listeners
             resolve(connection);

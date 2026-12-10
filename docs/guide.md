@@ -193,6 +193,29 @@ The error `ERROR` carries:
 
 After a stream that the server finished, the connection stays open: you can send another `StartEvent` on it, or call `connection.close()` when you no longer need it. After a stream that failed, the SDK closes the connection; call `convertRealtime()` again for the next one. The protocol has no stream id, so the SDK cannot tell a message of one stream that arrives late from a message of the next; messages that arrive while no stream is running are dropped.
 
+#### Stopping synthesis: when the listener hangs up
+
+Pass an `AbortSignal` as `abortSignal` in the fourth argument, as on `speechToText.convertRealtime()` and the HTTP methods. When it aborts, the SDK drops the connection at once: a running stream ends with `ERROR`, carrying the signal's reason (an `AbortError` unless you pass your own), then `CLOSE`, and no audio of it is emitted after that. If it aborts before `convertRealtime()` has returned, while your API key or header functions are still being awaited, or if it was aborted already, `convertRealtime()` rejects with that reason and nothing is sent. A connection waiting between streams is closed without events.
+
+```typescript
+import { FishAudioClient, RealtimeEvents } from "fish-audio";
+
+const fishAudio = new FishAudioClient();
+const controller = new AbortController(); // abort it when the caller hangs up or the page closes
+
+const connection = await fishAudio.textToSpeech.convertRealtime(
+    { text: "" },
+    ["Here is a long answer. The listener will not hear all of it."],
+    "s3-pro",
+    { abortSignal: controller.signal },
+);
+connection.on(RealtimeEvents.AUDIO_CHUNK, () => controller.abort()); // here: stop after the first chunk
+connection.on(RealtimeEvents.ERROR, (err) => {
+    if (!controller.signal.aborted) console.error("WebSocket error:", err.message);
+});
+connection.on(RealtimeEvents.CLOSE, () => console.log("Synthesis stopped"));
+```
+
 #### Voice agents: when the reply pauses
 
 The server collects text until it has about 50 characters, and it keeps the last sentence it received until more text, a flush or the end of the text arrives. When your text stream pauses, for example while an LLM runs a tool after "One moment.", that sentence would wait in silence.
