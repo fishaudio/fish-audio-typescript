@@ -546,8 +546,10 @@ const { agent_id } = await agents.create({
 await agents.publish(agent_id); // only a published agent takes conversations
 
 const session = await agents.sessions.create({ agent_id });
-console.log(session); // give this to the browser SDK to join
+const forBrowser = JSON.stringify(session); // give this to the browser SDK to join
 ```
+
+Printing a response in Node shows its credentials (a session's `token`, a signed URL, a new signing secret) as `**********`, so they stay out of what you log; reading the field or `JSON.stringify` gives the value. A browser's console, `console.dir` and loggers that read the fields themselves still show it.
 
 When the conversation is over, end the session and delete the agent. A session ended before anyone joined is cancelled.
 

@@ -67,9 +67,10 @@ export class BackgroundSounds {
     /**
      * Get a short-lived URL to play or download an uploaded clip. The URL
      * points to the audio as it plays in calls: transcoded to mono Ogg/Opus
-     * and loudness-normalized, not your original upload. It works until at
-     * least `expires_at`; after that, call this again for a fresh one. Treat
-     * the URL as a secret and keep it out of logs.
+     * and loudness-normalized, not your original upload. It works until
+     * `expires_at`, unless the clip is deleted first; after `expires_at`,
+     * call this again for a fresh one. Treat the URL as a secret and keep it
+     * out of logs.
      */
     getPreview(
         assetId: string,
@@ -81,6 +82,7 @@ export class BackgroundSounds {
                 path: "/v1/agent/background-sounds/{asset_id}/preview",
                 pathParams: { asset_id: assetId },
                 retry: "read",
+                sensitive: [["url"]],
             },
             options,
         );

@@ -218,6 +218,7 @@ export class Tools {
                 pathParams: { tool_id: toolId },
                 body: request,
                 retry: "never",
+                sensitive: [["secret"]],
             },
             options,
         );

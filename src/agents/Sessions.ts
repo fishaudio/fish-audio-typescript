@@ -73,6 +73,7 @@ export class Sessions {
                 path: "/v1/agent/sessions",
                 body: request,
                 retry: "never",
+                sensitive: [["token"]],
             },
             options,
         );
@@ -133,6 +134,7 @@ export class Sessions {
                 path: "/v1/agent/sessions/{session_id}/listen",
                 pathParams: { session_id: sessionId },
                 retry: "never",
+                sensitive: [["token"]],
             },
             options,
         );
@@ -152,6 +154,7 @@ export class Sessions {
                 path: "/v1/agent/sessions/{session_id}/recording",
                 pathParams: { session_id: sessionId },
                 retry: "read",
+                sensitive: [["tracks", "*", "url"], ["transfers", "*", "tracks", "*", "url"]],
             },
             options,
         );
