@@ -245,6 +245,25 @@ describe("client.agents: responses", () => {
         expect(fetchMock.mock.calls[0]![1]?.redirect).toBe("manual");
     });
 
+    it("names where a redirect points without its credentials, query or fragment", async () => {
+        answer(
+            new Response(null, {
+                status: 302,
+                headers: { location: "https://user:pw@cdn.test/a/b?X-Amz-Signature=sig123#access_token=tok123" },
+            }),
+            new Response(null, { status: 307, headers: { location: "/moved?token=tok456" } }),
+        );
+        const absolute = await settle(client.agents.sessions.create({ agent_id: "a" })).catch((e: unknown) => e);
+        expect(String((absolute as Error).message)).toContain("is redirected to https://cdn.test/a/b, which");
+        const relative = await settle(client.request("GET", "/v1/x#note")).catch((e: unknown) => e);
+        expect(String((relative as Error).message)).toBe(
+            "HTTP 307: GET /v1/x is redirected to /moved, which the SDK does not follow. Check baseUrl.",
+        );
+        for (const error of [absolute, relative]) {
+            expect(String((error as Error).message)).not.toMatch(/pw|sig123|tok123|tok456|s789|note/);
+        }
+    });
+
     it("rejects a success that is not what the method returns, such as a proxy's page", async () => {
         const page = () => new Response("<html>", { status: 200 });
         answer(page(), page(), json(200, [1]), json(200, null), json(200, null), json(200, { sessions: "ab" }));

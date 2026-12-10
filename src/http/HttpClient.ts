@@ -128,7 +128,7 @@ export class HttpClient {
         };
         const location = response.headers.get("location");
         if (response.status >= 300 && response.status < 400 && location !== null) {
-            const message = `HTTP ${response.status}: ${endpoint(call.operation)} is redirected to ${location}, which the SDK does not follow. Check baseUrl.`;
+            const message = `HTTP ${response.status}: ${endpoint(call.operation)} is redirected to ${shownLocation(location)}, which the SDK does not follow. Check baseUrl.`;
             throw withResponse(new FishAudioError({ message }), response.status, errorBody(body), rawResponse);
         }
         if (!response.ok) {
@@ -308,7 +308,23 @@ interface Call {
 type Received = Pick<WithBody<unknown>, "rawResponse" | "body">;
 
 /** Method and path for messages, such as `GET /v1/agent/sessions/{session_id}`. */
-const endpoint = ({ method, path }: Operation) => `${method} ${path}`;
+const endpoint = ({ method, path }: Operation) => `${method} ${path.split(/[?#]/, 1)[0]}`;
+
+/**
+ * Where a redirect points, for an error message: scheme, host and path only.
+ * User and password, the query and the fragment can hold credentials (signed
+ * URLs, tokens), and error messages end up in logs.
+ */
+function shownLocation(location: string): string {
+    let shown: string;
+    try {
+        const url = new URL(location, "http://relative.invalid");
+        shown = url.host === "relative.invalid" ? url.pathname : `${url.protocol}//${url.host}${url.pathname}`;
+    } catch {
+        shown = "an address that is not a URL";
+    }
+    return shown.length > 300 ? `${shown.slice(0, 300)}…` : shown;
+}
 
 /** The error for a success status whose body is not what the operation returns. */
 function unexpected(operation: Operation, problem: string, rawResponse: RawResponse, body: unknown): FishAudioError {
