@@ -2,6 +2,13 @@ import { getBinaryResponse } from "./BinaryResponse.js";
 import { isResponseWithBody } from "./ResponseWithBody.js";
 import { fromJson } from "../json.js";
 
+/** A body read as JSON that is not JSON. The fetcher reports it as a `non-json` error. */
+export class NonJsonBody extends Error {
+    constructor(readonly text: string) {
+        super("The response body is not JSON.");
+    }
+}
+
 export async function getResponseBody(response: Response, responseType?: string): Promise<unknown> {
     if (!isResponseWithBody(response)) {
         return undefined;
@@ -28,15 +35,8 @@ export async function getResponseBody(response: Response, responseType?: string)
         try {
             let responseBody = fromJson(text);
             return responseBody;
-        } catch (err) {
-            return {
-                ok: false,
-                error: {
-                    reason: "non-json",
-                    statusCode: response.status,
-                    rawBody: text,
-                },
-            };
+        } catch {
+            throw new NonJsonBody(text);
         }
     }
     return undefined;

@@ -62,21 +62,47 @@ function classFor(statusCode: number, body: unknown, rawResponse?: core.RawRespo
  * The error every HTTP method throws for a failed request, so they all map
  * statuses and timeouts the same way.
  *
- * @param endpoint - Method and path for the timeout message, such as `GET /model`.
+ * @param endpoint - Method and path for the message, such as `GET /model`.
+ * @param returns - What the call returns: a JSON object, or nothing (it takes an empty or any JSON body).
  */
 export function toFishAudioError(
     error: core.Fetcher.Error,
     rawResponse: core.RawResponse,
     endpoint: string,
+    returns: "object" | "nothing" = "object",
 ): errors.FishAudioError {
     switch (error.reason) {
         case "status-code":
             return statusError(error.statusCode, error.body, rawResponse, error.cause);
         case "non-json":
-            return statusError(error.statusCode, error.rawBody, rawResponse);
+            return notJsonObject(endpoint, error.statusCode, error.rawBody, rawResponse, returns === "object" ? "a JSON object" : "JSON");
         case "timeout":
             return new errors.FishAudioTimeoutError(`Timeout exceeded when calling ${endpoint}.`, rawResponse);
         case "unknown":
             return new errors.FishAudioError({ message: error.errorMessage, rawResponse });
     }
+}
+
+/**
+ * The data of a call that returns a JSON object. Any other 2xx body (an empty
+ * one, a list, a string) is an error, as in the new core. A 3xx, such as a 304
+ * without a body, is passed on as it is.
+ */
+export function jsonObject<T>(body: unknown, rawResponse: core.RawResponse, endpoint: string): T {
+    const success = rawResponse.status >= 200 && rawResponse.status < 300;
+    if (success && (typeof body !== "object" || body === null || Array.isArray(body))) {
+        throw notJsonObject(endpoint, rawResponse.status, body === undefined ? "" : body, rawResponse);
+    }
+    return body as T;
+}
+
+function notJsonObject(
+    endpoint: string,
+    statusCode: number,
+    body: unknown,
+    rawResponse: core.RawResponse,
+    expected = "a JSON object",
+): errors.FishAudioError {
+    const message = `${endpoint} answered ${statusCode} with a body that is not ${expected}.`;
+    return withResponse(new errors.FishAudioError({ message }), statusCode, body, rawResponse);
 }

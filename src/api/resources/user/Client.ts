@@ -5,7 +5,7 @@ import * as errors from "../../../errors/index.js";
 import * as apiErrors from "../../../api/errors/index.js";
 import { APICreditResponse } from "./types/APICreditResponse.js";
 import { PackageResponse } from "./types/PackageResponse.js";
-import { toFishAudioError } from "../../errors/toFishAudioError.js";
+import { jsonObject, toFishAudioError } from "../../errors/toFishAudioError.js";
 
 export declare namespace User {
     export interface Options {
@@ -82,7 +82,7 @@ export class User {
         });
         if (_response.ok) {
             return {
-                data: _response.body as APICreditResponse,
+                data: jsonObject<APICreditResponse>(_response.body, _response.rawResponse, "GET /wallet/self/api-credit"),
                 rawResponse: _response.rawResponse,
             };
         }
@@ -130,7 +130,7 @@ export class User {
         });
         if (_response.ok) {
             return {
-                data: _response.body as PackageResponse,
+                data: jsonObject<PackageResponse>(_response.body, _response.rawResponse, "GET /wallet/self/package"),
                 rawResponse: _response.rawResponse,
             };
         }
