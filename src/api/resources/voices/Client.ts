@@ -143,8 +143,8 @@ export class Voices {
         voiceId: string,
         requestOptions?: Voices.RequestOptions,
     ): Promise<core.WithRawResponse<DeleteVoiceResponse>> {
-        checkBodyFieldOptions(requestOptions);
         handleRejectionsLater(requestOptions?.headers);
+        checkBodyFieldOptions(requestOptions);
         const _authHeader = authorizationHeader(requestOptions?.apiKey, this._options?.apiKey);
 
         let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
@@ -208,8 +208,8 @@ export class Voices {
         request: UpdateModelRequest,
         requestOptions?: Voices.RequestOptions,
     ): Promise<core.WithRawResponse<UpdateVoiceResponse>> {
-        checkBodyFieldOptions(requestOptions);
         handleRejectionsLater(requestOptions?.headers);
+        checkBodyFieldOptions(requestOptions);
         const _request = await core.newFormData();
         if (request.title != null) {
             _request.append("title", request.title);

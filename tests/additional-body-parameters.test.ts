@@ -143,6 +143,27 @@ describe("both names in one call: a TypeError naming both, and nothing sent", ()
     });
 });
 
+describe("both names with a header promise that rejects", () => {
+    it.each([
+        ["textToSpeech.convert()", (o: object) => client.textToSpeech.convert({ text: "hi" }, "s3-pro", o)],
+        ["voices.update()", (o: object) => client.voices.update("v1", { title: "t" }, o)],
+        ["voices.delete()", (o: object) => client.voices.delete("v1", o)],
+    ] as const)("%s leaves no unhandled rejection", async (_name, call) => {
+        const unhandled: unknown[] = [];
+        const listen = (reason: unknown) => unhandled.push(reason);
+        process.on("unhandledRejection", listen);
+        try {
+            const token = Promise.reject(new Error("token service down"));
+            const options = { headers: { "X-Token": token }, bodyParams: { a: 1 }, additionalBodyParameters: { b: 2 } };
+            await expect((call as (o: object) => Promise<unknown>)(options)).rejects.toBeInstanceOf(TypeError);
+            await new Promise((resolve) => setTimeout(resolve, 20));
+        } finally {
+            process.off("unhandledRejection", listen);
+        }
+        expect(unhandled).toEqual([]);
+    });
+});
+
 describe("textToSpeech.convert(): spread over the MessagePack body", () => {
     it("adds a field and replaces one of the same name, the caller's winning", async () => {
         fetchMock.mockImplementation(async () => audio());

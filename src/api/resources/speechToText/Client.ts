@@ -86,8 +86,8 @@ export class SpeechToText {
         request: STTRequest,
         requestOptions?: SpeechToText.RequestOptions,
     ): Promise<core.WithRawResponse<STTResponse>> {
-        checkBodyFieldOptions(requestOptions);
         handleRejectionsLater(requestOptions?.headers);
+        checkBodyFieldOptions(requestOptions);
         const _request = await core.newFormData();
         await _request.appendFile("audio", request.audio);
 

@@ -77,8 +77,8 @@ export class Ivc {
         request: ModelCreateRequest,
         requestOptions?: Ivc.RequestOptions,
     ): Promise<core.WithRawResponse<ModelEntity>> {
-        checkBodyFieldOptions(requestOptions);
         handleRejectionsLater(requestOptions?.headers);
+        checkBodyFieldOptions(requestOptions);
         const _request = await core.newFormData();
         _request.append("type", request.type ?? "tts");
         _request.append("title", request.title);

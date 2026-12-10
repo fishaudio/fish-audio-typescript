@@ -92,8 +92,8 @@ export class TextToSpeech {
         request: TTSRequest,
         requestOptions?: TextToSpeech.RequestOptions,
     ): Promise<core.WithRawResponse<ReadableStream<Uint8Array>>> {
-        checkBodyFieldOptions(requestOptions);
         handleRejectionsLater(requestOptions?.headers);
+        checkBodyFieldOptions(requestOptions);
         const _authHeader = authorizationHeader(requestOptions?.apiKey, this._options?.apiKey);
 
         let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
