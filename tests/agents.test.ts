@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConflictError, FishAudioClient, FishAudioError, ServerError, UnprocessableEntityError } from "../src/index.js";
+import type { agents } from "../src/index.js";
 
 type Answer = Response | Error | (() => Promise<Response>);
 
@@ -221,6 +222,13 @@ describe("client.agents: responses", () => {
         const body = { session_id: "s", status: "paused_by_moon", new_field: { a: [1] } };
         answer(json(200, body));
         expect(await client.agents.sessions.get("s")).toEqual(body);
+    });
+
+    it("gives a background sound preview's url and expiry", async () => {
+        const body = { url: "https://r2.test/clip.ogg?sig=1", expires_at: "2026-01-01T00:10:00Z" };
+        answer(json(200, body));
+        const preview: agents.AgentBackgroundSoundPreview = await client.agents.backgroundSounds.getPreview("c");
+        expect([preview.url, preview.expires_at]).toEqual([body.url, body.expires_at]);
     });
 
     it("gives the API's reason, field errors and wait", async () => {
