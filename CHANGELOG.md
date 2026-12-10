@@ -5,6 +5,10 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ## [Unreleased]
 
+### Features
+
+- **`textToSpeech.convertRealtime()` takes an `abortSignal`, as `speechToText.convertRealtime()` and the HTTP methods do.** When a caller hangs up or a page closes, abort it: the SDK drops the connection at once and emits no more audio, and a running stream ends with `ERROR` (the signal's reason) and `CLOSE`. Aborted before the call starts or while your API key and header functions are still being awaited, `convertRealtime()` rejects with the reason and sends nothing; aborted later, during the handshake or a running stream, the returned connection reports it as `ERROR` and `CLOSE` (a connection waiting between streams just closes) (a reason that is not an `Error` is wrapped, with the reason as `cause`). Pass it in the options, the fourth argument: `convertRealtime(request, textStream, "s3-pro", { abortSignal })`. Nothing changes when you do not pass one.
+
 ### Fixes
 
 - **Realtime text to speech no longer waits forever for an API key function that never answers.** With `apiKey` given as a function (for example one that fetches a short-lived key from your secret service), `textToSpeech.convertRealtime()` waited for it with no limit: its `timeoutInSeconds` (30 s by default) started only once the key and header functions had answered. Now the limit counts from the call and covers those functions, connecting and the handshake together, as on `speechToText.convertRealtime()`; the HTTP methods already stopped at their timeout while waiting for a key function. If the key or a header function has not answered by then, the returned promise rejects with a `RealtimeTTSError` (`The realtime connection timed out: it did not open within 30 s.`), and nothing is sent when it answers later. A key function that throws still rejects with its own error.
