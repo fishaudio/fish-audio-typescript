@@ -12,7 +12,7 @@
 // - 503 on a GET (voices.get) sent 3 times: http-errors.test.ts › "still retries 429 and 5xx twice by default"
 // - speechToText.convert withRawResponse(): stt-model.test.ts › "returns the request ID, and the response headers through withRawResponse()"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FishAudioClient, ServerError, TooManyRequestsError } from "../src/index.js";
+import { FishAudioClient, FishAudioError, ServerError, TooManyRequestsError } from "../src/index.js";
 import { HttpResponsePromise } from "../src/core/fetcher/HttpResponsePromise.js";
 
 const BASE = "https://api.test";
@@ -49,6 +49,7 @@ afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
+    vi.restoreAllMocks();
     fetchMock.mockReset();
 });
 
@@ -83,28 +84,31 @@ describe("client options", () => {
 
     it('client.request("POST", path, { body }) sends the JSON keys unchanged to baseUrl + path', async () => {
         always(() => json(200, { ok: true }));
-        const body = { text: "hi", model_id: "eleven_multilingual_v2" };
-        await client().request("POST", "/compat/elevenlabs/v1/text-to-speech/default", { body });
+        await client().request("POST", "/compat/elevenlabs/v1/text-to-speech/default", {
+            body: { text: "hi", model_id: "eleven_multilingual_v2" },
+        });
         expect(sent().url).toBe(`${BASE}/compat/elevenlabs/v1/text-to-speech/default`);
         expect(sent().method).toBe("POST");
         expect(sent().headers.get("authorization")).toBe("Bearer key");
         expect(sent().headers.get("content-type")).toContain("application/json");
-        expect(JSON.parse(String(sent().body))).toEqual(body);
+        // An independent literal: the SDK could change the object it was given.
+        expect(JSON.parse(String(sent().body))).toEqual({ text: "hi", model_id: "eleven_multilingual_v2" });
     });
 });
 
 describe("the shared verbs", () => {
     it("textToSpeech.convert returns an HttpResponsePromise of a ReadableStream; withRawResponse() gives { data, rawResponse }", async () => {
         always(audio);
-        const fish = client();
-        const pending = fish.textToSpeech.convert({ text: "hi" });
+        const pending = client().textToSpeech.convert({ text: "hi" });
         expect(pending).toBeInstanceOf(HttpResponsePromise);
-        expect(await pending).toBeInstanceOf(ReadableStream);
-
-        const { data, rawResponse } = await fish.textToSpeech.convert({ text: "hi" }).withRawResponse();
-        expect(data).toBeInstanceOf(ReadableStream);
+        const stream = await pending;
+        const { data, rawResponse } = await pending.withRawResponse();
+        expect(stream).toBeInstanceOf(ReadableStream);
+        expect(data).toBe(stream);
+        expect(new Uint8Array(await new Response(stream).arrayBuffer())).toEqual(Uint8Array.of(1, 2, 3));
         expect(rawResponse.status).toBe(200);
         expect(rawResponse.headers.get("x-test")).toBe("yes");
+        expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
     it.each([
@@ -132,33 +136,39 @@ describe("retries the older calls inherit (408, 429, 5xx; Retry-After honoured)"
     const tts = (fish: FishAudioClient, options?: { maxRetries?: number }) => fish.textToSpeech.convert({ text: "hi" }, "s3-pro", options);
 
     it.each([
-        ["by default", undefined, 3],
-        ["with maxRetries: 0", { maxRetries: 0 }, 1],
-    ])("textToSpeech.convert (a POST) on 503 is sent again %s", async (_case, options, attempts) => {
-        always(() => json(503, { message: "busy" }));
-        await expect(settle(tts(client(), options))).rejects.toBeInstanceOf(ServerError);
+        [503, "by default", undefined, 3],
+        [500, "by default", undefined, 3],
+        [408, "by default", undefined, 3],
+        [503, "with maxRetries: 0", { maxRetries: 0 }, 1],
+    ])("textToSpeech.convert (a POST) on %i is sent again %s", async (status, _case, options, attempts) => {
+        always(() => json(status, { message: "busy" }));
+        await expect(settle(tts(client(), options))).rejects.toBeInstanceOf(FishAudioError);
         expect(fetchMock).toHaveBeenCalledTimes(attempts);
     });
 
     it("textToSpeech.convert on 429 waits the Retry-After seconds, then sends again", async () => {
-        fetchMock.mockResolvedValueOnce(json(429, { message: "slow down" }, { "retry-after": "1" })).mockResolvedValueOnce(audio());
+        fetchMock.mockResolvedValueOnce(json(429, { message: "slow down" }, { "retry-after": "3" })).mockResolvedValueOnce(audio());
         const pending = tts(client());
-        await vi.advanceTimersByTimeAsync(999);
+        await vi.advanceTimersByTimeAsync(2999);
         expect(fetchMock).toHaveBeenCalledTimes(1);
         await vi.advanceTimersByTimeAsync(1);
-        expect(await pending).toBeInstanceOf(ReadableStream);
         expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(await pending).toBeInstanceOf(ReadableStream);
     });
 
-    it("textToSpeech.convert on 429 with Retry-After: 0 is sent 3 times, after the backoff and not at once", async () => {
-        // Today "0" is not read as "now": the core falls back to its ~1 s, ~2 s backoff (as in elevenlabs-js).
+    it("without a usable Retry-After (here 0) it waits 1 s, then 2 s: \"0\" is not read as now", async () => {
+        // Today the core falls back to its backoff for "0", as elevenlabs-js does.
+        // Math.random() = 0.5 is the middle of the jitter, so the waits are exactly 1 s and 2 s.
+        vi.spyOn(Math, "random").mockReturnValue(0.5);
         always(() => json(429, { message: "slow down" }, { "retry-after": "0" }));
         const pending = tts(client());
         pending.catch(() => {});
-        await vi.advanceTimersByTimeAsync(800);
-        expect(fetchMock).toHaveBeenCalledTimes(1);
-        await expect(settle(pending)).rejects.toBeInstanceOf(TooManyRequestsError);
-        expect(fetchMock).toHaveBeenCalledTimes(3);
+        const after = async (ms: number) => (await vi.advanceTimersByTimeAsync(ms), fetchMock.mock.calls.length);
+        expect(await after(999)).toBe(1);
+        expect(await after(1)).toBe(2);
+        expect(await after(1999)).toBe(2);
+        expect(await after(1)).toBe(3);
+        await expect(pending).rejects.toBeInstanceOf(TooManyRequestsError);
     });
 
     it.each([

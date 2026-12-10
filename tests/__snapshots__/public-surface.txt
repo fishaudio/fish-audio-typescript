@@ -5,6 +5,10 @@
 # type namespace) and the "fish-audio/webhooks" entry point. That surface changes
 # with the API specification and has its own contract tests (tests/agents*.test.ts,
 # tests/webhook-vectors.test.ts).
+#
+# An optional property shows its declared type (as written, without the "| undefined"
+# the compiler adds when reading it), so dropping an explicit "| undefined" shows here.
+# "(type-only export)" marks a value exported with `export type` at any depth.
 
 ## Exported from the package root
 
@@ -12,7 +16,7 @@ interface APICreditResponse
   _id: string
   created_at: string
   credit: string
-  has_free_credit?: boolean | null | undefined
+  has_free_credit?: boolean | null
   has_phone_sha256: boolean
   updated_at: string
   user_id: string
@@ -30,11 +34,11 @@ class BadRequestError extends FishAudioError
   readonly statusCode?: number | undefined
 
 interface BadRequestErrorBody
-  code?: string | undefined
-  error?: string | undefined
-  message?: string | undefined
-  request_id?: string | undefined
-  status?: number | undefined
+  code?: string
+  error?: string
+  message?: string
+  request_id?: string
+  status?: number
 
 class CloseEvent
   new(): CloseEvent
@@ -54,10 +58,10 @@ class ConflictError extends FishAudioError
 type DeleteVoiceResponse = void
 
 interface FieldError
-  code?: string | undefined
-  field?: string | undefined
-  in?: string | undefined
-  message?: string | undefined
+  code?: string
+  field?: string
+  in?: string
+  message?: string
 
 class FishAudioClient
   new(_options?: Options = {}): FishAudioClient
@@ -65,21 +69,21 @@ class FishAudioClient
   get textToSpeech: TextToSpeechWebSocket
   get user: User
   get voices: Voices
-  request<T>(method: string, path: string, request?: { query?: Record<string, unknown>; body?: object; form?: Record<string, unknown>; } = {}, options?: RetryableRequestOptions | undefined): ResponsePromise<T, WithBody<T>>
+  request<T = unknown>(method: string, path: string, request?: { query?: Record<string, unknown>; body?: object; form?: Record<string, unknown>; } = {}, options?: RetryableRequestOptions | undefined): ResponsePromise<T, WithBody<T>>
 interface FishAudioClient.Options
   apiKey?: Supplier<string | undefined>
-  baseUrl?: Supplier<string> | undefined
-  environment?: Supplier<string> | undefined
-  headers?: Record<string, Supplier<string | null | undefined>> | undefined
+  baseUrl?: Supplier<string>
+  environment?: Supplier<string>
+  headers?: Record<string, Supplier<string | null | undefined>>
   maxRetries?: number | undefined
   timeoutInSeconds?: number | undefined
 interface FishAudioClient.RequestOptions
-  abortSignal?: AbortSignal | undefined
+  abortSignal?: AbortSignal
   apiKey?: string | undefined
-  headers?: Record<string, Supplier<string | null | undefined>> | undefined
-  maxRetries?: number | undefined
-  queryParams?: Record<string, unknown> | undefined
-  timeoutInSeconds?: number | undefined
+  headers?: Record<string, Supplier<string | null | undefined>>
+  maxRetries?: number
+  queryParams?: Record<string, unknown>
+  timeoutInSeconds?: number
 
 class FishAudioConnectionError extends FishAudioError
   new(message: string, cause?: unknown): FishAudioConnectionError
@@ -127,10 +131,10 @@ class ForbiddenError extends FishAudioError
   readonly statusCode?: number | undefined
 
 interface HttpValidationError
-  detail?: ValidationError[] | undefined
-  errors?: FieldError[] | undefined
-  message?: string | undefined
-  status?: number | undefined
+  detail?: ValidationError[]
+  errors?: FieldError[]
+  message?: string
+  status?: number
 
 interface IdempotentRequestOptions
   abortSignal?: AbortSignal | undefined
@@ -143,15 +147,15 @@ interface IdempotentRequestOptions
   timeoutInSeconds?: number | undefined
 
 interface ModelCreateRequest
-  cover_image?: File | undefined
-  description?: string | undefined
-  enhance_audio_quality?: boolean | undefined
-  tags?: string[] | undefined
-  texts?: string[] | undefined
+  cover_image?: File
+  description?: string
+  enhance_audio_quality?: boolean
+  tags?: string[]
+  texts?: string[]
   title: string
-  train_mode?: "fast" | undefined
-  type?: "tts" | undefined
-  visibility?: "private" | "public" | "unlist" | undefined
+  train_mode?: "fast"
+  type?: "tts"
+  visibility?: "private" | "public" | "unlist"
   voices: File[]
 
 interface ModelEntity
@@ -160,34 +164,34 @@ interface ModelEntity
   cover_image: string
   created_at: string
   description: string
-  languages?: string[] | undefined
+  languages?: string[]
   like_count: number
-  liked?: boolean | undefined
-  lock_visibility?: boolean | undefined
+  liked?: boolean
+  lock_visibility?: boolean
   mark_count: number
-  marked?: boolean | undefined
-  samples?: ModelSample[] | undefined
+  marked?: boolean
+  samples?: ModelSample[]
   shared_count: number
   state: "created" | "failed" | "trained" | "training"
   tags: string[]
   task_count: number
   title: string
-  train_mode?: "fast" | "full" | undefined
+  train_mode?: "fast" | "full"
   type: "svc" | "tts"
-  unliked?: boolean | undefined
+  unliked?: boolean
   updated_at: string
   visibility: "private" | "public" | "unlist"
 
 interface ModelListRequest
-  author_id?: string | undefined
-  language?: string | string[] | undefined
-  page_number?: number | undefined
-  page_size?: number | undefined
-  self?: boolean | undefined
-  sort_by?: "created_at" | "score" | "task_count" | undefined
-  tag?: string | string[] | undefined
-  title?: string | undefined
-  title_language?: string | undefined
+  author_id?: string
+  language?: string | string[]
+  page_number?: number
+  page_size?: number
+  self?: boolean
+  sort_by?: "created_at" | "score" | "task_count"
+  tag?: string | string[]
+  title?: string
+  title_language?: string
 
 interface ModelListResponse
   items: ModelEntity[]
@@ -237,9 +241,9 @@ class PaymentRequiredError extends FishAudioError
   readonly statusCode?: number | undefined
 
 interface ProsodyControl
-  normalize_loudness?: boolean | undefined
-  speed?: number | undefined
-  volume?: number | undefined
+  normalize_loudness?: boolean
+  speed?: number
+  volume?: number
 
 class RealtimeConnection
   new(): RealtimeConnection
@@ -271,14 +275,14 @@ type RealtimeSTTAudioInput = ArrayBuffer | ArrayBufferView<ArrayBufferLike> | Re
 type RealtimeSTTCommitReason = "audio_done" | "eot" | "finalize" | "max_turn_duration" | "silence_timeout" | (string & {})
 
 interface RealtimeSTTCommittedEvent
-  audio_committed_ms?: number | undefined
+  audio_committed_ms?: number
   audio_end_ms: number
-  audio_processed_ms?: number | undefined
-  audio_received_ms?: number | undefined
+  audio_processed_ms?: number
+  audio_received_ms?: number
   audio_start_ms: number
   degraded: boolean
-  language?: string | undefined
-  language_code?: string | undefined
+  language?: string
+  language_code?: string
   reason: RealtimeSTTCommitReason
   seq: number
   text: string
@@ -286,33 +290,33 @@ interface RealtimeSTTCommittedEvent
   turn_kind: RealtimeSTTTurnKind
   type: "committed"
   user_turn: boolean
-  words?: RealtimeSTTWord[] | undefined
+  words?: RealtimeSTTWord[]
 
 interface RealtimeSTTConfigureMessage
-  context?: { terms?: string[]; } | undefined
-  results?: RealtimeSTTResults | undefined
-  turn_detection?: RealtimeSTTTurnDetection | undefined
+  context?: { terms?: string[]; }
+  results?: RealtimeSTTResults
+  turn_detection?: RealtimeSTTTurnDetection
   type: "configure"
 
 interface RealtimeSTTConfigureRequest
-  context?: { terms?: string[]; } | undefined
-  results?: RealtimeSTTResults | undefined
-  turn_detection?: RealtimeSTTTurnDetection | undefined
+  context?: { terms?: string[]; }
+  results?: RealtimeSTTResults
+  turn_detection?: RealtimeSTTTurnDetection
 
 interface RealtimeSTTConfiguredEvent
   config: Record<string, unknown>
-  message?: string | undefined
+  message?: string
   ok: boolean
   seq: number
   type: "configured"
 
 interface RealtimeSTTContext
-  history?: RealtimeSTTContextItem[] | undefined
-  terms?: string[] | undefined
+  history?: RealtimeSTTContextItem[]
+  terms?: string[]
 
 interface RealtimeSTTContextAddMessage
   items: RealtimeSTTContextItem[]
-  reset_history?: boolean | undefined
+  reset_history?: boolean
   type: "context_add"
 
 interface RealtimeSTTContextItem
@@ -322,12 +326,12 @@ interface RealtimeSTTContextItem
 type RealtimeSTTControlMessage = RealtimeSTTAgentSpeakingMessage | RealtimeSTTConfigureMessage | RealtimeSTTContextAddMessage | RealtimeSTTFinalizeMessage | RealtimeSTTKeepaliveMessage
 
 interface RealtimeSTTDraftEvent
-  audio_committed_ms?: number | undefined
+  audio_committed_ms?: number
   audio_ms: number
-  audio_processed_ms?: number | undefined
-  audio_received_ms?: number | undefined
-  language?: string | undefined
-  language_code?: string | undefined
+  audio_processed_ms?: number
+  audio_received_ms?: number
+  language?: string
+  language_code?: string
   seq: number
   settled_text: string
   text: string
@@ -335,9 +339,9 @@ interface RealtimeSTTDraftEvent
   type: "draft"
 
 interface RealtimeSTTEagerEndOfTurnEvent
-  audio_ms?: number | undefined
-  language?: string | undefined
-  language_code?: string | undefined
+  audio_ms?: number
+  language?: string
+  language_code?: string
   seq: number
   text: string
   turn_index: number
@@ -383,48 +387,48 @@ interface RealtimeSTTKeepaliveMessage
   type: "keepalive"
 
 interface RealtimeSTTLimits
-  max_frame_bytes?: number | undefined
-  max_session_ms?: number | undefined
-  max_turn_ms?: number | undefined
+  max_frame_bytes?: number
+  max_session_ms?: number
+  max_turn_ms?: number
 
 type RealtimeSTTModel = "transcribe-stream-1" | "transcribe-stream-2" | (string & {})
 
 interface RealtimeSTTProgressEvent
-  audio_committed_ms?: number | undefined
-  audio_processed_ms?: number | undefined
-  audio_received_ms?: number | undefined
+  audio_committed_ms?: number
+  audio_processed_ms?: number
+  audio_received_ms?: number
   seq: number
   type: "progress"
 
 interface RealtimeSTTRequest
-  client_reference_id?: string | undefined
-  context?: RealtimeSTTContext | undefined
-  diarize?: boolean | undefined
-  drafts?: boolean | undefined
-  eager?: boolean | undefined
-  language_hints?: string[] | undefined
-  model?: RealtimeSTTModel | undefined
-  primary_speaker?: boolean | undefined
-  results?: RealtimeSTTResults | undefined
-  sample_rate?: RealtimeSTTSampleRate | undefined
-  terms?: string[] | undefined
-  text_format?: RealtimeSTTTextFormat | undefined
-  turn_detection?: RealtimeSTTTurnDetection | RealtimeSTTTurnDetectionMode | undefined
+  client_reference_id?: string
+  context?: RealtimeSTTContext
+  diarize?: boolean
+  drafts?: boolean
+  eager?: boolean
+  language_hints?: string[]
+  model?: RealtimeSTTModel
+  primary_speaker?: boolean
+  results?: RealtimeSTTResults
+  sample_rate?: RealtimeSTTSampleRate
+  terms?: string[]
+  text_format?: RealtimeSTTTextFormat
+  turn_detection?: RealtimeSTTTurnDetection | RealtimeSTTTurnDetectionMode
 
 interface RealtimeSTTRequestOptions
-  abortSignal?: AbortSignal | undefined
-  headers?: Record<string, Supplier<string | null | undefined>> | undefined
-  timeoutInSeconds?: number | undefined
+  abortSignal?: AbortSignal
+  headers?: Record<string, Supplier<string | null | undefined>>
+  timeoutInSeconds?: number
 
 interface RealtimeSTTResults
-  diarize?: "auto" | "false" | "true" | boolean | undefined
-  drafts?: boolean | undefined
-  eot_events?: boolean | undefined
-  ignore_timestamps?: boolean | undefined
-  primary_speaker?: boolean | undefined
-  tag_audio_events?: boolean | undefined
-  text_format?: RealtimeSTTTextFormat | undefined
-  vad_events?: boolean | undefined
+  diarize?: "auto" | "false" | "true" | boolean
+  drafts?: boolean
+  eot_events?: boolean
+  ignore_timestamps?: boolean
+  primary_speaker?: boolean
+  tag_audio_events?: boolean
+  text_format?: RealtimeSTTTextFormat
+  vad_events?: boolean
 
 type RealtimeSTTSampleRate = 8000 | 12000 | 16000 | 22050 | 24000 | 32000 | 44100 | 48000
 
@@ -464,9 +468,9 @@ class RealtimeSTTStream
 type RealtimeSTTTextFormat = "spoken" | "written"
 
 interface RealtimeSTTTurnDetection
-  eager?: boolean | undefined
-  mode?: RealtimeSTTTurnDetectionMode | undefined
-  silence_timeout_ms?: number | undefined
+  eager?: boolean
+  mode?: RealtimeSTTTurnDetectionMode
+  silence_timeout_ms?: number
 
 type RealtimeSTTTurnDetectionMode = "auto" | "manual" | "vad"
 
@@ -496,9 +500,9 @@ interface RealtimeSTTVadEvent
   type: "vad"
 
 interface RealtimeSTTWatermarks
-  audio_committed_ms?: number | undefined
-  audio_processed_ms?: number | undefined
-  audio_received_ms?: number | undefined
+  audio_committed_ms?: number
+  audio_processed_ms?: number
+  audio_received_ms?: number
 
 interface RealtimeSTTWord
   end_ms: number
@@ -548,23 +552,23 @@ type STTModel = "transcribe-1" | "transcribe-1-pro" | "transcribe-2-pro" | (stri
 
 interface STTRequest
   audio: File
-  diarize?: STTDiarize | undefined
-  ignore_timestamps?: boolean | undefined
-  keyterms?: string[] | undefined
-  language?: string | undefined
-  max_speakers?: number | undefined
-  min_speakers?: number | undefined
-  model?: STTModel | undefined
-  num_speakers?: number | undefined
-  tag_audio_events?: boolean | undefined
-  text_format?: STTTextFormat | undefined
-  verbatim?: boolean | undefined
+  diarize?: STTDiarize
+  ignore_timestamps?: boolean
+  keyterms?: string[]
+  language?: string
+  max_speakers?: number
+  min_speakers?: number
+  model?: STTModel
+  num_speakers?: number
+  tag_audio_events?: boolean
+  text_format?: STTTextFormat
+  verbatim?: boolean
 
 interface STTResponse
   duration: number
-  request_id?: string | undefined
+  request_id?: string
   segments: ASRSegment[]
-  speaker_turns?: STTSpeakerTurn[] | undefined
+  speaker_turns?: STTSpeakerTurn[]
   text: string
 
 interface STTSpeakerTurn
@@ -597,26 +601,26 @@ class StartEvent
   toJSON(): { event: string; request: TTSRequest; }
 
 interface TTSRequest
-  chunk_length?: number | undefined
-  condition_on_previous_chunks?: boolean | undefined
-  early_stop_threshold?: number | undefined
-  features?: string[] | undefined
-  format?: "mp3" | "opus" | "pcm" | "wav" | undefined
+  chunk_length?: number
+  condition_on_previous_chunks?: boolean
+  early_stop_threshold?: number
+  features?: string[]
+  format?: "mp3" | "opus" | "pcm" | "wav"
   language?: string | null | undefined
-  latency?: "balanced" | "low" | "normal" | undefined
-  max_new_tokens?: number | undefined
-  min_chunk_length?: number | undefined
-  mp3_bitrate?: 64 | 128 | 192 | undefined
-  normalize?: boolean | undefined
-  opus_bitrate?: -1000 | 24000 | 32000 | 48000 | 64000 | undefined
-  prosody?: ProsodyControl | undefined
-  reference_id?: string | string[] | undefined
-  references?: ReferenceAudio[][] | ReferenceAudio[] | undefined
-  repetition_penalty?: number | undefined
-  sample_rate?: number | undefined
-  temperature?: number | undefined
+  latency?: "balanced" | "low" | "normal"
+  max_new_tokens?: number
+  min_chunk_length?: number
+  mp3_bitrate?: 64 | 128 | 192
+  normalize?: boolean
+  opus_bitrate?: -1000 | 24000 | 32000 | 48000 | 64000
+  prosody?: ProsodyControl
+  reference_id?: string | string[]
+  references?: ReferenceAudio[][] | ReferenceAudio[]
+  repetition_penalty?: number
+  sample_rate?: number
+  temperature?: number
   text: string
-  top_p?: number | undefined
+  top_p?: number
 
 class TextEvent
   new(text: string): TextEvent
@@ -670,11 +674,11 @@ class UnprocessableEntityError extends FishAudioError
   readonly statusCode?: number | undefined
 
 interface UpdateModelRequest
-  cover_image?: File | undefined
-  description?: string | undefined
-  tags?: string[] | undefined
-  title?: string | undefined
-  visibility?: "private" | "public" | "unlist" | undefined
+  cover_image?: File
+  description?: string
+  tags?: string[]
+  title?: string
+  visibility?: "private" | "public" | "unlist"
 
 type UpdateVoiceResponse = void
 
@@ -701,22 +705,22 @@ type speechToText.STTDiarize = "auto" | boolean
 type speechToText.STTModel = "transcribe-1" | "transcribe-1-pro" | "transcribe-2-pro" | (string & {})
 interface speechToText.STTRequest
   audio: File
-  diarize?: STTDiarize | undefined
-  ignore_timestamps?: boolean | undefined
-  keyterms?: string[] | undefined
-  language?: string | undefined
-  max_speakers?: number | undefined
-  min_speakers?: number | undefined
-  model?: STTModel | undefined
-  num_speakers?: number | undefined
-  tag_audio_events?: boolean | undefined
-  text_format?: STTTextFormat | undefined
-  verbatim?: boolean | undefined
+  diarize?: STTDiarize
+  ignore_timestamps?: boolean
+  keyterms?: string[]
+  language?: string
+  max_speakers?: number
+  min_speakers?: number
+  model?: STTModel
+  num_speakers?: number
+  tag_audio_events?: boolean
+  text_format?: STTTextFormat
+  verbatim?: boolean
 interface speechToText.STTResponse
   duration: number
-  request_id?: string | undefined
+  request_id?: string
   segments: ASRSegment[]
-  speaker_turns?: STTSpeakerTurn[] | undefined
+  speaker_turns?: STTSpeakerTurn[]
   text: string
 interface speechToText.STTSpeakerTurn
   end: number
@@ -728,40 +732,40 @@ type speechToText.STTTextFormat = "spoken" | "written"
 namespace textToSpeech
 type textToSpeech.Backends = "drama-3" | "s1" | "s2-pro" | "s2.1-pro" | "s2.1-pro-free" | "s3-pro" | "s3-pro-free" | (string & {})
 interface textToSpeech.ProsodyControl
-  normalize_loudness?: boolean | undefined
-  speed?: number | undefined
-  volume?: number | undefined
+  normalize_loudness?: boolean
+  speed?: number
+  volume?: number
 interface textToSpeech.ReferenceAudio
   audio: File
   text: string
 interface textToSpeech.TTSRequest
-  chunk_length?: number | undefined
-  condition_on_previous_chunks?: boolean | undefined
-  early_stop_threshold?: number | undefined
-  features?: string[] | undefined
-  format?: "mp3" | "opus" | "pcm" | "wav" | undefined
+  chunk_length?: number
+  condition_on_previous_chunks?: boolean
+  early_stop_threshold?: number
+  features?: string[]
+  format?: "mp3" | "opus" | "pcm" | "wav"
   language?: string | null | undefined
-  latency?: "balanced" | "low" | "normal" | undefined
-  max_new_tokens?: number | undefined
-  min_chunk_length?: number | undefined
-  mp3_bitrate?: 64 | 128 | 192 | undefined
-  normalize?: boolean | undefined
-  opus_bitrate?: -1000 | 24000 | 32000 | 48000 | 64000 | undefined
-  prosody?: ProsodyControl | undefined
-  reference_id?: string | string[] | undefined
-  references?: ReferenceAudio[][] | ReferenceAudio[] | undefined
-  repetition_penalty?: number | undefined
-  sample_rate?: number | undefined
-  temperature?: number | undefined
+  latency?: "balanced" | "low" | "normal"
+  max_new_tokens?: number
+  min_chunk_length?: number
+  mp3_bitrate?: 64 | 128 | 192
+  normalize?: boolean
+  opus_bitrate?: -1000 | 24000 | 32000 | 48000 | 64000
+  prosody?: ProsodyControl
+  reference_id?: string | string[]
+  references?: ReferenceAudio[][] | ReferenceAudio[]
+  repetition_penalty?: number
+  sample_rate?: number
+  temperature?: number
   text: string
-  top_p?: number | undefined
+  top_p?: number
 
 namespace user
 interface user.APICreditResponse
   _id: string
   created_at: string
   credit: string
-  has_free_credit?: boolean | null | undefined
+  has_free_credit?: boolean | null
   has_phone_sha256: boolean
   updated_at: string
   user_id: string
@@ -782,33 +786,33 @@ interface voices.ModelEntity
   cover_image: string
   created_at: string
   description: string
-  languages?: string[] | undefined
+  languages?: string[]
   like_count: number
-  liked?: boolean | undefined
-  lock_visibility?: boolean | undefined
+  liked?: boolean
+  lock_visibility?: boolean
   mark_count: number
-  marked?: boolean | undefined
-  samples?: ModelSample[] | undefined
+  marked?: boolean
+  samples?: ModelSample[]
   shared_count: number
   state: "created" | "failed" | "trained" | "training"
   tags: string[]
   task_count: number
   title: string
-  train_mode?: "fast" | "full" | undefined
+  train_mode?: "fast" | "full"
   type: "svc" | "tts"
-  unliked?: boolean | undefined
+  unliked?: boolean
   updated_at: string
   visibility: "private" | "public" | "unlist"
 interface voices.ModelListRequest
-  author_id?: string | undefined
-  language?: string | string[] | undefined
-  page_number?: number | undefined
-  page_size?: number | undefined
-  self?: boolean | undefined
-  sort_by?: "created_at" | "score" | "task_count" | undefined
-  tag?: string | string[] | undefined
-  title?: string | undefined
-  title_language?: string | undefined
+  author_id?: string
+  language?: string | string[]
+  page_number?: number
+  page_size?: number
+  self?: boolean
+  sort_by?: "created_at" | "score" | "task_count"
+  tag?: string | string[]
+  title?: string
+  title_language?: string
 interface voices.ModelListResponse
   items: ModelEntity[]
   total: number
@@ -818,124 +822,81 @@ interface voices.ModelSample
   text: string
   title: string
 interface voices.UpdateModelRequest
-  cover_image?: File | undefined
-  description?: string | undefined
-  tags?: string[] | undefined
-  title?: string | undefined
-  visibility?: "private" | "public" | "unlist" | undefined
+  cover_image?: File
+  description?: string
+  tags?: string[]
+  title?: string
+  visibility?: "private" | "public" | "unlist"
 type voices.UpdateVoiceResponse = void
 namespace voices.ivc
 interface voices.ivc.ModelCreateRequest
-  cover_image?: File | undefined
-  description?: string | undefined
-  enhance_audio_quality?: boolean | undefined
-  tags?: string[] | undefined
-  texts?: string[] | undefined
+  cover_image?: File
+  description?: string
+  enhance_audio_quality?: boolean
+  tags?: string[]
+  texts?: string[]
   title: string
-  train_mode?: "fast" | undefined
-  type?: "tts" | undefined
-  visibility?: "private" | "public" | "unlist" | undefined
+  train_mode?: "fast"
+  type?: "tts"
+  visibility?: "private" | "public" | "unlist"
   voices: File[]
 
 ## Reached through the exports, not exported by name
 
-interface ASRSegment  (src/api/resources/speechToText/types/STTResponse.ts)
-  end: number
-  start: number
-  text: string
-
-type FetchPage<Item, Extra> = (cursor: string) => Promise<Page<Item, Extra>>  (src/http/page.ts)
-
-type HeaderValues = { [x: string]: Supplier<string | null | undefined>; }  (src/http/types.ts)
-
-class HttpResponsePromise<T> extends Promise<T>  (src/core/fetcher/HttpResponsePromise.ts)
-  new<T>(promise: Promise<WithRawResponse<T>>): HttpResponsePromise<T>
+class HttpResponsePromise<T> extends Promise<T>
+  private new<T>(promise: Promise<WithRawResponse<T>>): HttpResponsePromise<T>
   static fromExecutor<T>(executor: (resolve: (value: WithRawResponse<T>) => void, reject: (reason?: unknown) => void) => void): HttpResponsePromise<T>
-  static fromFunction<F, T>(fn: F, ...args: Parameters<F>): HttpResponsePromise<T>
+  static fromFunction<F extends (...args: never[]) => Promise<WithRawResponse<T>>, T>(fn: F, ...args: Parameters<F>): HttpResponsePromise<T>
   static fromPromise<T>(promise: Promise<WithRawResponse<T>>): HttpResponsePromise<T>
   static fromResult<T>(result: WithRawResponse<T>): HttpResponsePromise<T>
-  static interceptFunction<F, T>(fn: F): (...args: Parameters<F>) => HttpResponsePromise<T>
-  catch<TResult>(onrejected?: ((reason: unknown) => TResult | PromiseLike<TResult>) | null | undefined): Promise<T | TResult>
+  static interceptFunction<F extends (...args: never[]) => Promise<WithRawResponse<T>>, T = Awaited<ReturnType<F>>["data"]>(fn: F): (...args: Parameters<F>) => HttpResponsePromise<T>
+  catch<TResult = never>(onrejected?: ((reason: unknown) => TResult | PromiseLike<TResult>) | null | undefined): Promise<T | TResult>
   finally(onfinally?: (() => void) | null | undefined): Promise<T>
-  then<TResult1, TResult2>(onfulfilled?: ((value: T) => TResult1 | PromiseLike<TResult1>) | null | undefined, onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null | undefined): Promise<TResult1 | TResult2>
+  then<TResult1 = T, TResult2 = never>(onfulfilled?: ((value: T) => TResult1 | PromiseLike<TResult1>) | null | undefined, onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null | undefined): Promise<TResult1 | TResult2>
   withRawResponse(): Promise<WithRawResponse<T>>
 
-class Ivc  (src/api/resources/voices/ivc/Client.ts)
+class Ivc
   new(_options?: Options = {}): Ivc
   create(request: ModelCreateRequest, requestOptions?: RequestOptions | undefined): HttpResponsePromise<ModelEntity>
 interface Ivc.Options
   apiKey?: Supplier<string | undefined>
-  baseUrl?: Supplier<string> | undefined
-  environment?: Supplier<string> | undefined
-  headers?: Record<string, Supplier<string | null | undefined>> | undefined
+  baseUrl?: Supplier<string>
+  environment?: Supplier<string>
+  headers?: Record<string, Supplier<string | null | undefined>>
 interface Ivc.RequestOptions
-  abortSignal?: AbortSignal | undefined
+  abortSignal?: AbortSignal
   apiKey?: string | undefined
-  headers?: Record<string, Supplier<string | null | undefined>> | undefined
-  maxRetries?: number | undefined
-  queryParams?: Record<string, unknown> | undefined
-  timeoutInSeconds?: number | undefined
+  headers?: Record<string, Supplier<string | null | undefined>>
+  maxRetries?: number
+  queryParams?: Record<string, unknown>
+  timeoutInSeconds?: number
 
-class PageBase<Item>  (src/http/page.ts)
+class PageBase<Item>
   new<Item>(body: Record<string, unknown>, itemsKey: string, firstCursor: unknown, fetchPage: FetchPage<Item, unknown>): PageBase<Item>
   [Symbol.asyncIterator](): AsyncGenerator<Item, void, undefined>
   readonly has_more: boolean
   readonly items: Item[]
   readonly next_cursor: string | null
-  readonly total?: number | null | undefined
+  readonly total?: number | null
 
-type RawResponse = { readonly headers: Headers; readonly redirected: boolean; readonly status: number; readonly statusText: string; readonly type: ResponseType; readonly url: string; }  (src/core/fetcher/RawResponse.ts)
-
-type RawResponse = { readonly headers: Headers; readonly redirected: boolean; readonly status: number; readonly statusText: string; readonly type: ResponseType; readonly url: string; }  (src/http/response.ts)
-
-interface SpeechToText.Options  (src/api/resources/speechToText/Client.ts)
-  apiKey?: Supplier<string | undefined>
-  baseUrl?: Supplier<string> | undefined
-  environment?: Supplier<string> | undefined
-  headers?: Record<string, Supplier<string | null | undefined>> | undefined
-
-interface SpeechToText.RequestOptions  (src/api/resources/speechToText/Client.ts)
-  abortSignal?: AbortSignal | undefined
-  apiKey?: string | undefined
-  headers?: Record<string, Supplier<string | null | undefined>> | undefined
-  maxRetries?: number | undefined
-  queryParams?: Record<string, unknown> | undefined
-  timeoutInSeconds?: number | undefined
-
-type Supplier<T> = T | Promise<T> | (() => T | Promise<T>)  (src/core/fetcher/Supplier.ts)
-
-interface TextToSpeech.Options  (src/api/resources/textToSpeech/Client.ts)
-  apiKey?: Supplier<string | undefined>
-  baseUrl?: Supplier<string> | undefined
-  environment?: Supplier<string> | undefined
-  headers?: Record<string, Supplier<string | null | undefined>> | undefined
-
-interface TextToSpeech.RequestOptions  (src/api/resources/textToSpeech/Client.ts)
-  abortSignal?: AbortSignal | undefined
-  apiKey?: string | undefined
-  headers?: Record<string, Supplier<string | null | undefined>> | undefined
-  maxRetries?: number | undefined
-  queryParams?: Record<string, unknown> | undefined
-  timeoutInSeconds?: number | undefined
-
-class User  (src/api/resources/user/Client.ts)
+class User
   new(_options?: Options = {}): User
   get_api_credit(requestOptions?: RequestOptions | undefined): HttpResponsePromise<APICreditResponse>
   get_package(requestOptions?: RequestOptions | undefined): HttpResponsePromise<PackageResponse>
 interface User.Options
   apiKey?: Supplier<string | undefined>
-  baseUrl?: Supplier<string> | undefined
-  environment?: Supplier<string> | undefined
-  headers?: Record<string, Supplier<string | null | undefined>> | undefined
+  baseUrl?: Supplier<string>
+  environment?: Supplier<string>
+  headers?: Record<string, Supplier<string | null | undefined>>
 interface User.RequestOptions
-  abortSignal?: AbortSignal | undefined
+  abortSignal?: AbortSignal
   apiKey?: string | undefined
-  headers?: Record<string, Supplier<string | null | undefined>> | undefined
-  maxRetries?: number | undefined
-  queryParams?: Record<string, unknown> | undefined
-  timeoutInSeconds?: number | undefined
+  headers?: Record<string, Supplier<string | null | undefined>>
+  maxRetries?: number
+  queryParams?: Record<string, unknown>
+  timeoutInSeconds?: number
 
-class Voices  (src/api/resources/voices/Client.ts)
+class Voices
   new(_options?: Options = {}): Voices
   delete(voiceId: string, requestOptions?: RequestOptions | undefined): HttpResponsePromise<void>
   get ivc: Ivc
@@ -944,19 +905,64 @@ class Voices  (src/api/resources/voices/Client.ts)
   update(voiceId: string, request: UpdateModelRequest, requestOptions?: RequestOptions | undefined): HttpResponsePromise<void>
 interface Voices.Options
   apiKey?: Supplier<string | undefined>
-  baseUrl?: Supplier<string> | undefined
-  environment?: Supplier<string> | undefined
-  headers?: Record<string, Supplier<string | null | undefined>> | undefined
+  baseUrl?: Supplier<string>
+  environment?: Supplier<string>
+  headers?: Record<string, Supplier<string | null | undefined>>
 interface Voices.RequestOptions
-  abortSignal?: AbortSignal | undefined
+  abortSignal?: AbortSignal
   apiKey?: string | undefined
-  headers?: Record<string, Supplier<string | null | undefined>> | undefined
-  maxRetries?: number | undefined
-  queryParams?: Record<string, unknown> | undefined
-  timeoutInSeconds?: number | undefined
+  headers?: Record<string, Supplier<string | null | undefined>>
+  maxRetries?: number
+  queryParams?: Record<string, unknown>
+  timeoutInSeconds?: number
 
-type WebSocketMessage = CloseEvent | FlushEvent | StartEvent | TextEvent  (src/client/websocket/connection.ts)
+interface ASRSegment
+  end: number
+  start: number
+  text: string
 
-interface WithRawResponse<T>  (src/core/fetcher/RawResponse.ts)
+interface RealtimeSTTConnectParams
+  headers: Record<string, string>
+  url: string
+
+interface SpeechToText.Options
+  apiKey?: Supplier<string | undefined>
+  baseUrl?: Supplier<string>
+  environment?: Supplier<string>
+  headers?: Record<string, Supplier<string | null | undefined>>
+
+interface SpeechToText.RequestOptions
+  abortSignal?: AbortSignal
+  apiKey?: string | undefined
+  headers?: Record<string, Supplier<string | null | undefined>>
+  maxRetries?: number
+  queryParams?: Record<string, unknown>
+  timeoutInSeconds?: number
+
+interface TextToSpeech.Options
+  apiKey?: Supplier<string | undefined>
+  baseUrl?: Supplier<string>
+  environment?: Supplier<string>
+  headers?: Record<string, Supplier<string | null | undefined>>
+
+interface TextToSpeech.RequestOptions
+  abortSignal?: AbortSignal
+  apiKey?: string | undefined
+  headers?: Record<string, Supplier<string | null | undefined>>
+  maxRetries?: number
+  queryParams?: Record<string, unknown>
+  timeoutInSeconds?: number
+
+interface WithRawResponse<T>
   readonly data: T
   readonly rawResponse: RawResponse
+
+type FetchPage<Item, Extra> = (cursor: string) => Promise<Page<Item, Extra>>
+
+type HeaderValues = { [x: string]: Supplier<string | null | undefined>; }
+
+type RawResponse = { readonly headers: Headers; readonly redirected: boolean; readonly status: number; readonly statusText: string; readonly type: ResponseType; readonly url: string; }
+
+type Supplier<T> = T | Promise<T> | (() => T | Promise<T>)
+
+type WebSocketMessage = CloseEvent | FlushEvent | StartEvent | TextEvent
