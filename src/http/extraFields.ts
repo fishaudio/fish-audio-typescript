@@ -38,7 +38,13 @@ export function appendFormField(data: FormData, name: string, value: unknown): v
  */
 export function setFormFields(data: FormData, fields: Record<string, unknown>): void {
     for (const [name, value] of Object.entries(fields)) {
-        if (typeof value === "object" && value !== null && !(value instanceof Blob)) {
+        const allowed =
+            value == null ||
+            value instanceof Blob ||
+            typeof value === "string" ||
+            typeof value === "number" ||
+            typeof value === "boolean";
+        if (!allowed) {
             throw new TypeError(
                 `additionalBodyParameters.${name} cannot be sent in an upload: a field must be a File or Blob, a string, a number or a boolean.`,
             );

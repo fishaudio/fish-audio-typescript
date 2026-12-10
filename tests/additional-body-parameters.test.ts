@@ -216,6 +216,12 @@ describe("multipart calls: each field replaces a form field of its name", () => 
             client.voices.ivc.create({ title: "t", voices: [audioFile()] }, { additionalBodyParameters: extra })],
         ["voices.update()", "an object", { n: 1 }, (extra: Record<string, unknown>) =>
             client.voices.update("v1", { title: "t" }, { additionalBodyParameters: extra })],
+        ["voices.update()", "a function", () => "x", (extra: Record<string, unknown>) =>
+            client.voices.update("v1", { title: "t" }, { additionalBodyParameters: extra })],
+        ["speechToText.convert()", "a bigint", 10n, (extra: Record<string, unknown>) =>
+            client.speechToText.convert({ audio: audioFile(), model: "transcribe-2-pro" }, { additionalBodyParameters: extra })],
+        ["voices.ivc.create()", "a symbol", Symbol("s"), (extra: Record<string, unknown>) =>
+            client.voices.ivc.create({ title: "t", voices: [audioFile()] }, { additionalBodyParameters: extra })],
     ] as const)("%s refuses %s field with a TypeError that names it, and sends nothing", async (_call, _kind, value, call) => {
         const error = await (call({ obj: value }) as Promise<unknown>).then(
             () => undefined,
