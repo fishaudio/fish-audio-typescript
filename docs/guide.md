@@ -33,6 +33,17 @@ import { FishAudioClient } from "fish-audio";
 const fishAudio = new FishAudioClient({apiKey: "your_api_key", baseUrl: "https://your-proxy-domain"});
 ```
 
+The last argument of a call takes its options, such as `timeoutInSeconds`, `abortSignal`, `headers` and `queryParams`. `additionalBodyParameters` adds top-level fields to the request body, such as one this version of the SDK does not have yet; each replaces the SDK's field of that name. The names are those of the ElevenLabs SDK, so request options written for it keep working:
+
+```typescript
+const audio = await fishAudio.textToSpeech.convert({ text: "Hello!" }, "s3-pro", {
+    timeoutInSeconds: 60,
+    additionalBodyParameters: { new_field: true },
+});
+```
+
+In an upload (`speechToText.convert()`, `voices.ivc.create()`, `voices.update()`) each field is a form field: a `File` or `Blob` as a file, a string, number or boolean as text. A call that sends no body, such as `voices.get()`, ignores it. In `fishAudio.agents` and `fishAudio.request()` it is another name for `bodyParams`; passing both throws a `TypeError`.
+
 ### Text to Speech
 
 `convert` takes an optional second argument for the model name. It defaults to `"s3-pro"`; pass any other supported name when you need it, for example `"s2.1-pro"` to keep the previous default.
@@ -800,7 +811,7 @@ try {
 - **Node's fetch stops waiting after 300 s**, whatever `timeoutInSeconds` says: 300 s without response headers, or without more of the body, ends the call with `FishAudioTimeoutError`. This can cut `tools.test` short, which may take up to 330 s. To wait longer, raise Node's limits with the `undici` package: `setGlobalDispatcher(new Agent({ headersTimeout: 600_000, bodyTimeout: 600_000 }))`.
 - **`undefined` is left out, `null` is sent** in a JSON body. In a query or an upload, both are left out.
 - **Types** are in one namespace: `import type { agents } from "fish-audio"`, then `agents.AgentConfig`. Where the API has a list of values, most types also take any other string, so that new values work; a wrong one in a body is answered with a 422 that names the field (`error.errors`).
-- **An endpoint or field your version does not have yet**: `fishAudio.request("GET", "/v1/new/endpoint")`, and `queryParams` and `bodyParams` in the last argument of a call.
+- **An endpoint or field your version does not have yet**: `fishAudio.request("GET", "/v1/new/endpoint")`, and `queryParams` and `bodyParams` (or `additionalBodyParameters`, its name in the ElevenLabs SDK) in the last argument of a call.
 
 The [Agents guide](https://docs.fish.audio/agents/overview) on docs.fish.audio explains prompts, voices, tools, knowledge and phone numbers, with every option of the API.
 

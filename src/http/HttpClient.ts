@@ -6,6 +6,7 @@ import { FishAudioConnectionError } from "../errors/FishAudioConnectionError.js"
 import { FishAudioError } from "../errors/FishAudioError.js";
 import { FishAudioTimeoutError } from "../errors/FishAudioTimeoutError.js";
 import { withResponse } from "../errors/httpErrorMessage.js";
+import { extraBodyFields, setFormFields } from "./extraFields.js";
 import { checkedHeader, fillPath } from "./guards.js";
 import { Page, PagePromise } from "./page.js";
 import { hideCredentials } from "./credentials.js";
@@ -109,7 +110,7 @@ export class HttpClient {
             operation,
             options,
             path: fillPath(operation),
-            body: encodeBody(operation, options.bodyParams),
+            body: encodeBody(operation, extraBodyFields(options)),
             idempotencyKey: options.idempotencyKey,
         };
         const maxRetries = operation.retry === "never" ? 0 : (options.maxRetries ?? this.options.maxRetries ?? DEFAULT_MAX_RETRIES);
@@ -462,24 +463,8 @@ function encodeBody({ method, body, form }: Operation, extra?: Record<string, un
 
 function encodeForm(fields: Record<string, unknown>): FormData {
     const data = new FormData();
-    for (const [name, value] of Object.entries(fields)) {
-        if (value instanceof Blob) {
-            data.append(name, value instanceof File ? withTextType(value) : value);
-        } else if (typeof value === "object" && value !== null) {
-            throw new FishAudioError({
-                message: `${name} must be a File, such as new File([bytes], "notes.md", { type: "text/markdown" }).`,
-            });
-        } else if (value != null) {
-            data.append(name, String(value));
-        }
-    }
+    setFormFields(data, fields);
     return data;
-}
-
-/** A `File` made without a `type` is sent as binary, which the API refuses for a text file. */
-function withTextType(file: File): File {
-    const type = /\.(md|markdown)$/i.test(file.name) ? "text/markdown" : /\.(txt|text)$/i.test(file.name) ? "text/plain" : "";
-    return file.type === "" && type !== "" ? new File([file], file.name, { type }) : file;
 }
 
 const decode = (body: ArrayBuffer) => new TextDecoder().decode(body);

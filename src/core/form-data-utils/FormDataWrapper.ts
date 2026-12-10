@@ -1,5 +1,6 @@
 import { toJson } from "../../core/json.js";
 import { RUNTIME } from "../runtime/index.js";
+import { setFormFields } from "../../http/extraFields.js";
 
 type NamedValue = {
     name: string;
@@ -178,6 +179,11 @@ export class FormDataWrapper {
         } else {
             this.fd.append(key, blob);
         }
+    }
+
+    /** Sets caller-given fields, each replacing any field of its name, as `client.request()` does for a form. */
+    public setFields(fields: Record<string, unknown>): void {
+        setFormFields(this.fd, fields);
     }
 
     public getRequest(): FormDataRequest<FormData> {

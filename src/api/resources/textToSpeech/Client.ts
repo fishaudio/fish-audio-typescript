@@ -57,6 +57,11 @@ export declare namespace TextToSpeech {
         queryParams?: Record<string, unknown>;
         /** Additional headers to include in the request. */
         headers?: Record<string, string | core.Supplier<string | null | undefined> | null | undefined>;
+        /**
+         * Top-level fields to add to the request body, such as one this version of the SDK does not have yet,
+         * each replacing a field of its name. Named as in the ElevenLabs SDK.
+         */
+        additionalBodyParameters?: Record<string, unknown>;
     }
 }
 
@@ -99,7 +104,7 @@ export class TextToSpeech {
         );
 
         _headers = checkingModel("tts", _headers);
-        const body = await serializeTtsRequest(request);
+        const body = await serializeTtsRequest(request, requestOptions?.additionalBodyParameters);
 
         const _response = await core.fetcher<ReadableStream<Uint8Array>>({
             url: core.url.join(

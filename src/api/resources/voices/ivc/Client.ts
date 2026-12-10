@@ -32,6 +32,12 @@ export declare namespace Ivc {
         queryParams?: Record<string, unknown>;
         /** Additional headers to include in the request. */
         headers?: Record<string, string | core.Supplier<string | null | undefined> | null | undefined>;
+        /**
+         * Top-level fields to add to the upload, such as one this version of the SDK does not have yet,
+         * each replacing a field of its name: a `File` or `Blob` as a file, a string, number or boolean as text.
+         * Named as in the ElevenLabs SDK.
+         */
+        additionalBodyParameters?: Record<string, unknown>;
     }
 }
 
@@ -103,6 +109,9 @@ export class Ivc {
             _request.append("enhance_audio_quality", request.enhance_audio_quality.toString());
         }
 
+        if (requestOptions?.additionalBodyParameters !== undefined) {
+            _request.setFields(requestOptions.additionalBodyParameters);
+        }
         const _maybeEncodedRequest = await _request.getRequest();
         const _authHeader = authorizationHeader(requestOptions?.apiKey, this._options?.apiKey);
 

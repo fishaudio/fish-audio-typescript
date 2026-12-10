@@ -40,6 +40,12 @@ export declare namespace Voices {
         queryParams?: Record<string, unknown>;
         /** Additional headers to include in the request. */
         headers?: Record<string, string | core.Supplier<string | null | undefined> | null | undefined>;
+        /**
+         * Top-level fields to add to the upload of `update()`, such as one this version of the SDK does not have yet,
+         * each replacing a field of its name: a `File` or `Blob` as a file, a string, number or boolean as text.
+         * Ignored by `search()`, `get()` and `delete()`, which send no body. Named as in the ElevenLabs SDK.
+         */
+        additionalBodyParameters?: Record<string, unknown>;
     }
 }
 
@@ -221,6 +227,9 @@ export class Voices {
             appendList(_request, "tags", request.tags);
         }
 
+        if (requestOptions?.additionalBodyParameters !== undefined) {
+            _request.setFields(requestOptions.additionalBodyParameters);
+        }
         const _maybeEncodedRequest = await _request.getRequest();
         const _authHeader = authorizationHeader(requestOptions?.apiKey, this._options?.apiKey);
 
