@@ -1,5 +1,7 @@
 /** How long a realtime connection may take to open when the caller does not say. */
 const DEFAULT_CONNECT_TIMEOUT_MS = 30_000;
+/** The longest delay Node's timers take (about 24.8 days). */
+const MAX_TIMER_MS = 2 ** 31 - 1;
 
 /**
  * Starts the limit on opening a realtime connection, for both realtime
@@ -18,8 +20,18 @@ export function startConnectTimer(
     startedAt: number = performance.now(),
 ): ReturnType<typeof setTimeout> {
     const limit = timeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS;
-    return setTimeout(
-        () => onTimeout(`The realtime connection timed out: it did not open within ${limit / 1000} s.`),
-        Math.max(0, startedAt + limit - performance.now()),
-    );
+    // Rounded up: Node drops the fraction, and would fire before the limit.
+    // At most what Node's timers can hold; a larger value would fire at once.
+    const delay = Math.min(Math.max(0, Math.ceil(startedAt + limit - performance.now())), MAX_TIMER_MS);
+    return setTimeout(() => onTimeout(timeoutMessage(limit)), delay);
+}
+
+/** The timeout message if the limit that began at `startedAt` has passed, else `undefined`. */
+export function connectExpired(timeoutMs: number | undefined, startedAt: number): string | undefined {
+    const limit = timeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS;
+    return performance.now() - startedAt >= limit ? timeoutMessage(limit) : undefined;
+}
+
+function timeoutMessage(limit: number): string {
+    return `The realtime connection timed out: it did not open within ${limit / 1000} s.`;
 }

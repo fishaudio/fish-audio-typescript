@@ -11,7 +11,7 @@ import { handshakeHeaders } from "./handshakeHeaders.js";
 import { handleRejectionsLater } from "../../core/headers.js";
 import { realtimeUrl } from "./realtimeUrl.js";
 import { warnIfDeprecatedModel } from "../../api/resources/deprecatedModels.js";
-import { startConnectTimer } from "./connectTimer.js";
+import { connectExpired, startConnectTimer } from "./connectTimer.js";
 import { RealtimeTTSError } from "../../errors/RealtimeTTSError.js";
 
 /** Whether `autoFlush` is on when the caller does not say. */
@@ -67,27 +67,6 @@ export class TextToSpeechWebSocket extends TextToSpeech {
         return realtimeUrl(baseUrl, "v1/tts/live");
     }
 
-    /** The address and headers of the handshake. */
-    async #handshake(
-        backend: Backends,
-        requestOptions: Pick<TextToSpeech.RequestOptions, "headers">,
-    ): Promise<{ uri: string; headers: Record<string, string> }> {
-        const apiKey = await core.Supplier.get(this._options.apiKey);
-        if (!apiKey) {
-            throw new Error("API key is required");
-        }
-        const uri = await this.getWebSocketUri();
-        // The client's and the call's headers go along; a User-Agent among
-        // them is appended to the SDK's own.
-        const headers = withUserAgent(
-            await handshakeHeaders(this._options.headers, requestOptions.headers, {
-                Authorization: `Bearer ${apiKey}`,
-                model: backend,
-            }),
-        );
-        return { uri, headers };
-    }
-
     /**
      * Establishes a WebSocket connection for real-time text-to-speech.
      *
@@ -132,6 +111,22 @@ export class TextToSpeechWebSocket extends TextToSpeech {
         const startedAt = performance.now();
         const connectTimeoutMs =
             requestOptions.timeoutInSeconds != null ? requestOptions.timeoutInSeconds * 1000 : undefined;
+        const handshake = async () => {
+            const apiKey = await core.Supplier.get(this._options.apiKey);
+            if (!apiKey) {
+                throw new Error("API key is required");
+            }
+            const uri = await this.getWebSocketUri();
+            // The client's and the call's headers go along; a User-Agent among
+            // them is appended to the SDK's own.
+            const headers = withUserAgent(
+                await handshakeHeaders(this._options.headers, requestOptions.headers, {
+                    Authorization: `Bearer ${apiKey}`,
+                    model: backend,
+                }),
+            );
+            return { uri, headers };
+        };
         let timer: ReturnType<typeof setTimeout> | undefined;
         const limit = new Promise<never>((_, reject) => {
             timer = startConnectTimer(connectTimeoutMs, (message) => reject(new RealtimeTTSError({ message })), startedAt);
@@ -141,9 +136,15 @@ export class TextToSpeechWebSocket extends TextToSpeech {
         try {
             // A supplier that settles after the limit is ignored; the race has
             // handled its rejection, so it is not reported as unhandled.
-            ({ uri, headers } = await Promise.race([this.#handshake(backend, requestOptions), limit]));
+            ({ uri, headers } = await Promise.race([handshake(), limit]));
         } finally {
             clearTimeout(timer);
+        }
+        // A busy event loop can run the last supplier before the timer that
+        // is already due: the limit has passed all the same, so nothing is sent.
+        const expired = connectExpired(connectTimeoutMs, startedAt);
+        if (expired !== undefined) {
+            throw new RealtimeTTSError({ message: expired });
         }
 
         const connection = new RealtimeConnection();
