@@ -6,6 +6,7 @@ import { FishAudioError } from "../errors/FishAudioError.js";
 import { FishAudioTimeoutError } from "../errors/FishAudioTimeoutError.js";
 import { withResponse } from "../errors/httpErrorMessage.js";
 import { Page, PagePromise } from "./page.js";
+import { hideCredentials } from "./credentials.js";
 import { ResponsePromise, type RawResponse, type WithBody, type WithRawResponse } from "./response.js";
 import type {
     HeaderValues,
@@ -78,6 +79,7 @@ export class HttpClient {
         if (typeof data !== "object" || data === null || Array.isArray(data)) {
             throw unexpected(operation, "a body that is not a JSON object", rawResponse, data === undefined ? text : data);
         }
+        hideCredentials(data, operation.sensitive);
         return { data: data as T, rawResponse };
     }
 

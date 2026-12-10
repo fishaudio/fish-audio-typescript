@@ -81,6 +81,7 @@ export class BackgroundSounds {
                 path: "/v1/agent/background-sounds/{asset_id}/preview",
                 pathParams: { asset_id: assetId },
                 retry: "read",
+                sensitive: [["url"]],
             },
             options,
         );
