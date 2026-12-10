@@ -271,11 +271,7 @@ export class HttpClient {
 
         const url = new URL(call.baseUrl.replace(/\/+$/, "") + path);
         for (const [name, value] of Object.entries({ ...operation.query, ...options.queryParams })) {
-            for (const item of Array.isArray(value) ? value : [value]) {
-                if (item != null) {
-                    url.searchParams.append(name, String(item));
-                }
-            }
+            appendQuery(url.searchParams, name, value);
         }
         return { url: url.href, headers: withUserAgent(headers) };
     }
@@ -343,6 +339,35 @@ function shownLocation(location: string, base: string | undefined): string {
 function unexpected(operation: Operation, problem: string, rawResponse: RawResponse, body: unknown): FishAudioError {
     const message = `${endpoint(operation)} answered ${rawResponse.status} with ${problem}.`;
     return withResponse(new FishAudioError({ message }), rawResponse.status, body, rawResponse);
+}
+
+/**
+ * Adds a query value: a list as the name repeated, a plain object as `name[key]`
+ * (as the older calls send it), `null` and `undefined` not at all.
+ */
+function appendQuery(params: URLSearchParams, name: string, value: unknown): void {
+    if (value == null) {
+        return;
+    }
+    if (Array.isArray(value)) {
+        for (const item of value) {
+            appendQuery(params, name, item);
+        }
+    } else if (isPlainObject(value)) {
+        for (const [key, item] of Object.entries(value)) {
+            appendQuery(params, `${name}[${key}]`, item);
+        }
+    } else {
+        params.append(name, String(value));
+    }
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+    if (typeof value !== "object" || value === null) {
+        return false;
+    }
+    const prototype = Object.getPrototypeOf(value);
+    return prototype === Object.prototype || prototype === null;
 }
 
 async function resolve<T>(value: Supplier<T>): Promise<T> {
@@ -436,10 +461,22 @@ function retryDelay(error: unknown, { retry }: Operation, retries: number): numb
     if (!retryable) {
         return undefined;
     }
-    if (retryAfter !== undefined) {
-        return retryAfter <= MAX_RETRY_AFTER_SECONDS ? retryAfter * 1000 : undefined;
+    const wait = retryAfter ?? rateLimitReset(error);
+    if (wait !== undefined) {
+        return wait <= MAX_RETRY_AFTER_SECONDS ? wait * 1000 : undefined;
     }
     return 500 * 2 ** Math.min(retries, 4) * (1 - Math.random() / 4);
+}
+
+/**
+ * Seconds until the time in `X-RateLimit-Reset` (Unix seconds), which a proxy
+ * may send instead of `Retry-After`; `undefined` when it is missing or past.
+ */
+function rateLimitReset(error: FishAudioError): number | undefined {
+    const value = error.rawResponse?.headers?.get("x-ratelimit-reset");
+    const reset = value != null && /^\d+$/.test(value.trim()) ? Number(value) : NaN;
+    const seconds = reset - Date.now() / 1000;
+    return seconds > 0 ? seconds : undefined;
 }
 
 /** Waits, or throws as soon as the signal aborts. */

@@ -10,8 +10,11 @@
  * replaced and not run, and null or undefined removes it, exactly as for the
  * same spelling; a supplier with side effects therefore no longer runs.
  *
- * Every other header is merged exactly as before, including a header a caller
- * sets in two spellings, which is still sent with both values joined.
+ * In the calls still on the older fetcher, every other header is merged exactly
+ * as before, including a header a caller sets in two spellings, which is still
+ * sent with both values joined. Calls on the shared core (`client.user` since
+ * block E stage 2, `client.agents`, `client.request()`) send one value per
+ * name: the last source wins.
  */
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -126,16 +129,16 @@ describe("a header the SDK sets, named by the caller in another spelling", () =>
     });
 });
 
-describe("unchanged from main", () => {
+describe("unchanged from main, in the calls not yet on the shared core", () => {
     it("another header in two spellings from two sources is sent with both values", async () => {
         const client = new FishAudioClient({ apiKey: "key", baseUrl, headers: { Accept: "text/plain" } });
-        await client.user.get_api_credit({ headers: { accept: "application/json" } });
+        await client.voices.get("v", { headers: { accept: "application/json" } });
         expect(last().accept).toBe("text/plain, application/json");
     });
 
     it("two spellings in one source, after the same header from an earlier source", async () => {
         const client = new FishAudioClient({ apiKey: "key", baseUrl, headers: { Accept: "a" } });
-        await client.user.get_api_credit({ headers: { Accept: "b", accept: "c" } });
+        await client.voices.get("v", { headers: { Accept: "b", accept: "c" } });
         expect(last().accept).toBe("b, c");
     });
 
@@ -146,7 +149,7 @@ describe("unchanged from main", () => {
             baseUrl,
             headers: { "X-Token": "old", "X-Copy": () => token },
         });
-        await client.user.get_api_credit({
+        await client.voices.get("v", {
             headers: {
                 "x-token": "sibling",
                 "X-Token": () => {
@@ -160,15 +163,15 @@ describe("unchanged from main", () => {
 
     it.each([null, undefined])("%s in another spelling leaves another header in place", async (value) => {
         const client = new FishAudioClient({ apiKey: "key", baseUrl, headers: { "X-Tenant": "a" } });
-        await client.user.get_api_credit({ headers: { "x-tenant": value } });
+        await client.voices.get("v", { headers: { "x-tenant": value } });
         expect(last()["x-tenant"]).toBe("a");
     });
 
     it("a caller's Content-Type in two spellings without a body is sent with both values", async () => {
         const client = new FishAudioClient({ apiKey: "key", baseUrl });
-        await client.user.get_api_credit({ headers: { "Content-Type": "a", "content-type": "b" } });
+        await client.voices.get("v", { headers: { "Content-Type": "a", "content-type": "b" } });
         expect(last()["content-type"]).toBe("a, b");
-        await client.user.get_api_credit({ headers: { "content-type": "b", "Content-Type": "a" } });
+        await client.voices.get("v", { headers: { "content-type": "b", "Content-Type": "a" } });
         expect(last()["content-type"]).toBe("b, a");
     });
 
@@ -178,10 +181,42 @@ describe("unchanged from main", () => {
             baseUrl,
             headers: { "User-Agent": "a", "user-agent": "b" },
         });
+        await client.voices.get("v");
+        expect(last()["user-agent"]).toBe(`${SDK_USER_AGENT} b`);
+        await client.voices.get("v", { headers: { "User-Agent": "c" } });
+        expect(last()["user-agent"]).toBe(`${SDK_USER_AGENT} b`);
+    });
+});
+
+describe("calls on the shared core (client.user): one value per header name, the last source wins", () => {
+    it("another header in two spellings from two sources is sent once, with the caller's value", async () => {
+        const client = new FishAudioClient({ apiKey: "key", baseUrl, headers: { Accept: "text/plain" } });
+        await client.user.get_api_credit({ headers: { accept: "application/json" } });
+        expect(last().accept).toBe("application/json");
+    });
+
+    it("two spellings in one source: the later one", async () => {
+        const client = new FishAudioClient({ apiKey: "key", baseUrl, headers: { Accept: "a" } });
+        await client.user.get_api_credit({ headers: { Accept: "b", accept: "c" } });
+        expect(last().accept).toBe("c");
+    });
+
+    it.each([null, undefined])("%s in another spelling removes the header", async (value) => {
+        const client = new FishAudioClient({ apiKey: "key", baseUrl, headers: { "X-Tenant": "a" } });
+        await client.user.get_api_credit({ headers: { "x-tenant": value } });
+        expect(last()["x-tenant"]).toBeUndefined();
+    });
+
+    it("User-Agent: the caller's value of the call, else the client's, is appended to the SDK's", async () => {
+        const client = new FishAudioClient({
+            apiKey: "key",
+            baseUrl,
+            headers: { "User-Agent": "a", "user-agent": "b" },
+        });
         await client.user.get_api_credit();
         expect(last()["user-agent"]).toBe(`${SDK_USER_AGENT} b`);
         await client.user.get_api_credit({ headers: { "User-Agent": "c" } });
-        expect(last()["user-agent"]).toBe(`${SDK_USER_AGENT} b`);
+        expect(last()["user-agent"]).toBe(`${SDK_USER_AGENT} c`);
     });
 });
 
