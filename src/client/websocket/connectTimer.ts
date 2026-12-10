@@ -8,17 +8,18 @@ const DEFAULT_CONNECT_TIMEOUT_MS = 30_000;
  * returned timer once the connection is open or has failed.
  *
  * @param onTimeout - Called at the limit, with the message for the stream's error.
- * @param startedAt - When the opening started (`Date.now()`), for a limit that
- * began before this timer: the timer fires at the same moment as one started then.
+ * @param startedAt - When the opening started (`performance.now()`, which a change
+ * of the system clock does not move), for a limit that began before this timer: the
+ * timer fires at the same moment as one started then.
  */
 export function startConnectTimer(
     timeoutMs: number | undefined,
     onTimeout: (message: string) => void,
-    startedAt: number = Date.now(),
+    startedAt: number = performance.now(),
 ): ReturnType<typeof setTimeout> {
     const limit = timeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS;
     return setTimeout(
         () => onTimeout(`The realtime connection timed out: it did not open within ${limit / 1000} s.`),
-        Math.max(0, startedAt + limit - Date.now()),
+        Math.max(0, startedAt + limit - performance.now()),
     );
 }

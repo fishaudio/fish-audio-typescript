@@ -138,7 +138,7 @@ export class RealtimeConnection {
      *
      * @param url - The address the WebSocket connects to, for the handshake response on errors.
      * @param connectTimeoutMs - How long the connection may take to open. Default: 30 s.
-     * @param startedAt - When the opening started (`Date.now()`); the limit counts from then.
+     * @param startedAt - When the opening started (`performance.now()`); the limit counts from then.
      */
     public setWebSocket(websocket: WebSocket, url: string = "", connectTimeoutMs?: number, startedAt?: number): void {
         this.websocket = websocket;

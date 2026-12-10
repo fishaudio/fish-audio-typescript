@@ -68,7 +68,7 @@ export class TextToSpeechWebSocket extends TextToSpeech {
     }
 
     /** The address and headers of the handshake. */
-    private async handshake(
+    async #handshake(
         backend: Backends,
         requestOptions: Pick<TextToSpeech.RequestOptions, "headers">,
     ): Promise<{ uri: string; headers: Record<string, string> }> {
@@ -129,7 +129,7 @@ export class TextToSpeechWebSocket extends TextToSpeech {
         // One limit for the whole opening, as in realtime speech to text: the
         // key, base URL and header suppliers (any of which may never answer),
         // then connecting and the WebSocket handshake.
-        const startedAt = Date.now();
+        const startedAt = performance.now();
         const connectTimeoutMs =
             requestOptions.timeoutInSeconds != null ? requestOptions.timeoutInSeconds * 1000 : undefined;
         let timer: ReturnType<typeof setTimeout> | undefined;
@@ -141,7 +141,7 @@ export class TextToSpeechWebSocket extends TextToSpeech {
         try {
             // A supplier that settles after the limit is ignored; the race has
             // handled its rejection, so it is not reported as unhandled.
-            ({ uri, headers } = await Promise.race([this.handshake(backend, requestOptions), limit]));
+            ({ uri, headers } = await Promise.race([this.#handshake(backend, requestOptions), limit]));
         } finally {
             clearTimeout(timer);
         }

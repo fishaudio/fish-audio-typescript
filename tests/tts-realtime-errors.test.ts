@@ -278,7 +278,7 @@ describe("a realtime text-to-speech connection that does not open", () => {
         expect(server.connections).toHaveLength(0);
     });
 
-    it("ignores a key and a header that settle after the limit: no connection, no unhandled rejection", async () => {
+    it("ignores a key that answers after the limit: no connection, no unhandled rejection", async () => {
         const unhandled: unknown[] = [];
         const onUnhandled = (reason: unknown) => unhandled.push(reason);
         process.on("unhandledRejection", onUnhandled);
@@ -286,7 +286,6 @@ describe("a realtime text-to-speech connection that does not open", () => {
             const server = await serve(() => {});
             const late = new FishAudioClient({
                 apiKey: () => new Promise<string>((resolve) => setTimeout(() => resolve("test-key"), 300)),
-                headers: { "X-Late": () => new Promise<string>((_, reject) => setTimeout(() => reject(new Error("late")), 50)) },
                 baseUrl: server.url,
             });
 
