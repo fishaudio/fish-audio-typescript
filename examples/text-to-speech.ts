@@ -32,6 +32,8 @@ async function parseArgs(args: string[]) {
     if (!referenceText) {
         throw new Error(`Give the words spoken in ${referencePath}.\n${USAGE}`);
     }
+    // Read the recording now, so a path that is not a readable file fails before any request.
+    const audio = new File([await readFile(referencePath)], basename(referencePath));
     // The outputs must not overwrite the reference recording.
     const input = await stat(referencePath);
     for (const output of Object.values(OUTPUTS)) {
@@ -40,7 +42,8 @@ async function parseArgs(args: string[]) {
             throw new Error(`${referencePath} is also an output file (${output}): rename or move it first.`);
         }
     }
-    return { referenceId, referencePath, referenceText };
+    const reference: ReferenceAudio = { audio, text: referenceText };
+    return { referenceId, reference };
 }
 
 async function save(audio: ReadableStream<Uint8Array>, fileName: string): Promise<void> {
@@ -49,7 +52,7 @@ async function save(audio: ReadableStream<Uint8Array>, fileName: string): Promis
 }
 
 async function main() {
-    const { referenceId, referencePath, referenceText } = await parseArgs(process.argv.slice(2));
+    const { referenceId, reference } = await parseArgs(process.argv.slice(2));
 
     const fishAudio = new FishAudioClient(); // reads FISH_API_KEY
 
@@ -64,11 +67,7 @@ async function main() {
     }
 
     // 3. A voice from a short recording and the words spoken in it.
-    if (referencePath && referenceText) {
-        const reference: ReferenceAudio = {
-            audio: new File([await readFile(referencePath)], basename(referencePath)),
-            text: referenceText,
-        };
+    if (reference) {
         const request: TTSRequest = { text: "Hello, world!", references: [reference] };
         await save(await fishAudio.textToSpeech.convert(request), OUTPUTS.reference);
     }
