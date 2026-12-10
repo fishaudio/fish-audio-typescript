@@ -7,6 +7,7 @@ import { TTSRequest } from "./requests/TTSRequest.js";
 import { serializeTtsRequest } from "./serialize.js";
 import { checkingModel } from "../deprecatedModels.js";
 import { toFishAudioError } from "../../errors/toFishAudioError.js";
+import { checkBodyFieldOptions } from "../../../http/extraFields.js";
 
 /**
  * TTS model, sent as the `model` request header.
@@ -61,7 +62,7 @@ export declare namespace TextToSpeech {
          * Top-level fields to add to the request body, such as one this version of the SDK does not have yet,
          * each replacing a field of its name. Named as in the ElevenLabs SDK.
          */
-        additionalBodyParameters?: Record<string, unknown>;
+        additionalBodyParameters?: Record<string, unknown> | undefined;
     }
 }
 
@@ -91,6 +92,7 @@ export class TextToSpeech {
         request: TTSRequest,
         requestOptions?: TextToSpeech.RequestOptions,
     ): Promise<core.WithRawResponse<ReadableStream<Uint8Array>>> {
+        checkBodyFieldOptions(requestOptions);
         handleRejectionsLater(requestOptions?.headers);
         const _authHeader = authorizationHeader(requestOptions?.apiKey, this._options?.apiKey);
 

@@ -15,6 +15,7 @@ import { fillPath } from "../../../http/guards.js";
 import { jsonObject, toFishAudioError } from "../../errors/toFishAudioError.js";
 import { HttpClient } from "../../../http/HttpClient.js";
 import type { HttpClientOptions } from "../../../http/types.js";
+import { checkBodyFieldOptions } from "../../../http/extraFields.js";
 
 export declare namespace Voices {
     export interface Options {
@@ -45,7 +46,7 @@ export declare namespace Voices {
          * each replacing a field of its name: a `File` or `Blob` as a file, a string, number or boolean as text.
          * Ignored by `search()`, `get()` and `delete()`, which send no body. Named as in the ElevenLabs SDK.
          */
-        additionalBodyParameters?: Record<string, unknown>;
+        additionalBodyParameters?: Record<string, unknown> | undefined;
     }
 }
 
@@ -141,6 +142,7 @@ export class Voices {
         voiceId: string,
         requestOptions?: Voices.RequestOptions,
     ): Promise<core.WithRawResponse<DeleteVoiceResponse>> {
+        checkBodyFieldOptions(requestOptions);
         handleRejectionsLater(requestOptions?.headers);
         const _authHeader = authorizationHeader(requestOptions?.apiKey, this._options?.apiKey);
 
@@ -205,6 +207,7 @@ export class Voices {
         request: UpdateModelRequest,
         requestOptions?: Voices.RequestOptions,
     ): Promise<core.WithRawResponse<UpdateVoiceResponse>> {
+        checkBodyFieldOptions(requestOptions);
         handleRejectionsLater(requestOptions?.headers);
         const _request = await core.newFormData();
         if (request.title != null) {

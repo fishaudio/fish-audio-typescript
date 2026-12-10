@@ -48,3 +48,37 @@ export const takesEveryName: true[] = [
     // A write of client.agents is never sent again, so it has no maxRetries (docs/guide.md, "Good to know").
     true satisfies NoneMissing<OptionsOf<C["agents"]["config"]["update"], 2>, "maxRetries">,
 ];
+
+// The named options interfaces take every name too.
+import type { SpeechToText } from "../../src/api/resources/speechToText/Client.js";
+import type { TextToSpeech } from "../../src/api/resources/textToSpeech/Client.js";
+import type { User } from "../../src/api/resources/user/Client.js";
+import type { Voices } from "../../src/api/resources/voices/Client.js";
+import type { Ivc } from "../../src/api/resources/voices/ivc/Client.js";
+import type { IdempotentRequestOptions, RequestOptions, RetryableRequestOptions } from "../../src/http/types.js";
+
+export const namedInterfaces: true[] = [
+    true satisfies NoneMissing<FishAudioClient.RequestOptions>,
+    true satisfies NoneMissing<TextToSpeech.RequestOptions>,
+    true satisfies NoneMissing<SpeechToText.RequestOptions>,
+    true satisfies NoneMissing<Voices.RequestOptions>,
+    true satisfies NoneMissing<Ivc.RequestOptions>,
+    true satisfies NoneMissing<User.RequestOptions>,
+    true satisfies NoneMissing<RetryableRequestOptions>,
+    true satisfies NoneMissing<IdempotentRequestOptions>,
+    true satisfies NoneMissing<RequestOptions, "maxRetries">,
+];
+
+// Under exactOptionalPropertyTypes, an options object that holds the name as undefined still fits.
+export async function undefinedAlias(client: FishAudioClient, file: File): Promise<void> {
+    const options = { timeoutInSeconds: 1, additionalBodyParameters: undefined };
+    const named: FishAudioClient.RequestOptions = options;
+    await client.textToSpeech.convert({ text: "hi" }, "s3-pro", options);
+    await client.speechToText.convert({ audio: file }, options);
+    await client.voices.ivc.create({ title: "t", voices: [file] }, options);
+    await client.voices.update("v", { title: "t" }, options);
+    await client.voices.get("v", named);
+    await client.user.get_api_credit(options);
+    await client.request("POST", "/v1/x", {}, options);
+    await client.agents.delete("a", options);
+}

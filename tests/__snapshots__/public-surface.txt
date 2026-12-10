@@ -79,6 +79,7 @@ interface FishAudioClient.Options
   timeoutInSeconds?: number | undefined
 interface FishAudioClient.RequestOptions
   abortSignal?: AbortSignal
+  additionalBodyParameters?: Record<string, unknown> | undefined
   apiKey?: string | undefined
   headers?: Record<string, Supplier<string | null | undefined>>
   maxRetries?: number
@@ -868,7 +869,7 @@ interface Ivc.Options
   headers?: Record<string, Supplier<string | null | undefined>>
 interface Ivc.RequestOptions
   abortSignal?: AbortSignal
-  additionalBodyParameters?: Record<string, unknown>
+  additionalBodyParameters?: Record<string, unknown> | undefined
   apiKey?: string | undefined
   headers?: Record<string, Supplier<string | null | undefined>>
   maxRetries?: number
@@ -894,7 +895,7 @@ interface User.Options
   headers?: Record<string, Supplier<string | null | undefined>>
 interface User.RequestOptions
   abortSignal?: AbortSignal
-  additionalBodyParameters?: Record<string, unknown>
+  additionalBodyParameters?: Record<string, unknown> | undefined
   apiKey?: string | undefined
   headers?: Record<string, Supplier<string | null | undefined>>
   maxRetries?: number
@@ -915,7 +916,7 @@ interface Voices.Options
   headers?: Record<string, Supplier<string | null | undefined>>
 interface Voices.RequestOptions
   abortSignal?: AbortSignal
-  additionalBodyParameters?: Record<string, unknown>
+  additionalBodyParameters?: Record<string, unknown> | undefined
   apiKey?: string | undefined
   headers?: Record<string, Supplier<string | null | undefined>>
   maxRetries?: number
@@ -939,7 +940,7 @@ interface SpeechToText.Options
 
 interface SpeechToText.RequestOptions
   abortSignal?: AbortSignal
-  additionalBodyParameters?: Record<string, unknown>
+  additionalBodyParameters?: Record<string, unknown> | undefined
   apiKey?: string | undefined
   headers?: Record<string, Supplier<string | null | undefined>>
   maxRetries?: number
@@ -954,7 +955,7 @@ interface TextToSpeech.Options
 
 interface TextToSpeech.RequestOptions
   abortSignal?: AbortSignal
-  additionalBodyParameters?: Record<string, unknown>
+  additionalBodyParameters?: Record<string, unknown> | undefined
   apiKey?: string | undefined
   headers?: Record<string, Supplier<string | null | undefined>>
   maxRetries?: number

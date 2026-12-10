@@ -5,7 +5,9 @@
 // the caller's winning (core/requestBody.js, mergeAdditionalBodyParameters); a call
 // without a body accepts the option and ignores it. Here:
 // - client.agents and client.request(): another name for bodyParams, so the same
-//   request; both names in one call throw a TypeError before anything is sent.
+//   request, except as ElevenLabs does: a GET or HEAD ignores it, and a JSON array
+//   body is sent unchanged.
+// - Every call: both names in one call throw a TypeError before anything is sent.
 // - textToSpeech.convert() (a MessagePack map): spread over the body, as on JSON.
 // - speechToText.convert(), voices.ivc.create(), voices.update() (multipart): each field
 //   replaces a form field of its name, as bodyParams does for client.request()'s form.
@@ -71,20 +73,72 @@ describe("client.agents and client.request(): another name for bodyParams", () =
         }
     });
 
-    it("on a GET, throws as bodyParams does, and sends nothing", async () => {
+    it.each(["GET", "HEAD"])("on a %s, is ignored, as ElevenLabs ignores it on a GET: no body is sent", async (method) => {
+        fetchMock.mockImplementation(async () => json({}));
+        await client.request(method, "/v1/x", {}, { additionalBodyParameters: { a: 1 } }).withRawResponse();
+        expect(sent().body).toBeUndefined();
+    });
+
+    it("on a GET, bodyParams still throws, and sends nothing", async () => {
         await expect(client.request("GET", "/v1/x", {}, { bodyParams: { a: 1 } })).rejects.toThrow("A GET request has no body");
-        await expect(client.request("GET", "/v1/x", {}, { additionalBodyParameters: { a: 1 } })).rejects.toThrow(
-            "A GET request has no body",
-        );
         expect(fetchMock).not.toHaveBeenCalled();
     });
 
-    it("with both names in one call, throws a TypeError naming both, and sends nothing", async () => {
-        const both = { bodyParams: { a: 1 }, additionalBodyParameters: { b: 2 } };
-        const message = "Pass bodyParams or additionalBodyParameters, not both";
-        await expect(client.request("POST", "/v1/x", { body: {} }, both)).rejects.toThrow(TypeError);
-        await expect(client.request("POST", "/v1/x", { body: {} }, both)).rejects.toThrow(message);
-        await expect(client.agents.config.update("a", {}, both)).rejects.toThrow(message);
+    it("on a DELETE, sends what bodyParams sends", async () => {
+        fetchMock.mockImplementation(async () => new Response(null, { status: 204 }));
+        await client.agents.delete("a", { bodyParams: { a: 1 } });
+        await client.agents.delete("a", { additionalBodyParameters: { a: 1 } });
+        expect(sent(0).body).toBe('{"a":1}');
+        expect(sent(1).body).toBe(sent(0).body);
+    });
+
+    it("leaves a JSON array body an array, and drops the fields, as ElevenLabs does", async () => {
+        fetchMock.mockImplementation(async () => json({}));
+        await client.request("POST", "/v1/x", { body: ["one"] }, { additionalBodyParameters: { a: 1 } });
+        expect(sent().body).toBe('["one"]');
+    });
+
+    it("leaves bodyParams as it was: on an array body, and as null", async () => {
+        fetchMock.mockImplementation(async () => json({}));
+        await client.request("POST", "/v1/x", { body: ["one"] }, { bodyParams: { a: 1 } });
+        await client.request("POST", "/v1/x", {}, { bodyParams: null as unknown as Record<string, unknown> });
+        expect(sent(0).body).toBe('{"0":"one","a":1}');
+        expect(sent(1).body).toBe("{}");
+    });
+
+    it("without either option, sends a form unchanged, also two names FormData makes one", async () => {
+        fetchMock.mockImplementation(async () => json({}));
+        await client.request("POST", "/v1/x", { form: { "\uD800": "first", "\uFFFD": "second" } });
+        expect(form().getAll("\uFFFD")).toEqual(["first", "second"]);
+    });
+});
+
+describe("both names in one call: a TypeError naming both, and nothing sent", () => {
+    const both = { bodyParams: { a: 1 }, additionalBodyParameters: { b: 2 } };
+    const file = () => new File([Uint8Array.of(1, 2)], "a.wav", { type: "audio/wav" });
+    it.each([
+        ["client.request()", () => client.request("POST", "/v1/x", { body: {} }, both)],
+        ["client.request() GET", () => client.request("GET", "/v1/x", {}, both)],
+        ["client.agents.config.update()", () => client.agents.config.update("a", {}, both)],
+        ["textToSpeech.convert()", () => client.textToSpeech.convert({ text: "hi" }, "s3-pro", both)],
+        ["speechToText.convert()", () => client.speechToText.convert({ audio: file(), model: "transcribe-2-pro" }, both)],
+        ["voices.ivc.create()", () => client.voices.ivc.create({ title: "t", voices: [file()] }, both)],
+        ["voices.update()", () => client.voices.update("v1", { title: "t" }, both)],
+        ["voices.get()", () => client.voices.get("v1", both)],
+        ["voices.search()", () => client.voices.search({}, both)],
+        ["voices.delete()", () => client.voices.delete("v1", both)],
+        ["user.get_api_credit()", () => client.user.get_api_credit(both)],
+        ["user.get_package()", () => client.user.get_package(both)],
+    ] as const)("%s", async (_name, call) => {
+        fetchMock.mockImplementation(async () => json({}));
+        const error = await (call() as Promise<unknown>).then(
+            () => undefined,
+            (e: unknown) => e,
+        );
+        expect(error).toBeInstanceOf(TypeError);
+        expect((error as TypeError).message).toBe(
+            "Pass bodyParams or additionalBodyParameters, not both: additionalBodyParameters is another name for bodyParams.",
+        );
         expect(fetchMock).not.toHaveBeenCalled();
     });
 });
@@ -98,12 +152,23 @@ describe("textToSpeech.convert(): spread over the MessagePack body", () => {
         expect(msgpack()).toEqual({ text: "hi", format: "wav", new_field: { on: true } });
     });
 
-    it("leaves the body byte for byte as before without the option", async () => {
+    it("without the option, sends the bytes origin/main sent", async () => {
+        // Captured from origin/main (919cabb) for this request.
+        const before = "83a474657874a26869a6666f726d6174a36d7033aa7265666572656e6365739182a474657874a172a5617564696fc4020708";
         fetchMock.mockImplementation(async () => audio());
-        await client.textToSpeech.convert({ text: "hi", format: "mp3" });
-        await client.textToSpeech.convert({ text: "hi", format: "mp3" }, "s3-pro", { additionalBodyParameters: {} });
-        expect(sent(1).body).toEqual(sent(0).body);
-        expect(msgpack()).toEqual({ text: "hi", format: "mp3" });
+        const references = [{ text: "r", audio: new Blob([Uint8Array.of(7, 8)]) }];
+        await client.textToSpeech.convert({ text: "hi", format: "mp3", references });
+        expect(Buffer.from(sent().body as Uint8Array).toString("hex")).toBe(before);
+    });
+
+    it("encodes references given in the option as request.references: audio as binary; replaced ones are not read", async () => {
+        fetchMock.mockImplementation(async () => audio());
+        const unread = new Blob([Uint8Array.of(1)]);
+        unread.arrayBuffer = () => Promise.reject(new Error("read a replaced reference"));
+        await client.textToSpeech.convert({ text: "hi", references: [{ text: "old", audio: unread }] }, "s3-pro", {
+            additionalBodyParameters: { references: [{ text: "x", audio: new File(["abc"], "a.wav") }] },
+        });
+        expect(msgpack()).toEqual({ text: "hi", references: [{ text: "x", audio: new TextEncoder().encode("abc") }] });
     });
 });
 
@@ -163,9 +228,13 @@ describe("calls without a body: accepted and ignored, as ElevenLabs does", () =>
 });
 
 describe("types", () => {
-    it("every call takes the request options of @elevenlabs/elevenlabs-js (tsc on tests/types)", () => {
-        const project = fileURLToPath(new URL("./types/tsconfig.json", import.meta.url));
-        const tsc = fileURLToPath(new URL("../node_modules/typescript/bin/tsc", import.meta.url));
-        expect(() => execFileSync(process.execPath, [tsc, "-p", project], { stdio: "pipe" })).not.toThrow();
-    }, 60_000);
+    it.each(["tsconfig.json", "tsconfig.exact.json"])(
+        "every call and named options interface takes the request options of @elevenlabs/elevenlabs-js (tsc -p tests/types/%s)",
+        (config) => {
+            const project = fileURLToPath(new URL(`./types/${config}`, import.meta.url));
+            const tsc = fileURLToPath(new URL("../node_modules/typescript/bin/tsc", import.meta.url));
+            expect(() => execFileSync(process.execPath, [tsc, "-p", project], { stdio: "pipe" })).not.toThrow();
+        },
+        60_000,
+    );
 });

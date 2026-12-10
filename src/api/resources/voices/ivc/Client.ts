@@ -7,6 +7,7 @@ import { ModelEntity } from "../types/ModelEntity.js";
 import { ModelCreateRequest } from "./requests/ModelCreateRequest.js";
 import { appendList } from "../appendList.js";
 import { jsonObject, toFishAudioError } from "../../../errors/toFishAudioError.js";
+import { checkBodyFieldOptions } from "../../../../http/extraFields.js";
 
 export declare namespace Ivc {
     export interface Options {
@@ -37,7 +38,7 @@ export declare namespace Ivc {
          * each replacing a field of its name: a `File` or `Blob` as a file, a string, number or boolean as text.
          * Named as in the ElevenLabs SDK.
          */
-        additionalBodyParameters?: Record<string, unknown>;
+        additionalBodyParameters?: Record<string, unknown> | undefined;
     }
 }
 
@@ -76,6 +77,7 @@ export class Ivc {
         request: ModelCreateRequest,
         requestOptions?: Ivc.RequestOptions,
     ): Promise<core.WithRawResponse<ModelEntity>> {
+        checkBodyFieldOptions(requestOptions);
         handleRejectionsLater(requestOptions?.headers);
         const _request = await core.newFormData();
         _request.append("type", request.type ?? "tts");

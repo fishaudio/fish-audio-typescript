@@ -32,8 +32,11 @@ export declare namespace User {
         queryParams?: Record<string, unknown>;
         /** Additional headers to include in the request. */
         headers?: Record<string, string | core.Supplier<string | null | undefined> | null | undefined>;
-        /** Ignored: no call here sends a body. Accepted, as in the ElevenLabs SDK, so that code written for it compiles. */
-        additionalBodyParameters?: Record<string, unknown>;
+        /**
+         * Ignored: these calls are GETs and send no body, as in the ElevenLabs SDK, so that code written for it
+         * compiles. Passing it together with `bodyParams` throws a `TypeError`.
+         */
+        additionalBodyParameters?: Record<string, unknown> | undefined;
     }
 }
 

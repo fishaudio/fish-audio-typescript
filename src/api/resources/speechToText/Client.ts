@@ -7,6 +7,7 @@ import { STTRequest } from "./requests/STTRequest.js";
 import { checkingModel } from "../deprecatedModels.js";
 import { STTResponse } from "./types/STTResponse.js";
 import { jsonObject, toFishAudioError } from "../../errors/toFishAudioError.js";
+import { checkBodyFieldOptions } from "../../../http/extraFields.js";
 
 export declare namespace SpeechToText {
     export interface Options {
@@ -37,7 +38,7 @@ export declare namespace SpeechToText {
          * each replacing a field of its name: a `File` or `Blob` as a file, a string, number or boolean as text.
          * Named as in the ElevenLabs SDK.
          */
-        additionalBodyParameters?: Record<string, unknown>;
+        additionalBodyParameters?: Record<string, unknown> | undefined;
     }
 }
 
@@ -85,6 +86,7 @@ export class SpeechToText {
         request: STTRequest,
         requestOptions?: SpeechToText.RequestOptions,
     ): Promise<core.WithRawResponse<STTResponse>> {
+        checkBodyFieldOptions(requestOptions);
         handleRejectionsLater(requestOptions?.headers);
         const _request = await core.newFormData();
         await _request.appendFile("audio", request.audio);

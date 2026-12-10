@@ -6,7 +6,7 @@ import { FishAudioConnectionError } from "../errors/FishAudioConnectionError.js"
 import { FishAudioError } from "../errors/FishAudioError.js";
 import { FishAudioTimeoutError } from "../errors/FishAudioTimeoutError.js";
 import { withResponse } from "../errors/httpErrorMessage.js";
-import { extraBodyFields, setFormFields } from "./extraFields.js";
+import { appendFormField, checkBodyFieldOptions, type BodyFieldOptions } from "./extraFields.js";
 import { checkedHeader, fillPath } from "./guards.js";
 import { Page, PagePromise } from "./page.js";
 import { hideCredentials } from "./credentials.js";
@@ -106,11 +106,12 @@ export class HttpClient {
                 (value as PromiseLike<unknown>).then(undefined, () => {});
             }
         }
+        checkBodyFieldOptions(options);
         const call: Call = {
             operation,
             options,
             path: fillPath(operation),
-            body: encodeBody(operation, extraBodyFields(options)),
+            body: encodeBody(operation, options),
             idempotencyKey: options.idempotencyKey,
         };
         const maxRetries = operation.retry === "never" ? 0 : (options.maxRetries ?? this.options.maxRetries ?? DEFAULT_MAX_RETRIES);
@@ -445,25 +446,38 @@ function mergeHeaders(...sources: (HeaderValues | undefined)[]): Map<string, Sup
     return merged;
 }
 
-function encodeBody({ method, body, form }: Operation, extra?: Record<string, unknown>): string | FormData | undefined {
+/**
+ * `bodyParams` is sent as given. `additionalBodyParameters`, its name in the
+ * ElevenLabs SDK, does the same, except as the ElevenLabs SDK does: a GET or HEAD
+ * ignores it, and a JSON array body is sent unchanged.
+ */
+function encodeBody({ method, body, form }: Operation, options: BodyFieldOptions): string | FormData | undefined {
     if (body !== undefined && form !== undefined) {
         throw new FishAudioError({ message: "Pass body (sent as JSON) or form (sent as multipart/form-data), not both." });
     }
+    const bodyless = method === "GET" || method === "HEAD";
+    const fromAlias = options.bodyParams === undefined && !bodyless ? options.additionalBodyParameters : undefined;
+    const extra = options.bodyParams !== undefined ? options.bodyParams : fromAlias;
     if (body === undefined && form === undefined && extra === undefined) {
         return undefined;
     }
-    if (method === "GET" || method === "HEAD") {
+    if (bodyless) {
         throw new FishAudioError({ message: `A ${method} request has no body. Use queryParams instead.` });
     }
     if (form !== undefined) {
         return encodeForm({ ...form, ...extra });
+    }
+    if (fromAlias !== undefined && Array.isArray(body)) {
+        return JSON.stringify(body);
     }
     return JSON.stringify(extra === undefined ? body : { ...body, ...extra });
 }
 
 function encodeForm(fields: Record<string, unknown>): FormData {
     const data = new FormData();
-    setFormFields(data, fields);
+    for (const [name, value] of Object.entries(fields)) {
+        appendFormField(data, name, value);
+    }
     return data;
 }
 

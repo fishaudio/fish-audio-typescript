@@ -42,7 +42,7 @@ const audio = await fishAudio.textToSpeech.convert({ text: "Hello!" }, "s3-pro",
 });
 ```
 
-In an upload (`speechToText.convert()`, `voices.ivc.create()`, `voices.update()`) each field is a form field: a `File` or `Blob` as a file, a string, number or boolean as text. A call that sends no body, such as `voices.get()`, ignores it. In `fishAudio.agents` and `fishAudio.request()` it is another name for `bodyParams`; passing both throws a `TypeError`.
+In an upload (`speechToText.convert()`, `voices.ivc.create()`, `voices.update()`) each field is a form field: a `File` or `Blob` as a file, a string, number or boolean as text. A call that sends no body, such as `voices.get()`, ignores it, and so does any GET or HEAD. In `fishAudio.agents` and `fishAudio.request()` it is another name for `bodyParams`, except that a GET or HEAD ignores it and a JSON array body is sent unchanged, as in the ElevenLabs SDK. Passing both names to one call throws a `TypeError` before anything is sent.
 
 ### Text to Speech
 
