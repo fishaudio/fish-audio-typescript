@@ -64,10 +64,12 @@ describe("abortSignal on realtime text to speech", () => {
         expect(server.connections).toHaveLength(0);
     });
 
-    it("rejects at once with the signal's reason while the key function has not answered, and connects nowhere", async () => {
+    it("rejects at once with the signal's reason while the key function has not answered, and connects nowhere, also when another listener stops the event", async () => {
         const server = await serve(() => {});
         const client = new FishAudioClient({ apiKey: () => new Promise<string>(() => {}), baseUrl: server.url });
         const controller = new AbortController();
+        // Another listener of the same signal stops the event; the SDK still sees the abort.
+        controller.signal.addEventListener("abort", (event) => event.stopImmediatePropagation());
         setTimeout(() => controller.abort(), 50);
 
         const failure = await client.textToSpeech

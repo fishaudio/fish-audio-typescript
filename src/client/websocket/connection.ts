@@ -1,3 +1,4 @@
+import { onAbort } from "./abortListener.js";
 import WebSocket from "ws";
 import type { ClientRequest, IncomingMessage } from "node:http";
 import { encode, decode } from "@msgpack/msgpack";
@@ -267,11 +268,11 @@ export class RealtimeConnection {
 
         // Last, so that the socket's own listeners are in place when an abort terminates it.
         if (abortSignal) {
-            const onAbort = () => this.abort(abortSignal.reason);
-            abortSignal.addEventListener("abort", onAbort, { once: true });
-            websocket.once("close", () => abortSignal.removeEventListener("abort", onAbort));
+            const abort = () => this.abort(abortSignal.reason);
+            const stopListening = onAbort(abortSignal, abort);
+            websocket.once("close", stopListening);
             // Aborted since the caller's check: the listener above missed it.
-            if (abortSignal.aborted) onAbort();
+            if (abortSignal.aborted) abort();
         }
     }
 
@@ -316,8 +317,8 @@ export class RealtimeConnection {
      * a reason that is not an Error is wrapped, with the reason as `cause`),
      * then CLOSE. A connection with no stream running closes without events.
      *
-     * The two events are emitted on the next turn of the event loop, as a
-     * Node.js stream reports its abort: an abort while `convertRealtime()` is
+     * The two events are emitted on a later turn of the event loop
+     * (`setImmediate`), so that an abort while `convertRealtime()` is
      * handing over the connection, or from inside a listener, reaches
      * listeners attached right after it, and after every listener of the
      * event being emitted.

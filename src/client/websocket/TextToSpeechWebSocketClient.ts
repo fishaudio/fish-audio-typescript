@@ -12,6 +12,7 @@ import { handleRejectionsLater } from "../../core/headers.js";
 import { realtimeUrl } from "./realtimeUrl.js";
 import { warnIfDeprecatedModel } from "../../api/resources/deprecatedModels.js";
 import { connectExpired, startConnectTimer } from "./connectTimer.js";
+import { onAbort } from "./abortListener.js";
 import { RealtimeTTSError } from "../../errors/RealtimeTTSError.js";
 
 /** Whether `autoFlush` is on when the caller does not say. */
@@ -116,8 +117,6 @@ export class TextToSpeechWebSocket extends TextToSpeech {
     ): Promise<RealtimeConnection> {
         handleRejectionsLater(requestOptions.headers);
         const signal = requestOptions.abortSignal;
-        // Already aborted: no supplier is called and nothing is sent.
-        signal?.throwIfAborted();
         // One limit for the whole opening, as in realtime speech to text: the
         // key, base URL and header suppliers (any of which may never answer),
         // then connecting and the WebSocket handshake.
@@ -140,13 +139,14 @@ export class TextToSpeechWebSocket extends TextToSpeech {
             );
             return { uri, headers };
         };
+        // Already aborted: no supplier is called and nothing is sent.
+        signal?.throwIfAborted();
         let timer: ReturnType<typeof setTimeout> | undefined;
-        let onAbort: (() => void) | undefined;
+        let stopListening: (() => void) | undefined;
         const limit = new Promise<never>((_, reject) => {
             timer = startConnectTimer(connectTimeoutMs, (message) => reject(new RealtimeTTSError({ message })), startedAt);
             // An abort while the suppliers are awaited rejects with the signal's reason.
-            onAbort = () => reject(signal?.reason);
-            signal?.addEventListener("abort", onAbort, { once: true });
+            if (signal) stopListening = onAbort(signal, () => reject(signal.reason));
         });
         let uri: string;
         let headers: Record<string, string>;
@@ -156,7 +156,7 @@ export class TextToSpeechWebSocket extends TextToSpeech {
             ({ uri, headers } = await Promise.race([handshake(), limit]));
         } finally {
             clearTimeout(timer);
-            signal?.removeEventListener("abort", onAbort!);
+            stopListening?.();
         }
         signal?.throwIfAborted();
         // A busy event loop can run the last supplier before the timer that
