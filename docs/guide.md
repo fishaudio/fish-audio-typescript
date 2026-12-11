@@ -562,7 +562,7 @@ const session = await agents.sessions.create({ agent_id });
 const forBrowser = JSON.stringify(session); // give this to the browser SDK to join
 ```
 
-Printing a response in Node shows its credentials (a session's `token`, a signed URL, a new signing secret, the values of stored or received headers) as `**********`, with header names kept, so they stay out of what you log; reading the field or `JSON.stringify` gives the value. A browser's console, `console.dir` and loggers that read the fields themselves still show it.
+Printing a response in Node shows its credentials (a session's `token`, a signed URL, a new signing secret, the values of stored or received headers) as `**********`, with header names kept, so they stay out of what you log; reading the field or `JSON.stringify` gives the value. A browser's console, `console.dir` and loggers that read the fields themselves still show it. A credential placed in a URL's query (a tool's `url`, a custom LLM's `base_url`) is printed with the URL, and a tool test's `response_body` is printed as received.
 
 When the conversation is over, end the session and delete the agent. A session ended before anyone joined is cancelled.
 
