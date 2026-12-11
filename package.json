@@ -1,6 +1,6 @@
 {
     "name": "fish-audio",
-    "version": "0.13.1",
+    "version": "0.13.2",
     "description": "The official TypeScript library for the Fish Audio API",
     "repository": {
         "type": "git",

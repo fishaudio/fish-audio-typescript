@@ -3,6 +3,12 @@
 All notable changes to the `fish-audio` npm package are listed here.
 This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a minor version may contain breaking changes; they are listed under "Upgrade notes".
 
+## [0.13.2] - 2026-12-11
+
+### Fixes
+
+- **A relative `baseUrl` such as `"/api/fish"` works again in `voices.search()`, `voices.get()`, `user.get_package()` and `user.get_api_credit()`.** They broke in 0.13.0, when they moved to the shared request core: each threw `Could not build GET /model: Invalid URL. Check baseUrl.` before sending anything. A browser app uses such a base to send its calls through its own same-origin proxy, so the API key stays on its server. These four calls now send exactly the URL 0.12.0 sent: `new FishAudioClient({ baseUrl: "/api/fish" }).voices.search({ title: "x" })` sends to `/api/fish/model?title=x`, which the browser resolves against the page. An absolute `baseUrl` is handled as in 0.13.1.
+
 ## [0.13.1] - 2026-12-11
 
 ### Fixes
@@ -269,6 +275,7 @@ All for `user.get_package()`, `user.get_api_credit()`, `voices.get()` and `voice
 
 - Default TTS model `s2-pro` in the source; the package published to npm sends `s1`.
 
+[0.13.2]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.13.1...v0.13.2
 [0.13.1]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.13.0...v0.13.1
 [0.13.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.11.0...v0.12.0
