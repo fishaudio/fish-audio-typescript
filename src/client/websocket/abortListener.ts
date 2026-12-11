@@ -22,7 +22,8 @@ export function onAbort(signal: AbortSignal, listener: () => void): () => void {
     let removed = false;
     let called = false;
     const once = () => {
-        if (called) return;
+        // Not after cleanup: Node runs the listener of an already aborted signal in a microtask.
+        if (called || removed) return;
         called = true;
         listener();
     };

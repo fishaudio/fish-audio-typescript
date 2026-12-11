@@ -87,5 +87,32 @@ describe("a response body is read from its stream, not with response.arrayBuffer
         await expect(client.voices.search({}, { maxRetries: 0 })).rejects.toThrow("terminated");
         expect(response?.body?.locked).toBe(false);
     });
+
+    it("leaves a Node.js stream body (node-fetch) to the response: its size limit, strings and errors", async () => {
+        const { Response: NodeFetchResponse } = await import("node-fetch");
+        const { Readable } = await import("node:stream");
+        const json = { "Content-Type": "application/json" };
+        vi.stubGlobal("fetch", vi.fn(async () => new NodeFetchResponse(Readable.from(['{"items":[],"total":', "1}"]), { status: 200, headers: json })));
+        expect((await client.voices.search({}, { maxRetries: 0 })).total).toBe(1);
+        vi.stubGlobal("fetch", vi.fn(async () => new NodeFetchResponse(Readable.from(["hé"]), { status: 200 })));
+        const { body } = await client.request("GET", "/v1/text").withRawResponse();
+        expect([...new Uint8Array(body)]).toEqual([0x68, 0xc3, 0xa9]);
+        vi.stubGlobal("fetch", vi.fn(async () => new NodeFetchResponse(Readable.from([Buffer.from("abc")]), { status: 200, size: 2 } as never)));
+        await expect(client.request("GET", "/v1/big").withRawResponse()).rejects.toThrow(/over limit|max-size|maximum/i);
+    });
+
+    it("does not read a body that something else began to read", async () => {
+        vi.stubGlobal(
+            "fetch",
+            vi.fn(async () => {
+                const response = new Response(new Blob([new Uint8Array(70_000)]).stream(), { status: 200 });
+                const reader = response.body!.getReader();
+                await reader.read();
+                reader.releaseLock();
+                return response;
+            }),
+        );
+        await expect(client.request("GET", "/v1/audio").withRawResponse()).rejects.toThrow();
+    });
 });
 

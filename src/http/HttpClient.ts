@@ -662,8 +662,8 @@ const decode = (body: ArrayBuffer) => new TextDecoder().decode(body);
 /**
  * The whole body, in an `ArrayBuffer` of its own: JSON and error bodies are
  * decoded from it, and `client.request()` gives it as it is (audio, for
- * example). Where the response has a body stream it is read from that and
- * copied chunk by chunk, not with `response.arrayBuffer()`: the `fetch` of
+ * example). Where the response has a web body stream it is read from that
+ * and copied chunk by chunk, not with `response.arrayBuffer()`: the `fetch` of
  * Node.js 22.3.0 gives from that 8192 bytes of other memory for some
  * responses (a 201 of `POST /model`), while the stream holds the right
  * bytes. A fetch without body streams (React Native, whatwg-fetch and other
@@ -672,30 +672,23 @@ const decode = (body: ArrayBuffer) => new TextDecoder().decode(body);
  */
 async function readBody(response: Response): Promise<ArrayBuffer> {
     const body: unknown = response.body;
+    // Only a web stream that nobody has read from; anything else (no stream, a
+    // Node.js stream from a fetch such as node-fetch, a body already used) is
+    // read by the response itself, with its own limits and errors.
+    if (response.bodyUsed || typeof (body as ReadableStream<Uint8Array> | null | undefined)?.getReader !== "function") {
+        return response.arrayBuffer();
+    }
     const chunks: Uint8Array[] = [];
     let length = 0;
-    const add = (chunk: Uint8Array) => {
-        chunks.push(chunk);
-        length += chunk.byteLength;
-    };
-    if (typeof (body as ReadableStream<Uint8Array> | null | undefined)?.getReader === "function") {
-        const reader = (body as ReadableStream<Uint8Array>).getReader();
-        try {
-            for (let read = await reader.read(); !read.done; read = await reader.read()) {
-                add(read.value);
-            }
-        } finally {
-            // An error while reading has already ended the stream; this frees it either way.
-            reader.releaseLock();
+    const reader = (body as ReadableStream<Uint8Array>).getReader();
+    try {
+        for (let read = await reader.read(); !read.done; read = await reader.read()) {
+            chunks.push(read.value);
+            length += read.value.byteLength;
         }
-    } else if (typeof (body as AsyncIterable<Uint8Array> | null | undefined)?.[Symbol.asyncIterator] === "function") {
-        // A fetch the caller put in place of the global one, such as node-fetch,
-        // gives a Node.js stream; `for await` destroys it if reading fails.
-        for await (const chunk of body as AsyncIterable<Uint8Array>) {
-            add(chunk);
-        }
-    } else {
-        return response.arrayBuffer();
+    } finally {
+        // An error while reading has already ended the stream; this frees it either way.
+        reader.releaseLock();
     }
     const bytes = new Uint8Array(length);
     let offset = 0;
