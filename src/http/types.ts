@@ -93,6 +93,8 @@ export interface Operation {
     noContent?: boolean;
     /** Where the response holds credentials, hidden when it is printed (see `hideCredentials`). */
     sensitive?: readonly (readonly string[])[];
+    /** A relative base URL, such as "/api/fish", is joined as text as 0.12.0 joined it (see `joinAsText`). */
+    relativeBaseUrl?: boolean;
 }
 
 /** A known value, or one the API added after this version of the SDK. */
