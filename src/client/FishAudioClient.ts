@@ -21,13 +21,14 @@ export declare namespace FishAudioClient {
         /** Additional headers to include in requests. */
         headers?: Record<string, string | Supplier<string | null | undefined> | null | undefined>;
         /**
-         * The timeout of one attempt in `client.agents`, `client.user`, `voices.get()`, `voices.search()` and `client.request()`, in seconds.
-         * Defaults to 240. A few slow operations wait longer. The other methods take theirs with each call.
+         * The timeout of one attempt in `client.agents`, `client.user`, `client.voices`, `speechToText.convert()` and `client.request()`,
+         * in seconds. Defaults to 240. A few slow operations wait longer. `textToSpeech.convert()` takes its own with each call.
          */
         timeoutInSeconds?: number | undefined;
         /**
-         * How many times `client.agents`, `client.user`, `voices.get()`, `voices.search()` and `client.request()` send a read again.
-         * Defaults to 2. The other methods take theirs with each call.
+         * How many times `client.agents`, `client.user`, `client.voices`, `speechToText.convert()` and `client.request()` send a call
+         * again. Defaults to 2. `textToSpeech.convert()` takes its own with each call. Writes of `client.agents` (except
+         * `calls.create()`) and `client.request()` with a method other than GET are never sent again.
          */
         maxRetries?: number | undefined;
     }

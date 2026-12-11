@@ -1,6 +1,6 @@
 import * as environments from "../../../environments.js";
 import * as core from "../../../core/index.js";
-import { authorizationHeader, handleRejectionsLater, mergeHeaders, mergeOnlyDefinedHeaders } from "../../../core/headers.js";
+import { handleRejectionsLater } from "../../../core/headers.js";
 import * as errors from "../../../errors/index.js";
 import * as apiErrors from "../../../api/errors/index.js";
 import { Ivc } from "./ivc/Client.js";
@@ -10,12 +10,10 @@ import { UpdateModelRequest } from "./requests/UpdateModelRequest.js";
 import { ModelListResponse } from "./types/ModelListResponse.js";
 import { DeleteVoiceResponse } from "./types/DeleteVoiceResponse.js";
 import { UpdateVoiceResponse } from "./types/UpdateVoiceResponse.js";
-import { appendList } from "./appendList.js";
-import { fillPath } from "../../../http/guards.js";
-import { jsonObject, toFishAudioError } from "../../errors/toFishAudioError.js";
+import { listParts, pushParts } from "./listParts.js";
 import { HttpClient } from "../../../http/HttpClient.js";
-import type { HttpClientOptions } from "../../../http/types.js";
-import { checkBodyFieldOptions } from "../../../http/extraFields.js";
+import type { HttpClientOptions, UploadPart } from "../../../http/types.js";
+import { sendWrite } from "../sendWrite.js";
 
 export declare namespace Voices {
     export interface Options {
@@ -121,13 +119,14 @@ export class Voices {
     }
 
     /**
-     * Deletes a voice by its ID.
+     * Deletes a voice by its ID. Sent again after 408, 429 or 5xx, but not after a lost connection or a timeout before
+     * a status arrives.
      *
      * @param {string} voiceId - ID of the voice to be used.
      * @param {Voices.RequestOptions} requestOptions - Request-specific configuration.
      *
      * @throws {@link errors.FishAudioError} or a subclass: one per HTTP status (such as {@link apiErrors.NotFoundError}),
-     * {@link errors.FishAudioTimeoutError} on a timeout.
+     * {@link errors.FishAudioConnectionError} when the connection fails, {@link errors.FishAudioTimeoutError} on a timeout.
      *
      * @example
      *     await client.voices.delete("21m00Tcm4TlvDq8ikWAM")
@@ -136,58 +135,26 @@ export class Voices {
         voiceId: string,
         requestOptions?: Voices.RequestOptions,
     ): core.HttpResponsePromise<DeleteVoiceResponse> {
-        return core.HttpResponsePromise.fromPromise(this.__delete(voiceId, requestOptions));
-    }
-
-    private async __delete(
-        voiceId: string,
-        requestOptions?: Voices.RequestOptions,
-    ): Promise<core.WithRawResponse<DeleteVoiceResponse>> {
-        handleRejectionsLater(requestOptions?.headers);
-        checkBodyFieldOptions(requestOptions);
-        const _authHeader = authorizationHeader(requestOptions?.apiKey, this._options?.apiKey);
-
-        let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
-            this._options?.headers,
-            mergeOnlyDefinedHeaders({
-                Authorization: _authHeader,
-            }),
-            requestOptions?.headers,
+        return core.HttpResponsePromise.fromPromise(
+            sendWrite<DeleteVoiceResponse>(this._http, requestOptions, false, () => ({
+                method: "DELETE",
+                path: "/model/{voice_id}",
+                pathParams: { voice_id: voiceId },
+                anyJson: true,
+            })),
         );
-
-        const _response = await core.fetcher({
-            url: core.url.join(
-                (await core.Supplier.get(this._options.baseUrl)) ??
-                    (await core.Supplier.get(this._options.environment)) ??
-                    environments.FishAudioEnvironment.Production,
-                fillPath({ path: "/model/{voice_id}", pathParams: { voice_id: voiceId } }),
-            ),
-            method: "DELETE",
-            headers: _headers,
-            queryParameters: requestOptions?.queryParams ?? {},
-            timeoutMs: requestOptions?.timeoutInSeconds != null ? requestOptions.timeoutInSeconds * 1000 : 240000,
-            ...(requestOptions?.maxRetries != null ? { maxRetries: requestOptions.maxRetries } : {}),
-            ...(requestOptions?.abortSignal != null ? { abortSignal: requestOptions.abortSignal } : {}),
-        });
-        if (_response.ok) {
-            return {
-                data: _response.body as DeleteVoiceResponse,
-                rawResponse: _response.rawResponse,
-            };
-        }
-
-        throw toFishAudioError(_response.error, _response.rawResponse, "DELETE /model/{voice_id}", "nothing");
     }
 
     /**
-     * Edit a voice created by you.
+     * Edit a voice created by you. Sent again after 408, 429 or 5xx, but not after a lost connection or a timeout before
+     * a status arrives.
      *
      * @param {string} voiceId
      * @param {UpdateModelRequest} request
      * @param {Voices.RequestOptions} requestOptions - Request-specific configuration.
      *
      * @throws {@link errors.FishAudioError} or a subclass: one per HTTP status (such as {@link apiErrors.NotFoundError}),
-     * {@link errors.FishAudioTimeoutError} on a timeout.
+     * {@link errors.FishAudioConnectionError} when the connection fails, {@link errors.FishAudioTimeoutError} on a timeout.
      *
      * @example
      *     import { createReadStream } from "fs";
@@ -200,76 +167,33 @@ export class Voices {
         request: UpdateModelRequest,
         requestOptions?: Voices.RequestOptions,
     ): core.HttpResponsePromise<UpdateVoiceResponse> {
-        return core.HttpResponsePromise.fromPromise(this.__update(voiceId, request, requestOptions));
-    }
-
-    private async __update(
-        voiceId: string,
-        request: UpdateModelRequest,
-        requestOptions?: Voices.RequestOptions,
-    ): Promise<core.WithRawResponse<UpdateVoiceResponse>> {
-        handleRejectionsLater(requestOptions?.headers);
-        checkBodyFieldOptions(requestOptions, true);
-        const _request = await core.newFormData();
-        if (request.title != null) {
-            _request.append("title", request.title);
-        }
-
-        if (request.description != null) {
-            _request.append("description", request.description);
-        }
-
-        if (request.cover_image != null) {
-            await _request.appendFile("cover_image", request.cover_image);
-        }
-
-        if (request.visibility != null) {
-            _request.append("visibility", request.visibility);
-        }
-
-        if (request.tags != null) {
-            appendList(_request, "tags", request.tags);
-        }
-
-        if (requestOptions?.additionalBodyParameters != null) {
-            _request.setFields(requestOptions.additionalBodyParameters);
-        }
-        const _maybeEncodedRequest = await _request.getRequest();
-        const _authHeader = authorizationHeader(requestOptions?.apiKey, this._options?.apiKey);
-
-        let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
-            this._options?.headers,
-            mergeOnlyDefinedHeaders({
-                Authorization: _authHeader,
+        return core.HttpResponsePromise.fromPromise(
+            sendWrite<UpdateVoiceResponse>(this._http, requestOptions, true, () => {
+                const upload: UploadPart[] = [];
+                if (request.title != null) {
+                    upload.push({ name: "title", text: request.title });
+                }
+                if (request.description != null) {
+                    upload.push({ name: "description", text: request.description });
+                }
+                if (request.cover_image != null) {
+                    upload.push({ name: "cover_image", file: request.cover_image });
+                }
+                if (request.visibility != null) {
+                    upload.push({ name: "visibility", text: request.visibility });
+                }
+                if (request.tags != null) {
+                    pushParts(upload, listParts("tags", request.tags));
+                }
+                return {
+                    method: "PATCH",
+                    path: "/model/{voice_id}",
+                    pathParams: { voice_id: voiceId },
+                    upload,
+                    anyJson: true,
+                };
             }),
-            requestOptions?.headers,
         );
-        
-        const _response = await core.fetcher({
-            url: core.url.join(
-                (await core.Supplier.get(this._options.baseUrl)) ??
-                    (await core.Supplier.get(this._options.environment)) ??
-                    environments.FishAudioEnvironment.Production,
-                fillPath({ path: "/model/{voice_id}", pathParams: { voice_id: voiceId } }),
-            ),
-            method: "PATCH",
-            headers: _headers,
-            queryParameters: requestOptions?.queryParams ?? {},
-            requestType: "file",
-            duplex: _maybeEncodedRequest.duplex ?? "half",
-            body: _maybeEncodedRequest.body,
-            timeoutMs: requestOptions?.timeoutInSeconds != null ? requestOptions.timeoutInSeconds * 1000 : 240000,
-            ...(requestOptions?.maxRetries != null ? { maxRetries: requestOptions.maxRetries } : {}),
-            ...(requestOptions?.abortSignal != null ? { abortSignal: requestOptions.abortSignal } : {}),
-        });
-        if (_response.ok) {
-            return {
-                data: _response.body as UpdateVoiceResponse,
-                rawResponse: _response.rawResponse,
-            };
-        }
-
-        throw toFishAudioError(_response.error, _response.rawResponse, "PATCH /model/{voice_id}", "nothing");
     }
 
     // /**

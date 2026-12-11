@@ -5,12 +5,13 @@ import { FishAudioEnvironment } from "../environments.js";
 import { FishAudioConnectionError } from "../errors/FishAudioConnectionError.js";
 import { FishAudioError } from "../errors/FishAudioError.js";
 import { FishAudioTimeoutError } from "../errors/FishAudioTimeoutError.js";
-import { withResponse } from "../errors/httpErrorMessage.js";
-import { appendFormField, checkBodyFieldOptions, checkFormFields, type BodyFieldOptions } from "./extraFields.js";
+import { retryAfterSeconds, withResponse } from "../errors/httpErrorMessage.js";
+import { appendFormField, checkBodyFieldOptions, checkFormFields, setFormFields, type BodyFieldOptions } from "./extraFields.js";
 import { checkedHeader, fillPath } from "./guards.js";
 import { Page, PagePromise } from "./page.js";
 import { hideCredentials } from "./credentials.js";
 import { ResponsePromise, type RawResponse, type WithBody, type WithRawResponse } from "./response.js";
+import { encodeUpload } from "./upload.js";
 import type {
     HeaderValues,
     HttpClientOptions,
@@ -84,6 +85,12 @@ export class HttpClient {
         }
         const text = decode(body);
         const data = parseJson(text);
+        if (operation.anyJson) {
+            if (text !== "" && data === undefined) {
+                throw unexpected(operation, "a body that is not JSON", rawResponse, text);
+            }
+            return { data: data as T, rawResponse };
+        }
         if (operation.noContent && (text === "" || data !== undefined)) {
             return { data: undefined as T, rawResponse };
         }
@@ -107,19 +114,38 @@ export class HttpClient {
             }
         }
         checkBodyFieldOptions(options);
-        const call: Call = {
-            operation,
-            options,
-            path: fillPath(operation),
-            body: encodeBody(operation, options),
-            idempotencyKey: options.idempotencyKey,
-        };
-        const maxRetries = operation.retry === "never" ? 0 : (options.maxRetries ?? this.options.maxRetries ?? DEFAULT_MAX_RETRIES);
+        const path = fillPath(operation);
+        // The header entries and the query are read once, when the call starts, as
+        // the older calls did: a caller that changes its options object later does
+        // not change an attempt sent again. Header functions run for each attempt.
+        const sources = [this.options.headers, this.authorization(options.apiKey), options.headers, operation.headers].map(
+            (source) => (source === undefined ? undefined : { ...source }),
+        );
+        const pairs: string[] = [];
+        for (const [name, value] of Object.entries({ ...operation.query, ...options.queryParams })) {
+            appendQuery(pairs, name, value);
+        }
+        const body = operation.upload !== undefined ? await encodeUploadBody(operation, options) : encodeBody(operation, options);
+        const headers = mergeHeaders(typeof body === "string" ? { "content-type": "application/json" } : undefined, ...sources);
+        if (body instanceof FormData) {
+            // `fetch` sets it, with the boundary.
+            headers.delete("content-type");
+        }
+        if (options.idempotencyKey !== undefined) {
+            headers.delete("idempotency-key");
+        }
+        const call: Call = { operation, options, path, body, headers, query: pairs.join("&"), idempotencyKey: options.idempotencyKey, answered: new WeakSet() };
+        // A stream can be read once: a second attempt would send it empty.
+        const replayable = !(typeof ReadableStream !== "undefined" && body instanceof ReadableStream);
+        const maxRetries =
+            operation.retry === "never" || !replayable
+                ? 0
+                : (options.maxRetries ?? this.options.maxRetries ?? DEFAULT_MAX_RETRIES);
         for (let retries = 0; ; retries++) {
             try {
                 return await this.attempt(call);
             } catch (error) {
-                const delay = retries < maxRetries ? retryDelay(error, operation, retries) : undefined;
+                const delay = retries < maxRetries ? retryDelay(error, call, retries) : undefined;
                 // A status that has arrived is reported, also when the caller has aborted since.
                 if (delay === undefined || options.abortSignal?.aborted) {
                     throw error;
@@ -142,7 +168,7 @@ export class HttpClient {
             throw withResponse(new FishAudioError({ message }), response.status, errorBody(body, response.headers), rawResponse);
         }
         if (!response.ok) {
-            throw withResetWait(statusError(response.status, errorBody(body, response.headers), rawResponse, readError));
+            throw answered(call, withResetWait(statusError(response.status, errorBody(body, response.headers), rawResponse, readError)));
         }
         return { rawResponse, body };
     }
@@ -232,9 +258,9 @@ export class HttpClient {
                 );
             }
             if (sending) {
-                throw withStandIn(
+                throw answered(call, withStandIn(
                     new FishAudioConnectionError(`Connection failed on ${endpoint(operation)}: ${describe(cause)}.${check}`, cause),
-                );
+                ));
             }
             if (cause instanceof FishAudioError) {
                 throw cause.rawResponse ? cause : withStandIn(cause);
@@ -254,25 +280,16 @@ export class HttpClient {
 
     /** The URL and headers of one attempt. A key function runs for each, so it can return a rotated key. */
     private async prepare(call: Call): Promise<{ url: string; headers: Record<string, string> }> {
-        const { operation, options, path, body } = call;
-        const values = mergeHeaders(
-            typeof body === "string" ? { "content-type": "application/json" } : undefined,
-            this.options.headers,
-            this.authorization(options.apiKey),
-            options.headers,
-        );
-        if (body instanceof FormData) {
-            // `fetch` sets it, with the boundary.
-            values.delete("content-type");
-        }
-        if (call.idempotencyKey !== undefined) {
-            values.delete("idempotency-key");
-        }
+        const { operation, path, headers: values } = call;
         const baseUrl = call.baseUrl ?? (await resolve(this.options.baseUrl)) ?? (await resolve(this.options.environment));
         // One after another, in order, as the older calls ran them: a header
         // function may read what an earlier one (such as a token refresh) set.
         const resolved: (readonly [string, string | null | undefined])[] = [];
         for (const [name, value] of values) {
+            // A key already made or read is sent as it is: its header function does not run again.
+            if (name === "idempotency-key" && call.idempotencyKey !== undefined) {
+                continue;
+            }
             resolved.push([name, await resolve(value)]);
         }
 
@@ -297,11 +314,7 @@ export class HttpClient {
         }
 
         const url = joinUrl(call.baseUrl, path);
-        const pairs: string[] = [];
-        for (const [name, value] of Object.entries({ ...operation.query, ...options.queryParams })) {
-            appendQuery(pairs, name, value);
-        }
-        url.search = joinQuery(url.search.slice(1), pairs.join("&"));
+        url.search = joinQuery(url.search.slice(1), call.query);
         return { url: url.href, headers: withUserAgent(headers) };
     }
 
@@ -323,9 +336,15 @@ interface Call {
     readonly operation: Operation;
     readonly options: IdempotentRequestOptions;
     readonly path: string;
-    readonly body: string | FormData | undefined;
+    readonly body: string | FormData | ReadableStream | undefined;
+    /** The headers of every attempt, read when the call starts; their functions run for each attempt. */
+    readonly headers: Map<string, Supplier<string | null | undefined>>;
+    /** The encoded query of every attempt, read when the call starts. */
+    readonly query: string;
     idempotencyKey: string | undefined;
     baseUrl?: string;
+    /** The errors of this call's attempts that may lead to another attempt (see `answered`). */
+    readonly answered: WeakSet<FishAudioError>;
     /** Whether an attempt so far may have reached the API: it got an answer, or failed after its connection opened. */
     mayHaveReached?: boolean;
 }
@@ -480,6 +499,26 @@ function encodeBody({ method, body, form }: Operation, options: BodyFieldOptions
     return JSON.stringify(extra === undefined ? body : { ...body, ...extra });
 }
 
+/**
+ * The form of an upload, part by part, with the fields of `additionalBodyParameters`
+ * (or `bodyParams`) each replacing every part of its name, added at the end, as
+ * the older calls did. They are checked before any file is read.
+ */
+async function encodeUploadBody(operation: Operation, options: BodyFieldOptions): Promise<FormData> {
+    if (operation.body !== undefined || operation.form !== undefined) {
+        throw new FishAudioError({ message: "Pass one of body, form and upload." });
+    }
+    const extra = options.bodyParams ?? options.additionalBodyParameters ?? undefined;
+    if (extra !== undefined) {
+        checkFormFields(extra);
+    }
+    const data = await encodeUpload(operation.upload ?? []);
+    if (extra !== undefined) {
+        setFormFields(data, extra);
+    }
+    return data;
+}
+
 function encodeForm(fields: Record<string, unknown>): FormData {
     const data = new FormData();
     for (const [name, value] of Object.entries(fields)) {
@@ -523,9 +562,22 @@ function invalidUrl(error: unknown): boolean {
     return error instanceof TypeError && (error as { code?: unknown }).code === "ERR_INVALID_URL";
 }
 
+/**
+ * Marks an error of one of this call's attempts that the API answered with a
+ * status, or whose connection failed after it opened: the only errors that can
+ * lead to another attempt. They are kept per call, so an error raised while
+ * preparing a request, such as one a header function throws (also an error of
+ * another call it made), ends the call, whatever its `statusCode`.
+ */
+function answered<E extends FishAudioError>(call: Call, error: E): E {
+    call.answered.add(error);
+    return error;
+}
+
 /** How long to wait before sending again, in milliseconds; `undefined` when it must not be sent again. */
-function retryDelay(error: unknown, { retry }: Operation, retries: number): number | undefined {
-    if (!(error instanceof FishAudioError)) {
+function retryDelay(error: unknown, call: Call, retries: number): number | undefined {
+    const { retry } = call.operation;
+    if (!(error instanceof FishAudioError) || !call.answered.has(error)) {
         return undefined;
     }
     if (error.cause instanceof FishAudioTimeoutError) {
@@ -534,7 +586,7 @@ function retryDelay(error: unknown, { retry }: Operation, retries: number): numb
     }
     const { statusCode: status = 0, reason, retryAfter } = error;
     const retryable =
-        error instanceof FishAudioConnectionError ||
+        (error instanceof FishAudioConnectionError && retry !== "status") ||
         status === 408 ||
         status === 429 ||
         status >= 500 ||
@@ -542,7 +594,12 @@ function retryDelay(error: unknown, { retry }: Operation, retries: number): numb
     if (!retryable) {
         return undefined;
     }
-    const wait = retryAfter ?? rateLimitReset(error);
+    // The older writes wait as they always did: for the Retry-After header, else
+    // X-RateLimit-Reset. A retry_after in the body is only reported on the error.
+    const wait =
+        retry === "status"
+            ? (retryAfterSeconds(error.rawResponse?.headers?.get("retry-after")) ?? rateLimitReset(error))
+            : (retryAfter ?? rateLimitReset(error));
     if (wait !== undefined) {
         return wait <= MAX_RETRY_AFTER_SECONDS ? wait * 1000 : undefined;
     }
@@ -637,9 +694,36 @@ function causeCode(error: unknown): unknown {
  * (Node's `autoSelectFamily`), the cause is an `AggregateError` of one error per address.
  */
 function neverConnected(error: unknown): boolean {
+    if (refusedByFetch(error)) {
+        return true;
+    }
     const cause = error instanceof Error ? error.cause : undefined;
     const errors = cause instanceof AggregateError ? cause.errors : [cause];
-    return errors.length > 0 && errors.every((e) => NOT_CONNECTED.has((e as { code?: unknown } | undefined)?.code as string));
+    return errors.length > 0 && errors.every((e) => notConnectedCode((e as { code?: unknown } | undefined)?.code));
+}
+
+/** A code of a connection that was not made, or whose TLS certificate check failed before anything was sent. */
+function notConnectedCode(code: unknown): boolean {
+    return typeof code === "string" && (NOT_CONNECTED.has(code) || TLS_CERTIFICATE.test(code));
+}
+
+/** Node's codes for a certificate the TLS handshake refused. */
+const TLS_CERTIFICATE = /^(CERT_|ERR_TLS_CERT|DEPTH_ZERO_SELF_SIGNED_CERT$|SELF_SIGNED_CERT_IN_CHAIN$|UNABLE_TO_)/;
+
+/**
+ * Whether `fetch` refused the request itself, before any connection: a TypeError
+ * other than "fetch failed" (such as credentials in the URL), or "fetch failed"
+ * for an unknown scheme or a port it does not allow.
+ */
+function refusedByFetch(error: unknown): boolean {
+    if (!(error instanceof TypeError)) {
+        return false;
+    }
+    if (error.message !== "fetch failed") {
+        return true;
+    }
+    const cause = error.cause as { message?: unknown; code?: unknown } | undefined;
+    return cause?.code === undefined && (cause?.message === "unknown scheme" || cause?.message === "bad port");
 }
 
 /** What was missing when a limit of Node's fetch itself ended the request; `undefined` for another failure. */
@@ -657,8 +741,13 @@ function nodeTimeout(error: unknown): string | undefined {
 /** `fetch` says only "fetch failed"; what went wrong is in its cause. */
 function describe(error: unknown): string {
     if (!(error instanceof Error)) {
-        return String(error);
+        return withoutUserInfo(String(error));
     }
     const inner = error.cause instanceof Error ? error.cause.message || (error.cause as { code?: string }).code : undefined;
-    return inner ? `${error.message} (${inner})` : error.message;
+    return withoutUserInfo(inner ? `${error.message} (${inner})` : error.message);
+}
+
+/** A URL's user and password (`https://user:secret@host`) shown as `***`: error messages end up in logs. */
+function withoutUserInfo(text: string): string {
+    return text.replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/?#@]*@/gi, "$1***@");
 }

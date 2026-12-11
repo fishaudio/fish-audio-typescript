@@ -65,15 +65,18 @@ export interface IdempotentRequestOptions extends RetryableRequestOptions {
 /**
  * When a request is sent again: `never`; `read`, on a failed connection, 408, 429
  * and 5xx; `idempotency`, as `read`, with one `Idempotency-Key` on every attempt,
- * also while the API still works on the first one (409). A timeout is never
- * followed by another attempt.
+ * also while the API still works on the first one (409); `status`, on 408, 429
+ * and 5xx only, never after a failed connection, as the older writes (voice
+ * create, update and delete, speech to text) have always been sent. A timeout is
+ * never followed by another attempt, and a body that cannot be sent a second
+ * time (a stream) is sent once, whatever the class.
  *
  * One case is outside the SDK: Node's fetch itself sends any request once more,
  * on a new connection, when the answer is 421 (Misdirected Request). A 421 means
  * the server did not process the request (RFC 9110, section 15.5.20), so a
  * `never` write still takes effect at most once.
  */
-export type RetryClass = "never" | "read" | "idempotency";
+export type RetryClass = "never" | "read" | "idempotency" | "status";
 
 /** One API operation and its arguments, as a resource method describes it. */
 export interface Operation {
@@ -86,14 +89,33 @@ export interface Operation {
     body?: object | undefined;
     /** Sent as `multipart/form-data`. */
     form?: object | undefined;
+    /**
+     * Sent as `multipart/form-data`, one part per entry, in order: a name given
+     * twice is sent as two parts, which the API reads as a list. A file is read
+     * whole before the first attempt, so every attempt sends the same bytes.
+     */
+    upload?: readonly UploadPart[] | undefined;
     retry: RetryClass;
+    /** Headers the operation sets itself, replacing the client's and the call's of the same name. */
+    headers?: HeaderValues | undefined;
     /** For a slow operation: the timeout is at least this, unless the call sets its own. */
     timeoutInSeconds?: number;
     /** The response has no data: a JSON body is ignored. */
     noContent?: boolean;
+    /**
+     * The response is any JSON, or empty: `data` is the parsed value, `undefined`
+     * for an empty body. A body that is not JSON throws.
+     */
+    anyJson?: boolean;
     /** Where the response holds credentials, hidden when it is printed (see `hideCredentials`). */
     sensitive?: readonly (readonly string[])[];
 }
 
 /** A known value, or one the API added after this version of the SDK. */
 export type OpenEnum<T extends string> = T | (string & {});
+
+/**
+ * One part of an upload: a text field, or a file in any form the older calls
+ * take (see `src/http/upload.ts`).
+ */
+export type UploadPart = { readonly name: string; readonly text: string } | { readonly name: string; readonly file: unknown };
