@@ -1,7 +1,6 @@
 import WebSocket from "ws";
 import { decode, encode } from "@msgpack/msgpack";
 import type { ClientRequest, IncomingMessage } from "node:http";
-import { types } from "node:util";
 import type { RawResponse } from "../../core/fetcher/RawResponse.js";
 import { RealtimeSTTError } from "../../errors/RealtimeSTTError.js";
 import { startConnectTimer } from "./connectTimer.js";
@@ -844,7 +843,28 @@ function toBytes(data: WebSocket.RawData): Uint8Array {
 // These checks hold for values from another realm (a `node:vm` context, a
 // worker), where `instanceof` does not.
 function isBytes(item: RealtimeSTTAudioInput): item is ArrayBufferView | ArrayBuffer {
-    return ArrayBuffer.isView(item) || types.isAnyArrayBuffer(item);
+    return ArrayBuffer.isView(item) || isAnyArrayBuffer(item);
+}
+
+const byteLengthGetters = [ArrayBuffer, globalThis.SharedArrayBuffer]
+    .filter((type) => typeof type === "function")
+    .map((type) => Object.getOwnPropertyDescriptor(type.prototype, "byteLength")?.get)
+    .filter((get) => get !== undefined);
+
+/**
+ * Whether `value` is an `ArrayBuffer` or `SharedArrayBuffer`, as Node's
+ * `util.types.isAnyArrayBuffer`: their `byteLength` getters accept only a
+ * real one, from any realm.
+ */
+function isAnyArrayBuffer(value: unknown): value is ArrayBuffer {
+    return byteLengthGetters.some((get) => {
+        try {
+            get.call(value);
+            return true;
+        } catch {
+            return false;
+        }
+    });
 }
 
 function toUint8Array(bytes: ArrayBufferView | ArrayBuffer): Uint8Array {

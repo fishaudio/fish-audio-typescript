@@ -2,7 +2,8 @@
 // it loads from CommonJS and from ESM, and a TypeScript consumer type-checks
 // against it under both module systems, with the strictest optional-property
 // setting a caller may use. fish-audio/webhooks must also bundle for a runtime
-// without Node.js built-ins. A line marked with an expect-error directive must
+// without Node.js built-ins, and a browser page that imports fish-audio must
+// bundle with Vite, esbuild and webpack 5 as they are (browser-bundles.mjs). A line marked with an expect-error directive must
 // keep failing to compile.
 // Usage: node scripts/smoke-pack.mjs [tarball path or URL]   (default: npm pack of this checkout)
 // Run `npm ci` first: the type check uses this checkout's TypeScript and @types/node.
@@ -12,6 +13,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
+import { checkBrowserBundles } from "./browser-bundles.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const dir = mkdtempSync(join(tmpdir(), "fish-audio-smoke-"));
@@ -143,6 +145,8 @@ try {
     writeFileSync(join(dir, "edge.mjs"), "export * from 'fish-audio/webhooks';\n");
     await build({ entryPoints: [join(dir, "edge.mjs")], bundle: true, platform: "neutral", write: false });
     console.log("ok    esbuild --platform=neutral fish-audio/webhooks");
+
+    await checkBrowserBundles(dir);
 
     // .cts resolves the package's "require" types, .mts its "import" types.
     // skipLibCheck is off so that a type the package needs but does not ship fails here.

@@ -15,6 +15,11 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 - **The message of a lost connection on a write now says what to do for that kind of call** (created / updated / deleted / billed / keyed). Message text only; already in released `client.agents`. ([#95](https://github.com/fishaudio/fish-audio-typescript/pull/95))
 
+### Fixes
+
+- **A web app that imports `fish-audio` builds with Vite, esbuild and webpack 5 as they are, with no polyfill.** Before, `vite build` stopped with `"EventEmitter" is not exported by "__vite-browser-external"` (the dev server did not show it), esbuild with `Could not resolve "node:events"` and webpack with `Can't resolve 'events'`; the way around it was a Node.js polyfill plugin and a stub for `node-fetch`, about 120 kB. The SDK no longer imports a Node.js built-in by name: the realtime clients, `play()` and uploads from Node.js streams take what they need when they run on Node.js, and work there as before. The dependencies `node-fetch` and `command-exists` are gone: every Node.js the SDK supports has `fetch`, and `play()` checks for `ffplay` by starting it. The realtime clients still run on Node.js only. ([#PR](https://github.com/fishaudio/fish-audio-typescript/pull/PR))
+- **A status error whose response gives no reason names the call**: `HTTP 404: Not Found on GET /model` instead of `HTTP 404: Not Found`, as when a wrong `baseUrl` or a proxy answers with a page of its own. The class, `statusCode` and `body` are the same, and a reason from the API (`HTTP 404: Model not found`) is unchanged. ([#PR](https://github.com/fishaudio/fish-audio-typescript/pull/PR))
+
 ### Upgrade notes
 
 All for `voices.ivc.create()`, `voices.update()`, `voices.delete()`, `speechToText.convert()` and `textToSpeech.convert()`, as they were for the reads in 0.13.0. ([#93](https://github.com/fishaudio/fish-audio-typescript/pull/93), [#95](https://github.com/fishaudio/fish-audio-typescript/pull/95))

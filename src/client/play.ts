@@ -1,4 +1,7 @@
+import type * as ChildProcess from "node:child_process";
+import type * as Stream from "node:stream";
 import { FishAudioError } from "../errors/FishAudioError.js";
+import { importNodeBuiltin } from "../core/node.js";
 import { isNode } from "./utils.js";
 
 export async function play(audio: AsyncIterable<Uint8Array>): Promise<void> {
@@ -8,11 +11,10 @@ export async function play(audio: AsyncIterable<Uint8Array>): Promise<void> {
         });
     }
 
-    const { spawn } = await import("node:child_process");
-    const { Readable } = await import("node:stream");
-    const commandExists = (await import("command-exists")).default;
+    const { spawn, spawnSync } = await importNodeBuiltin<typeof ChildProcess>("node:child_process");
+    const { Readable } = await importNodeBuiltin<typeof Stream>("node:stream");
 
-    if (!commandExists.sync("ffplay")) {
+    if (spawnSync("ffplay", ["-version"], { stdio: "ignore" }).error) {
         throw new FishAudioError({
             message: `ffplay from ffmpeg not found, necessary to play audio.
             On mac you can install it with 'brew install ffmpeg'.

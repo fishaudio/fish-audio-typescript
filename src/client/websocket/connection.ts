@@ -2,8 +2,8 @@ import { onAbort } from "./abortListener.js";
 import WebSocket from "ws";
 import type { ClientRequest, IncomingMessage } from "node:http";
 import { encode, decode } from "@msgpack/msgpack";
-import { EventEmitter } from "node:events";
-import { types } from "node:util";
+import { Emitter } from "./emitter.js";
+import { isError } from "../../core/node.js";
 import type { TTSRequest } from "../../api/resources/textToSpeech/requests/TTSRequest.js";
 import { TTS_ENCODE_OPTIONS } from "../../api/resources/textToSpeech/serialize.js";
 import { notifyStreamEnd } from "./streamEnd.js";
@@ -123,7 +123,7 @@ export enum RealtimeEvents {
 export class RealtimeConnection {
     private websocket: WebSocket | null = null;
     private closeTimerArmed = false;
-    private eventEmitter: EventEmitter = new EventEmitter();
+    private eventEmitter = new Emitter();
     /** A stream has been started and CLOSE has not been emitted for it yet. */
     private streaming = true;
     private closedByCaller = false;
@@ -481,7 +481,7 @@ export class RealtimeConnection {
 /** The signal's reason as the ERROR value: an Error as it is, anything else wrapped. */
 function abortError(reason: unknown): Error {
     try {
-        if (reason instanceof Error || types.isNativeError(reason)) return reason as Error;
+        if (isError(reason)) return reason;
     } catch {
         // A revoked Proxy throws on `instanceof`.
     }
@@ -498,7 +498,7 @@ function abortError(reason: unknown): Error {
 function toError(error: unknown): Error {
     const message = "The text source threw a value that is not an Error";
     try {
-        if (error instanceof Error || types.isNativeError(error)) return error as Error;
+        if (isError(error)) return error;
     } catch {
         return new Error(message);
     }

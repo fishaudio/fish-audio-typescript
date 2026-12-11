@@ -102,7 +102,7 @@ describe("the memory an error body costs", () => {
     // and built a second Response measured 135.
     it("a 16 MiB text body", async () => {
         const { mib, message } = await peakGrowth(404, "text/plain", `() => Buffer.alloc(16 * 1024 * 1024, "x")`);
-        expect(message).toBe("HTTP 404: Not Found");
+        expect(message).toBe("HTTP 404: Not Found on GET /model/{voice_id}");
         expect(mib).toBeLessThan(112);
     }, 60_000);
 

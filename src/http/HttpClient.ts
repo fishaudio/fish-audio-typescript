@@ -5,7 +5,7 @@ import { FishAudioEnvironment } from "../environments.js";
 import { FishAudioConnectionError } from "../errors/FishAudioConnectionError.js";
 import { FishAudioError } from "../errors/FishAudioError.js";
 import { FishAudioTimeoutError } from "../errors/FishAudioTimeoutError.js";
-import { retryAfterSeconds, withResponse } from "../errors/httpErrorMessage.js";
+import { httpErrorMessage, retryAfterSeconds, withResponse } from "../errors/httpErrorMessage.js";
 import { appendFormField, checkBodyFieldOptions, checkFormFields, setFormFields, type BodyFieldOptions } from "./extraFields.js";
 import { checkedHeader, fillPath } from "./guards.js";
 import { Page, PagePromise } from "./page.js";
@@ -225,7 +225,8 @@ export class HttpClient {
             throw withResponse(new FishAudioError({ message }), response.status, errorBody(body, response.headers), rawResponse);
         }
         if (!response.ok) {
-            throw answered(call, withResetWait(statusError(response.status, errorBody(body, response.headers), rawResponse, readError)));
+            const error = statusError(response.status, errorBody(body, response.headers), rawResponse, readError);
+            throw answered(call, withResetWait(withEndpoint(error, call.operation)));
         }
         return { rawResponse, body };
     }
@@ -698,6 +699,21 @@ function invalidUrl(error: unknown): boolean {
  * preparing a request, such as one a header function throws (also an error of
  * another call it made), ends the call, whatever its `statusCode`.
  */
+/**
+ * A status error whose body gave no reason, only the status phrase, also
+ * names the call: `HTTP 404: Not Found on GET /model`. Such an answer comes
+ * from something other than the API (a wrong `baseUrl`, a proxy), and the
+ * method and path say what was asked of it. A reason from the API is left as
+ * it is. Only the message changes; the class and fields stay.
+ */
+function withEndpoint<E extends FishAudioError>(error: E, operation: Operation): E {
+    const { statusCode = 0, rawResponse } = error;
+    if (error.message === httpErrorMessage(statusCode, undefined, rawResponse?.statusText)) {
+        error.message = `${error.message} on ${endpoint(operation)}`;
+    }
+    return error;
+}
+
 function answered<E extends FishAudioError>(call: Call, error: E): E {
     call.answered.add(error);
     return error;

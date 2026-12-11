@@ -65,7 +65,7 @@ describe("HTTP status errors", () => {
         [400, BadRequestError, { message: "Reference not found", status: 400 }, "HTTP 400: Reference not found"],
         [401, UnauthorizedError, { status: 401, message: "Invalid token" }, "HTTP 401: Invalid token"],
         [402, PaymentRequiredError, { status: 402, message: "Insufficient API credit" }, "HTTP 402: Insufficient API credit"],
-        [403, ForbiddenError, { status: 403, message: "Forbidden" }, "HTTP 403: Forbidden"],
+        [403, ForbiddenError, { status: 403, message: "Forbidden" }, "HTTP 403: Forbidden on GET /model/{voice_id}"],
         [404, NotFoundError, { status: 404, message: "Model not found" }, "HTTP 404: Model not found"],
         [
             422,
@@ -116,14 +116,14 @@ describe("HTTP status errors", () => {
         const fish = await serve(answer(400, JSON.stringify({ error: "x" })));
         expect((await failure(fish.voices.get("abc"))).message).toBe("HTTP 400: x");
         const other = await serve(answer(400, JSON.stringify({ status: 400 })));
-        expect((await failure(other.voices.get("abc"))).message).toBe("HTTP 400: Bad Request");
+        expect((await failure(other.voices.get("abc"))).message).toBe("HTTP 400: Bad Request on GET /model/{voice_id}");
     });
 
     it("keeps a text body in body, gives the status phrase, and another status as FishAudioError", async () => {
         const fish = await serve(answer(415, "Entity body in unsupported format", "text/plain; charset=utf-8"));
         const error = await failure(fish.voices.get("abc"));
         expect(error.constructor).toBe(FishAudioError);
-        expect(error.message).toBe("HTTP 415: Unsupported Media Type");
+        expect(error.message).toBe("HTTP 415: Unsupported Media Type on GET /model/{voice_id}");
         expect(error.statusCode).toBe(415);
         expect(error.body).toBe("Entity body in unsupported format");
     });
@@ -132,7 +132,7 @@ describe("HTTP status errors", () => {
         const fish = await serve(answer(500, ""));
         const error = await failure(fish.voices.get("abc", NO_RETRY));
         expect(error).toBeInstanceOf(ServerError);
-        expect(error.message).toBe("HTTP 500: Internal Server Error");
+        expect(error.message).toBe("HTTP 500: Internal Server Error on GET /model/{voice_id}");
     });
 
     it("keeps the status of a JSON response whose body does not parse", async () => {
@@ -141,7 +141,29 @@ describe("HTTP status errors", () => {
         expect(error).toBeInstanceOf(ServerError);
         expect(error.statusCode).toBe(502);
         expect(error.body).toBe("<html>Bad gateway</html>");
-        expect(error.message).toBe("HTTP 502: Bad Gateway");
+        expect(error.message).toBe("HTTP 502: Bad Gateway on GET /model/{voice_id}");
+    });
+
+    it("names the call when the answer is a page that is not the API's, as from a wrong baseUrl", async () => {
+        const page = "<!DOCTYPE html>\n<html><head><title>404</title></head><body>Cannot GET /api/fsh/model</body></html>";
+        const fish = await serve(answer(404, page, "text/html; charset=utf-8"));
+        const calls: Array<[string, () => Promise<unknown>]> = [
+            ["GET /model", () => fish.voices.search({ title: "x" }, NO_RETRY)],
+            ["GET /model/{voice_id}", () => fish.voices.get("abc", NO_RETRY)],
+            ["GET /wallet/self/api-credit", () => fish.user.get_api_credit(NO_RETRY)],
+            ["POST /v1/tts", () => fish.textToSpeech.convert({ text: "Hi" }, "s2.1-pro", NO_RETRY)],
+            ["DELETE /model/{voice_id}", () => fish.voices.delete("abc", NO_RETRY)],
+        ];
+        for (const [endpoint, call] of calls) {
+            const error = await failure(call());
+            // Same class and fields as before; only the message names the call.
+            expect([endpoint, error.constructor, error.message]).toEqual([endpoint, NotFoundError, `HTTP 404: Not Found on ${endpoint}`]);
+            expect(error.statusCode).toBe(404);
+            expect(error.body).toBe(page);
+        }
+        // The API's own reason is not changed.
+        const api = await serve(answer(404, JSON.stringify({ status: 404, message: "Model not found" })));
+        expect((await failure(api.voices.get("abc", NO_RETRY))).message).toBe("HTTP 404: Model not found");
     });
 
     it("maps every HTTP method the same way", async () => {
@@ -227,7 +249,7 @@ describe("error bodies", () => {
         expect(error.statusCode).toBe(502);
         expect(error.body).toBeUndefined();
         expect(error.cause).toBeInstanceOf(Error);
-        expect(error.message).toBe("HTTP 502: Bad Gateway");
+        expect(error.message).toBe("HTTP 502: Bad Gateway on GET /model/{voice_id}");
         expect(error.rawResponse?.headers.get("x-fish-trace-id")).toBe("trace-1");
     });
 
@@ -239,7 +261,7 @@ describe("error bodies", () => {
         const error = await failure(fish.voices.get("abc", NO_RETRY));
         expect(error).toBeInstanceOf(ServerError);
         expect(error.body).toBe("Bad gateway");
-        expect(error.message).toBe("HTTP 502: Bad Gateway");
+        expect(error.message).toBe("HTTP 502: Bad Gateway on GET /model/{voice_id}");
     });
 
     it("reads an unlabelled JSON body as JSON", async () => {
@@ -312,8 +334,8 @@ describe("odd bodies never cost the error", () => {
     it.each([
         ["an object in loc", { detail: [{ loc: ["body", { x: 1 }], msg: "Field required" }] }, "HTTP 422: Field required"],
         ["errors that is not an array", { status: 422, message: "Bad page", errors: "nope" }, "HTTP 422: Bad page"],
-        ["message that is an object", { message: { text: "x" } }, "HTTP 422: Unprocessable Entity"],
-        ["detail of mixed items", { detail: [null, 3, "plain", { msg: 5 }] }, "HTTP 422: Unprocessable Entity"],
+        ["message that is an object", { message: { text: "x" } }, "HTTP 422: Unprocessable Entity on GET /model/{voice_id}"],
+        ["detail of mixed items", { detail: [null, 3, "plain", { msg: 5 }] }, "HTTP 422: Unprocessable Entity on GET /model/{voice_id}"],
     ])("keeps the 422 class, status and trace header with %s", async (_name, body, message) => {
         const fish = await serve(answer(422, JSON.stringify(body)));
         const error = await failure(fish.voices.get("abc"));
@@ -429,7 +451,7 @@ describe("a failed response stays a failed response", () => {
         const error = await failure(fish.voices.get("abc", { abortSignal: controller.signal, ...NO_RETRY }));
         expect(error).toBeInstanceOf(ServerError);
         expect(error.statusCode).toBe(502);
-        expect(error.message).toBe("HTTP 502: Bad Gateway");
+        expect(error.message).toBe("HTTP 502: Bad Gateway on GET /model/{voice_id}");
         expect(error.body).toBeUndefined();
         expect(error.cause).toBeDefined();
         expect(error.rawResponse?.headers.get("x-fish-trace-id")).toBe("trace-1");
