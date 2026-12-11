@@ -386,6 +386,10 @@ export class HttpClient {
             headers["idempotency-key"] = checkedHeader("idempotency-key", call.idempotencyKey);
         }
 
+        if (relativeUrl(operation, call.baseUrl)) {
+            const joined = joinAsText(call.baseUrl, path);
+            return { url: call.query ? `${joined}?${call.query}` : joined, headers: withUserAgent(headers) };
+        }
         const url = joinUrl(call.baseUrl, path);
         url.search = joinQuery(url.search.slice(1), call.query);
         return { url: url.href, headers: withUserAgent(headers) };
@@ -451,6 +455,37 @@ function joinUrl(baseUrl: string, path: string): URL {
         url.search = joinQuery(url.search.slice(1), query);
     }
     return url;
+}
+
+/**
+ * Whether the operation takes a relative base URL, such as "/api/fish" for a
+ * same-origin proxy in a browser, and `baseUrl` is one: it does not start with
+ * a scheme and `new URL()` refuses it. Every other base URL is built by `joinUrl`.
+ */
+function relativeUrl({ relativeBaseUrl }: Operation, baseUrl: string): boolean {
+    if (!relativeBaseUrl || baseUrl === "" || /^[a-z][a-z\d+\-.]*:/i.test(baseUrl)) {
+        return false;
+    }
+    try {
+        new URL(baseUrl);
+        return false;
+    } catch {
+        return true;
+    }
+}
+
+/**
+ * A relative base URL and the path joined as text, as 0.12.0 joined them
+ * (`core/url/join`): one slash between them, a trailing slash of the path
+ * kept. Nothing is parsed or encoded; fetch resolves the result against the page.
+ */
+function joinAsText(baseUrl: string, path: string): string {
+    const segment = path.replace(/^\//, "").replace(/\/$/, "");
+    if (!segment) {
+        return baseUrl;
+    }
+    const joined = baseUrl.endsWith("/") ? baseUrl + segment : `${baseUrl}/${segment}`;
+    return path.endsWith("/") && !joined.endsWith("/") ? `${joined}/` : joined;
 }
 
 /** Query strings joined as they are, without encoding them again. */

@@ -23,7 +23,8 @@ export async function sendWrite<T>(
     // Sent again on 408, 429 and 5xx, as these calls always were (decision D1),
     // waiting as the response headers say, but not after a lost connection or a
     // timeout before a status arrives.
-    return http.request<T>({ ...operation(), retry: "status" }, options).withRawResponse();
+    // These writes took a relative base URL, such as "/api/fish", in 0.12.0 and 0.13.1.
+    return http.request<T>({ ...operation(), retry: "status", relativeBaseUrl: true }, options).withRawResponse();
 }
 
 /**

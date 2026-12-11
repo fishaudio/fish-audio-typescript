@@ -125,6 +125,8 @@ export class TextToSpeech {
                     // Last, so that it replaces a model header of the call in any spelling.
                     headers: { model },
                     retry: "status",
+                    // It took a relative base URL, such as "/api/fish", in 0.12.0 and 0.13.1.
+                    relativeBaseUrl: true,
                 },
                 options,
             )
