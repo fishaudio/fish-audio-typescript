@@ -709,10 +709,23 @@ function invalidUrl(error: unknown): boolean {
 function withEndpoint<E extends FishAudioError>(error: E, operation: Operation): E {
     const { statusCode = 0, rawResponse } = error;
     if (error.message === httpErrorMessage(statusCode, undefined, rawResponse?.statusText)) {
-        error.message = `${error.message} on ${endpoint(operation)}`;
+        error.message = `${error.message} on ${shownEndpoint(operation)}`;
     }
     return error;
 }
+
+/**
+ * `endpoint` for a status message, which stays one bounded line: a path the
+ * caller gave `client.request()` may hold control characters or be long.
+ */
+function shownEndpoint(operation: Operation): string {
+    const text = endpoint(operation).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
+    const chars = [...text];
+    return chars.length <= ENDPOINT_LIMIT ? text : `${chars.slice(0, ENDPOINT_LIMIT - 1).join("")}…`;
+}
+
+/** The most characters of the call named in a status message. */
+const ENDPOINT_LIMIT = 200;
 
 function answered<E extends FishAudioError>(call: Call, error: E): E {
     call.answered.add(error);

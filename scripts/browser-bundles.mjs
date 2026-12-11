@@ -98,11 +98,17 @@ const bundlers = {
             platform: "browser",
             format: "esm",
             write: false,
+            metafile: true,
             logLevel: "silent",
         });
+        // A package's "browser" field can map a built-in to nothing (`"fs": false`):
+        // then no bundler warns, and the code that calls it fails in the page.
+        const disabled = Object.keys(result.metafile.inputs)
+            .filter((input) => input.startsWith("(disabled):"))
+            .map((input) => `replaces a module with an empty one: ${input}`);
         return problemsOf(
             result.outputFiles.map((f) => f.text).join("\n"),
-            result.warnings.map((w) => w.text),
+            [...result.warnings.map((w) => w.text), ...disabled],
         );
     },
 

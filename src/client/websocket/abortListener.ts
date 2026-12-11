@@ -1,4 +1,6 @@
-import { nodeBuiltin } from "../../core/node.js";
+import { nodeBuiltin, preloadNodeBuiltin } from "../../core/node.js";
+
+preloadNodeBuiltin("node:events");
 
 type AddAbortListener = (signal: AbortSignal, listener: () => void) => { [Symbol.dispose](): void };
 

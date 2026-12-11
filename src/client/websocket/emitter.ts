@@ -8,7 +8,9 @@ type Listener = (...args: any[]) => void;
  *   removed during `emit` takes effect from the next `emit`.
  * - A listener that throws stops `emit`, and the exception goes to its caller.
  * - `off` removes the last added copy of a listener.
- * - `emit("error", error)` without an `"error"` listener throws `error`.
+ * - `emit("error", error)` without an `"error"` listener throws `error`, or
+ *   for a value that is not an `Error` of this realm, an `Error` with code
+ *   `ERR_UNHANDLED_ERROR` and the value as `context`.
  */
 export class Emitter {
     private readonly listeners = new Map<string, Listener[]>();
@@ -30,7 +32,9 @@ export class Emitter {
         if (current.length === 0) {
             if (event === "error") {
                 const [error] = args;
-                throw error instanceof Error ? error : new Error("Unhandled error.", { cause: error });
+                if (error instanceof Error) throw error;
+                // Node's ERR_UNHANDLED_ERROR, also for an Error from another realm.
+                throw Object.assign(new Error(`Unhandled error. (${describe(error)})`), { code: "ERR_UNHANDLED_ERROR", context: error });
             }
             return false;
         }
@@ -38,5 +42,14 @@ export class Emitter {
             listener.apply(this, args);
         }
         return true;
+    }
+}
+
+/** Text for a value in a message; never throws. */
+function describe(value: unknown): string {
+    try {
+        return typeof value === "string" ? `'${value}'` : String(value);
+    } catch {
+        return typeof value;
     }
 }

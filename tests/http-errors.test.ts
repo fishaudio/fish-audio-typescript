@@ -161,6 +161,10 @@ describe("HTTP status errors", () => {
             expect(error.statusCode).toBe(404);
             expect(error.body).toBe(page);
         }
+        // A path the caller gives client.request() stays on one bounded line.
+        const odd = await failure(fish.request("GET", `/model\n/x${"y".repeat(300)}`, { maxRetries: 0 }));
+        expect(odd.message).toMatch(/^HTTP 404: Not Found on GET \/model\\u000a\/xy+…$/);
+        expect(odd.message.length).toBeLessThan(260);
         // The API's own reason is not changed.
         const api = await serve(answer(404, JSON.stringify({ status: 404, message: "Model not found" })));
         expect((await failure(api.voices.get("abc", NO_RETRY))).message).toBe("HTTP 404: Model not found");

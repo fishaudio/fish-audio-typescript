@@ -105,7 +105,10 @@ describe("Emitter, the realtime connection's EventEmitter", () => {
             thrown = caught;
         }
         expect(thrown).toBeInstanceOf(Error);
-        expect((thrown as Error).cause).toBe("text");
+        expect(thrown).toMatchObject({ code: "ERR_UNHANDLED_ERROR", context: "text", message: "Unhandled error. ('text')" });
+        // An Error from another realm is not `instanceof Error`: Node wraps it the same way.
+        const foreign = runInNewContext('new TypeError("from vm")') as Error;
+        expect(() => emitter.emit("error", foreign)).toThrow(expect.objectContaining({ code: "ERR_UNHANDLED_ERROR", context: foreign }));
         emitter.on("error", () => {});
         expect(emitter.emit("error", error)).toBe(true);
     });
@@ -142,6 +145,24 @@ describe("isError", () => {
 });
 
 describe("nodeBuiltin", () => {
+    it("has a preloaded module on a Node.js without process.getBuiltinModule (20.0 to 20.15, 22.0 to 22.2)", async () => {
+        const own = Object.getOwnPropertyDescriptor(process, "getBuiltinModule");
+        delete (process as { getBuiltinModule?: unknown }).getBuiltinModule;
+        try {
+            vi.resetModules();
+            const fresh = await import("../src/core/node.js");
+            expect(fresh.nodeBuiltin("node:events")).toBeUndefined();
+            fresh.preloadNodeBuiltin("node:events");
+            await vi.waitFor(() => expect(fresh.nodeBuiltin<typeof import("node:events")>("node:events")?.addAbortListener).toBeTypeOf("function"));
+            // isError preloads node:util itself.
+            await vi.waitFor(() => expect(fresh.isError(runInNewContext("new Error('vm')"))).toBe(true));
+        } finally {
+            if (own) Object.defineProperty(process, "getBuiltinModule", own);
+            vi.resetModules();
+        }
+    });
+
+
     it("gives the module on Node.js and undefined where there is no process.getBuiltinModule", () => {
         expect(nodeBuiltin<typeof import("node:util")>("node:util")?.types.isNativeError).toBeTypeOf("function");
         vi.stubGlobal("process", undefined);
