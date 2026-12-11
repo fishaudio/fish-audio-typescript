@@ -12,5 +12,17 @@ export function listParts(name: string, values: readonly string[] | string): Upl
     if (!Array.isArray(values)) {
         throw new TypeError(`${name} must be an array of strings, such as ["a", "b"].`);
     }
-    return values.map((value) => ({ name, text: value }));
+    const parts: UploadPart[] = [];
+    // A loop, as before: a hole in the list is sent as "undefined", and a long list needs no spread.
+    for (const value of values) {
+        parts.push({ name, text: value });
+    }
+    return parts;
+}
+
+/** Adds parts one by one: spreading a long list into `push` exceeds the argument limit. */
+export function pushParts(upload: UploadPart[], parts: readonly UploadPart[]): void {
+    for (const part of parts) {
+        upload.push(part);
+    }
 }

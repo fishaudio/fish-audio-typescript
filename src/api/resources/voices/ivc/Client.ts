@@ -5,7 +5,7 @@ import * as errors from "../../../../errors/index.js";
 import * as apiErrors from "../../../../api/errors/index.js";
 import { ModelEntity } from "../types/ModelEntity.js";
 import { ModelCreateRequest } from "./requests/ModelCreateRequest.js";
-import { listParts } from "../listParts.js";
+import { listParts, pushParts } from "../listParts.js";
 import { HttpClient } from "../../../../http/HttpClient.js";
 import type { HttpClientOptions, UploadPart } from "../../../../http/types.js";
 import { sendWrite } from "../../sendWrite.js";
@@ -56,7 +56,7 @@ export class Ivc {
 
     /**
      * Create a voice clone and add it to your Voices. Sent again after 408, 429 or 5xx, but not after a lost
-     * connection or a timeout. Files given as streams are read whole before the request is sent.
+     * connection or a timeout before a status arrives. Files given as streams are read whole before the request is sent.
      *
      * @param {ModelCreateRequest} request
      * @param {Ivc.RequestOptions} requestOptions - Request-specific configuration.
@@ -95,10 +95,10 @@ export class Ivc {
                     upload.push({ name: "cover_image", file: request.cover_image });
                 }
                 if (request.texts != null) {
-                    upload.push(...listParts("texts", request.texts));
+                    pushParts(upload, listParts("texts", request.texts));
                 }
                 if (request.tags != null) {
-                    upload.push(...listParts("tags", request.tags));
+                    pushParts(upload, listParts("tags", request.tags));
                 }
                 if (request.enhance_audio_quality != null) {
                     upload.push({ name: "enhance_audio_quality", text: request.enhance_audio_quality.toString() });

@@ -10,7 +10,7 @@ import type { Operation, RetryableRequestOptions } from "../../http/types.js";
  *
  * As before: both body option names in one call throw a `TypeError`, an upload's
  * `additionalBodyParameters` is checked before any file is read, and `bodyParams`,
- * which these calls do not take, is ignored. The operation is built inside the
+ * and `idempotencyKey`, which these calls do not take, are ignored. The operation is built inside the
  * promise, so a bad argument rejects it instead of throwing.
  */
 export async function sendWrite<T>(
@@ -21,8 +21,13 @@ export async function sendWrite<T>(
 ): Promise<core.WithRawResponse<T>> {
     handleRejectionsLater(requestOptions?.headers);
     checkBodyFieldOptions(requestOptions as Parameters<typeof checkBodyFieldOptions>[0], upload);
-    const { bodyParams: _ignored, ...options } = { ...requestOptions };
+    // These calls take neither bodyParams nor idempotencyKey: both are ignored, as they always were.
+    // (An idempotencyKey would make the core drop an Idempotency-Key header the caller set.)
+    const { bodyParams: _ignored, idempotencyKey: _notTaken, ...options } = {
+        ...(requestOptions as typeof requestOptions & { idempotencyKey?: unknown }),
+    };
     // Sent again on 408, 429 and 5xx, as these calls always were (decision D1),
-    // but not after a lost connection or a timeout.
+    // waiting as the response headers say, but not after a lost connection or a
+    // timeout before a status arrives.
     return http.request<T>({ ...operation(), retry: "status" }, options).withRawResponse();
 }

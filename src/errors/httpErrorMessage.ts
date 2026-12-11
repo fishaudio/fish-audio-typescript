@@ -37,7 +37,7 @@ function readFields(body: unknown, headers: Pick<Headers, "get"> | undefined): P
 }
 
 /** `Retry-After` is a number of seconds or an HTTP date, which starts with the weekday. Anything else is ignored. */
-function retryAfterSeconds(value: string | null | undefined): number | undefined {
+export function retryAfterSeconds(value: string | null | undefined): number | undefined {
     const text = value?.trim() ?? "";
     if (/^\d+(\.\d+)?$/.test(text)) {
         return Number(text);

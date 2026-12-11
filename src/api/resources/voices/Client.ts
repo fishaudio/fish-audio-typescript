@@ -10,7 +10,7 @@ import { UpdateModelRequest } from "./requests/UpdateModelRequest.js";
 import { ModelListResponse } from "./types/ModelListResponse.js";
 import { DeleteVoiceResponse } from "./types/DeleteVoiceResponse.js";
 import { UpdateVoiceResponse } from "./types/UpdateVoiceResponse.js";
-import { listParts } from "./listParts.js";
+import { listParts, pushParts } from "./listParts.js";
 import { HttpClient } from "../../../http/HttpClient.js";
 import type { HttpClientOptions, UploadPart } from "../../../http/types.js";
 import { sendWrite } from "../sendWrite.js";
@@ -119,7 +119,8 @@ export class Voices {
     }
 
     /**
-     * Deletes a voice by its ID. Sent again after 408, 429 or 5xx, but not after a lost connection or a timeout.
+     * Deletes a voice by its ID. Sent again after 408, 429 or 5xx, but not after a lost connection or a timeout before
+     * a status arrives.
      *
      * @param {string} voiceId - ID of the voice to be used.
      * @param {Voices.RequestOptions} requestOptions - Request-specific configuration.
@@ -145,7 +146,8 @@ export class Voices {
     }
 
     /**
-     * Edit a voice created by you. Sent again after 408, 429 or 5xx, but not after a lost connection or a timeout.
+     * Edit a voice created by you. Sent again after 408, 429 or 5xx, but not after a lost connection or a timeout before
+     * a status arrives.
      *
      * @param {string} voiceId
      * @param {UpdateModelRequest} request
@@ -181,7 +183,7 @@ export class Voices {
                     upload.push({ name: "visibility", text: request.visibility });
                 }
                 if (request.tags != null) {
-                    upload.push(...listParts("tags", request.tags));
+                    pushParts(upload, listParts("tags", request.tags));
                 }
                 return {
                     method: "PATCH",

@@ -57,7 +57,7 @@ export class SpeechToText {
 
     /**
      * Transcribe an audio or video file. Sent again after 408, 429 or 5xx, but not after a lost connection or a
-     * timeout. Audio given as a stream is read whole before the request is sent.
+     * timeout before a status arrives. Audio given as a stream is read whole before the request is sent.
      *
      * @param {STTRequest} request
      * @param {SpeechToText.RequestOptions} requestOptions - Request-specific configuration.

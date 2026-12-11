@@ -19,7 +19,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as environments from "../src/environments.js";
 import * as core from "../src/core/index.js";
 import { authorizationHeader, mergeHeaders, mergeOnlyDefinedHeaders } from "../src/core/headers.js";
@@ -839,5 +839,119 @@ describe("what changes, as the changelog lists it", () => {
         await expect(pending).rejects.toThrow("The user aborted a request");
         expect(Date.now() - started).toBeLessThan(2_000);
         expect(seen).toHaveLength(1);
+    });
+});
+
+describe("after review: what decides another attempt", () => {
+    const client = () => new FishAudioClient({ apiKey: "key", baseUrl });
+
+    it("an error a header function throws ends the call, even with a status, and is never sent again", async () => {
+        reply = json(VOICE);
+        handlers = [(_q, r) => r.writeHead(503, { "Retry-After": "0" }).end()];
+        let runs = 0;
+        const header = () => {
+            runs++;
+            if (runs === 2) throw new FishAudioError({ message: "upstream", statusCode: 503 });
+            return "ok";
+        };
+        const error = await client()
+            .voices.ivc.create({ title: "t", voices: [audioFile()] }, { headers: { "X-Token": header } })
+            .catch((e: unknown) => e);
+        expect((error as Error).message).toContain("upstream");
+        expect(seen).toHaveLength(1);
+        expect(runs).toBe(2);
+    });
+
+    it("the call's header entries and query are read once at the start; header functions on each attempt", async () => {
+        const options = {
+            headers: { "Idempotency-Key": "once", "X-Count": undefined as unknown as () => string },
+            queryParams: { tag: "a" } as Record<string, unknown>,
+        };
+        let count = 0;
+        options.headers["X-Count"] = () => String(++count);
+        handlers = [
+            (_q, r) => {
+                options.queryParams.tag = "b";
+                delete (options.headers as Record<string, unknown>)["Idempotency-Key"];
+                r.writeHead(503, { "Retry-After": "0" }).end();
+            },
+        ];
+        await client().voices.delete("v1", options);
+        expect(seen.map((s) => s.url)).toEqual(["/model/v1?tag=a", "/model/v1?tag=a"]);
+        expect(seen.map((s) => s.headers.find(([name]) => name === "idempotency-key")?.[1])).toEqual(["once", "once"]);
+        expect(seen.map((s) => s.headers.find(([name]) => name === "x-count")?.[1])).toEqual(["1", "2"]);
+    });
+
+    it("an idempotencyKey option, which these calls do not take, leaves an Idempotency-Key header as it is", async () => {
+        reply = json(VOICE);
+        handlers = [(_q, r) => r.writeHead(503, { "Retry-After": "0" }).end()];
+        await client().voices.ivc.create({ title: "t", voices: [audioFile()] }, {
+            idempotencyKey: "other",
+            headers: { "Idempotency-Key": "once" },
+        } as never);
+        expect(seen.map((s) => s.headers.find(([name]) => name === "idempotency-key")?.[1])).toEqual(["once", "once"]);
+    });
+
+    it("waits as the headers say, not a retry_after in the body: a reset 120 s away fails at once", async () => {
+        const reset = String(Math.ceil(Date.now() / 1000) + 120);
+        handlers = [
+            (_q, r) => r.writeHead(429, { "Content-Type": "application/json", "X-RateLimit-Reset": reset }).end('{"retry_after":0}'),
+        ];
+        await expect(client().voices.delete("v1")).rejects.toMatchObject({ statusCode: 429 });
+        expect(seen).toHaveLength(1);
+    });
+
+    it("waits as the headers say, not a retry_after in the body: a short reset is waited for and sent again", async () => {
+        const reset = String(Math.ceil(Date.now() / 1000) + 1);
+        handlers = [
+            (_q, r) => r.writeHead(429, { "Content-Type": "application/json", "X-RateLimit-Reset": reset }).end('{"retry_after":61}'),
+        ];
+        await client().voices.delete("v1");
+        expect(seen).toHaveLength(2);
+        expect(seen[1]!.at).toBeGreaterThanOrEqual(Number(reset) * 1000 - 20);
+    });
+
+    it("a Retry-After header wins over a retry_after in the body", async () => {
+        handlers = [(_q, r) => r.writeHead(503, { "Content-Type": "application/json", "Retry-After": "0" }).end('{"retry_after":61}')];
+        await client().voices.delete("v1");
+        expect(seen).toHaveLength(2);
+    });
+
+    it("a 503 whose body then stalls until the timeout is not sent again", async () => {
+        handlers = [
+            (_q, r) => {
+                r.writeHead(503, { "Content-Type": "application/json" });
+                r.write("{");
+            },
+        ];
+        const error = await client().voices.delete("v1", { timeoutInSeconds: 0.3 }).catch((e: unknown) => e);
+        expect(error).toMatchObject({ statusCode: 503 });
+        expect((error as Error).cause).toBeInstanceOf(FishAudioTimeoutError);
+        expect(seen).toHaveLength(1);
+    });
+
+    it("a 503 whose connection then breaks is sent again, as before: the status has arrived", async () => {
+        handlers = [
+            (_q, r) => {
+                r.writeHead(503, { "Content-Type": "application/json", "Retry-After": "0" });
+                r.write("{");
+                setTimeout(() => r.socket?.destroy(), 20);
+            },
+        ];
+        await client().voices.delete("v1");
+        expect(seen).toHaveLength(2);
+    });
+
+    it("a list too long to spread into a call is sent whole, one part per item", async () => {
+        const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
+        vi.stubGlobal("fetch", fetchMock);
+        try {
+            const tags = Array.from({ length: 200_000 }, (_, i) => `t${i}`);
+            await client().voices.update("v1", { tags });
+            const body = (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as FormData;
+            expect(body.getAll("tags")).toHaveLength(200_000);
+        } finally {
+            vi.unstubAllGlobals();
+        }
     });
 });
