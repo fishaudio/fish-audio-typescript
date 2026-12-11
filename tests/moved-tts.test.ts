@@ -557,11 +557,24 @@ describe("textToSpeech.convert on the shared core", () => {
     it("refuses a redirect (D3) and sends nothing to where it points; release 0.13.x sent the POST again there", async () => {
         const redirect: Handler = (_q, r) => r.writeHead(307, { Location: `${baseUrl}/elsewhere?token=secret` }).end();
         handlers = [redirect];
-        await drain((await mainConvert({ apiKey: "key", baseUrl }, { text: "hi" })).data);
-        expect(seen.map((s) => [s.method, s.url])).toEqual([
-            ["POST", "/v1/tts"],
-            ["POST", "/elsewhere?token=secret"],
-        ]);
+        const old = await mainConvert({ apiKey: "key", baseUrl }, { text: "hi" }).then(
+            async ({ data }) => (await drain(data)).error,
+            (error: unknown) => error,
+        );
+        // Release 0.13.x left the redirect to fetch. Node 24's fetch sends the POST
+        // again to the new address; the fetch of Node 20 and 22 fails instead, with
+        // "fetch failed", and sends nothing there.
+        if (Number(process.versions.node.split(".")[0]) >= 24) {
+            expect(old).toBeUndefined();
+            expect(seen.map((s) => [s.method, s.url])).toEqual([
+                ["POST", "/v1/tts"],
+                ["POST", "/elsewhere?token=secret"],
+            ]);
+        } else {
+            expect(old).toBeInstanceOf(FishAudioError);
+            expect((old as Error).message).toBe("fetch failed");
+            expect(seen.map((s) => [s.method, s.url])).toEqual([["POST", "/v1/tts"]]);
+        }
         seen = [];
         handlers = [redirect];
         const error = await tts(client()).catch((e: unknown) => e);
