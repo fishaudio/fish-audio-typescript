@@ -1,8 +1,9 @@
 import { FishAudioError } from "./FishAudioError.js";
 
 /**
- * An HTTP request got no complete response: the connection could not be made or was lost, also while the
- * audio stream of `textToSpeech.convert()` is read. `cause` has the runtime's error.
+ * An HTTP request got no complete response: the connection could not be made or was lost before the
+ * response headers. (Once `textToSpeech.convert()` has returned its audio stream, a lost connection is the
+ * runtime's own error while the stream is read.) `cause` has the runtime's error.
  * A write may still have reached the API; its message then says so.
  */
 export class FishAudioConnectionError extends FishAudioError {

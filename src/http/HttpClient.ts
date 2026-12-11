@@ -47,11 +47,11 @@ export class HttpClient {
     }
 
     /**
-     * Resolves when the response headers arrive, with the body as a stream that
-     * hands on each chunk as it comes, without buffering. The timeout ends with
-     * the headers; after them, only `abortSignal` (and the runtime's own limit)
-     * stops the stream, and cancelling it frees the connection. An error while
-     * it is read is a `FishAudioError` with the runtime's error as `cause`.
+     * Resolves when the response headers arrive, with the response body itself
+     * as the stream. The timeout ends with the headers, and no listener or timer
+     * of the SDK is left; after them, only `abortSignal` (and the runtime's own
+     * limit) stops the stream, and cancelling it frees the connection. An error
+     * while it is read is the runtime's own, as from `fetch`.
      * `data` is `undefined` for a response without a body, such as a 204.
      */
     stream(operation: Operation, options: RetryableRequestOptions = {}): ResponsePromise<ReadableStream<Uint8Array>> {
@@ -262,7 +262,10 @@ export class HttpClient {
             const response = await fetch(url, {
                 method: operation.method,
                 headers,
-                signal,
+                // A stream's body is the caller's from the headers on, so the caller's
+                // signal aborts it directly, as the native fetch does, with no listener
+                // or timer of the SDK left once this returns.
+                signal: call.stream && caller !== undefined ? AbortSignal.any([caller, signal]) : signal,
                 // Following one would turn a POST into a GET (301, 302) or send it twice (307, 308).
                 redirect: "manual",
                 ...(call.body !== undefined ? { body: call.body as BodyInit } : {}),
@@ -271,8 +274,9 @@ export class HttpClient {
             received = response;
             if (call.stream && response.ok) {
                 // A stream can be long, so the timeout ends with the headers, as it always
-                // has for audio. The stream listens to the caller's abortSignal itself.
-                return { response, body: new ArrayBuffer(0), stream: handOver(response, operation, caller, controller) };
+                // has for audio. The body is handed over as it is: an error while it is
+                // read is the runtime's own, as it was in 0.13.x.
+                return { response, body: new ArrayBuffer(0), stream: response.body ?? undefined };
             }
             try {
                 return { response, body: await response.arrayBuffer() };
@@ -417,168 +421,6 @@ interface Call {
 }
 
 type Received = Pick<WithBody<unknown>, "rawResponse" | "body"> & { stream?: ReadableStream<Uint8Array> | undefined };
-
-/**
- * The body of a success, handed to the caller as a byte stream, as the response
- * body is (so a BYOB reader works as before). How it is built rules out the
- * ways a wrapper can differ from the body itself:
- *
- * - The body's reader is taken at the first read, not before: a stream dropped
- *   unread leaves the body unlocked, so the runtime frees its connection when
- *   both are collected, as it did for the body itself.
- * - Each chunk is copied before it is enqueued. A byte stream takes over the
- *   buffer it is given, which fails for a buffer that cannot be taken over (a
- *   pooled Node `Buffer` from a custom fetch) and would empty the producer's.
- * - One read of the body is kept open while nothing is queued, so its end or
- *   failure reaches the stream when it happens: `reader.closed` settles then,
- *   and an error is classified when it occurs, not when the caller next reads.
- *   No more than one chunk is read ahead of the caller, and the first chunk is
- *   passed on as soon as it arrives.
- * - The caller's abort errors this stream at once, so no queued byte is
- *   delivered after it, and aborts the request. Every way the stream ends
- *   removes the abort listener; the listener reaches the stream only weakly.
- *
- * Every error is a `FishAudioError` with the runtime's error as `cause` and the
- * response's `rawResponse`.
- */
-function handOver(
-    response: Response,
-    operation: Operation,
-    caller: AbortSignal | undefined,
-    request: AbortController,
-): ReadableStream<Uint8Array> | undefined {
-    if (response.body === null) {
-        return undefined;
-    }
-    const rawResponse = rawOf(response);
-    let body: ReadableStream<Uint8Array> | undefined = response.body;
-    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
-    let controller!: ReadableByteStreamController;
-    let open = true;
-    let reading = false;
-
-    const end = (error?: FishAudioError) => {
-        if (!open) {
-            return false;
-        }
-        open = false;
-        caller?.removeEventListener("abort", onAbort);
-        if (error !== undefined) {
-            controller.error(error);
-            // Frees the connection; after a failed read there is nothing left to free.
-            reader?.cancel(error).catch(() => {});
-        }
-        return true;
-    };
-    /** `read`: the body's read failed; `abort`: the caller aborted; `other`: the body could not be taken or gave no bytes. */
-    const fail = (error: unknown, how: StreamFailure) => end(streamError(operation, error, how, rawResponse));
-
-    const readNext = () => {
-        if (!open || reading) {
-            return;
-        }
-        reading = true;
-        let pending: Promise<ReadableStreamReadResult<Uint8Array>>;
-        try {
-            reader ??= body!.getReader();
-            body = undefined;
-            pending = reader.read();
-        } catch (error) {
-            reading = false;
-            fail(error, "other");
-            return;
-        }
-        pending.then(
-            (result) => {
-                reading = false;
-                if (!open) {
-                    return;
-                }
-                if (result.done) {
-                    end();
-                    controller.close();
-                    // A BYOB read still waiting is answered with the end of the stream.
-                    controller.byobRequest?.respond(0);
-                    return;
-                }
-                const chunk: unknown = result.value;
-                try {
-                    if (!ArrayBuffer.isView(chunk)) {
-                        throw new TypeError(`The response body gave a chunk that is not bytes: ${typeof chunk}.`);
-                    }
-                    if (chunk.byteLength > 0) {
-                        controller.enqueue(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength).slice());
-                    }
-                } catch (error) {
-                    fail(error, "other");
-                    return;
-                }
-                // Read on while nothing is left queued (the chunk went to a waiting read, or was empty).
-                if ((controller.desiredSize ?? -1) >= 0) {
-                    readNext();
-                }
-            },
-            (error: unknown) => {
-                reading = false;
-                fail(error, "read");
-            },
-        );
-    };
-
-    // Reached from the caller's signal only weakly, so a long-lived signal does
-    // not keep a dropped stream, and its connection, alive.
-    const link = { abort: () => fail(caller?.reason, "abort") };
-    const linked = new WeakRef(link);
-    const onAbort = () => {
-        request.abort(caller?.reason);
-        linked.deref()?.abort();
-    };
-    const source: UnderlyingByteSource = {
-        type: "bytes",
-        start(c) {
-            controller = c;
-        },
-        pull() {
-            void link;
-            readNext();
-        },
-        cancel(reason) {
-            end();
-            // Frees the connection.
-            return reader !== undefined ? reader.cancel(reason) : body?.cancel(reason);
-        },
-    };
-    const stream = new ReadableStream(source, { highWaterMark: 0 }) as ReadableStream<Uint8Array>;
-    if (caller?.aborted) {
-        onAbort();
-    } else {
-        caller?.addEventListener("abort", onAbort);
-    }
-    return stream;
-}
-
-type StreamFailure = "read" | "abort" | "other";
-
-/** The error for a stream that failed while it was read, after its response headers arrived. */
-function streamError(operation: Operation, error: unknown, how: StreamFailure, rawResponse: RawResponse): FishAudioError {
-    let result: FishAudioError;
-    if (how === "abort") {
-        result = new FishAudioError({ message: "The user aborted a request" });
-    } else if (nodeTimeout(error) !== undefined) {
-        result = new FishAudioTimeoutError(
-            `${endpoint(operation)} ${nodeTimeout(error)} within the limit of Node's fetch (300 s by default), which timeoutInSeconds cannot raise.`,
-        );
-    } else if (how === "read" && error instanceof TypeError) {
-        // How fetch reports a connection lost while the body arrives ("terminated").
-        result = new FishAudioConnectionError(`Connection lost on ${endpoint(operation)} while reading the response: ${describe(error)}.`);
-    } else {
-        result = new FishAudioError({
-            message: `${endpoint(operation)} failed while reading the response: ${describe(error)}.`,
-        });
-    }
-    const requestId = rawResponse.headers.get("x-request-id");
-    return Object.assign(withCause(result, error), { rawResponse }, requestId !== null ? { requestId } : {});
-}
 
 /** A response without its body. */
 function rawOf(response: Response): RawResponse {

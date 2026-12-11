@@ -967,7 +967,13 @@ An HTTP request answered with 408, 429 or 5xx is retried twice before the error 
 
 Not every error is a `FishAudioError`. An invalid argument the SDK checks itself, such as a `keyterms` that is not an array, throws a plain `TypeError` before any request.
 
-The audio stream that `textToSpeech.convert()` returns passes on each chunk of the response body as it arrives. Reading it throws a `FishAudioError` when your `abortSignal` aborts (`The user aborted a request`), a `FishAudioConnectionError` when the connection is lost (`Connection lost on POST /v1/tts while reading the response: terminated (other side closed).`), and a `FishAudioTimeoutError` when Node's fetch stops waiting for more of the body. `cause` has the runtime's error, such as the `DOMException` named `AbortError`, `rawResponse` the status and headers of the response, and `requestId` its `X-Request-Id`. Cancel the stream, or abort, to stop it and free the connection.
+The audio stream that `textToSpeech.convert()` returns is the response body itself, handed over when the response headers arrive. A break while you read it is the runtime's own error, as in 0.13.1: a `TypeError` with the message `terminated` when the connection is lost, and a `DOMException` named `AbortError` when your `abortSignal` aborts. Cancel the stream, or abort, to stop it and free the connection. To keep the request id for such a break, take it with the headers:
+
+```ts
+const { data: audio, rawResponse } = await fishAudio.textToSpeech.convert({ text: "Hello" }).withRawResponse();
+const requestId = rawResponse.headers.get("x-request-id");
+for await (const chunk of audio) process.stdout.write(chunk); // a break here throws; log requestId with it
+```
 
 `instanceof` does not hold between the package's CommonJS and ES module builds: an error thrown by one build (for example through a CommonJS dependency) is not an instance of the class imported from the other. `statusCode` is the check that works across that boundary.
 

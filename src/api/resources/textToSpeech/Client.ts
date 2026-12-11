@@ -85,8 +85,9 @@ export class TextToSpeech {
      * Sent again after 408, 429 or 5xx, but not after a lost connection or a timeout before a status arrives.
      * @throws {@link errors.FishAudioError} or a subclass: one per HTTP status (such as {@link apiErrors.NotFoundError}),
      * {@link errors.FishAudioConnectionError} when the connection fails, {@link errors.FishAudioTimeoutError} on a timeout.
-     * Reading the stream throws a `FishAudioError` (a `FishAudioConnectionError` for a lost connection) with the
-     * runtime's error as `cause`, when it is aborted or breaks off.
+     * The stream is the response body itself: reading it throws the runtime's own error, such as `TypeError`
+     * "terminated" when the connection breaks off, or a `DOMException` named `AbortError` when `abortSignal` aborts.
+     * Use `.withRawResponse()` to have the response headers, such as `x-request-id`, as soon as the call resolves.
      */
     public convert(
         request: TTSRequest,
