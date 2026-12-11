@@ -17,7 +17,7 @@
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { getEventListeners } from "node:events";
-import type { AddressInfo } from "node:net";
+import { createServer as createTcpServer, type AddressInfo } from "node:net";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -531,6 +531,21 @@ describe("textToSpeech.convert on the shared core", () => {
             vi.unstubAllGlobals();
         }
     });
+
+    it.each(["close", "garbage"] as const)(
+        "a TLS handshake that fails (the server does %s) gives no note that the API may have processed it",
+        async (end) => {
+            const server = await failingHandshake(end);
+            try {
+                const error = await tts(client({ baseUrl: server.url })).catch((e: unknown) => e);
+                expect(error).toBeInstanceOf(FishAudioConnectionError);
+                expect((error as Error).message.startsWith("Connection failed on POST /v1/tts: fetch failed (")).toBe(true);
+                expect((error as Error).message).not.toContain("may have processed");
+            } finally {
+                await server.close();
+            }
+        },
+    );
 
     it("a connection that never opened (refused) gives no note that the API may have processed it", async () => {
         const closed = createServer();
@@ -1161,3 +1176,15 @@ describe("textToSpeech.convert reads its options and headers as main did", () =>
         expect(Object.fromEntries(seen[0]!.headers)["content-type"]).toBe("application/x-test");
     });
 });
+
+/** A TCP server that reads the TLS ClientHello and then does `end` to the connection: the handshake fails. */
+async function failingHandshake(end: "close" | "garbage"): Promise<{ url: string; close: () => Promise<void> }> {
+    const tcp = createTcpServer((socket) => {
+        socket.once("data", () => (end === "close" ? socket.end() : socket.end("HTTP/1.1 200 OK\r\n\r\n")));
+    });
+    await new Promise<void>((resolve) => tcp.listen(0, "127.0.0.1", resolve));
+    return {
+        url: `https://127.0.0.1:${(tcp.address() as AddressInfo).port}`,
+        close: () => new Promise<void>((resolve) => tcp.close(() => resolve())),
+    };
+}

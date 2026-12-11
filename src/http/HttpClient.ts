@@ -819,13 +819,33 @@ function neverConnected(error: unknown): boolean {
     }
     const cause = error instanceof Error ? error.cause : undefined;
     const errors = cause instanceof AggregateError ? cause.errors : [cause];
-    return errors.length > 0 && errors.every((e) => notConnectedCode((e as { code?: unknown } | undefined)?.code));
+    return errors.length > 0 && errors.every((e) => notConnected(e as { code?: unknown; message?: unknown } | undefined));
+}
+
+/**
+ * A connection that was not made, or whose TLS handshake failed, before anything
+ * of the request was written. Node gives a handshake that the other side ends the
+ * code ECONNRESET with this message on Node 20, 22 and 24; an ECONNRESET with
+ * another message may come after the request was written, so it keeps the note.
+ */
+function notConnected(error: { code?: unknown; message?: unknown } | undefined): boolean {
+    if (notConnectedCode(error?.code)) {
+        return true;
+    }
+    return (
+        error?.code === "ECONNRESET" &&
+        typeof error.message === "string" &&
+        error.message.includes("before secure TLS connection was established")
+    );
 }
 
 /** A code of a connection that was not made, or whose TLS certificate check failed before anything was sent. */
 function notConnectedCode(code: unknown): boolean {
-    return typeof code === "string" && (NOT_CONNECTED.has(code) || TLS_CERTIFICATE.test(code));
+    return typeof code === "string" && (NOT_CONNECTED.has(code) || TLS_CERTIFICATE.test(code) || TLS_HANDSHAKE.test(code));
 }
+
+/** OpenSSL's and Node's codes for a TLS handshake that failed, such as ERR_SSL_WRONG_VERSION_NUMBER. */
+const TLS_HANDSHAKE = /^ERR_(SSL|TLS)_/;
 
 /** Node's codes for a certificate the TLS handshake refused. */
 const TLS_CERTIFICATE = /^(CERT_|ERR_TLS_CERT|DEPTH_ZERO_SELF_SIGNED_CERT$|SELF_SIGNED_CERT_IN_CHAIN$|UNABLE_TO_)/;

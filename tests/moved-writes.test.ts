@@ -16,7 +16,7 @@
  */
 import { createReadStream, mkdtempSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import type { AddressInfo } from "node:net";
+import { createServer as createTcpServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
@@ -1012,6 +1012,25 @@ describe("after the second review", () => {
             vi.unstubAllGlobals();
         }
     });
+
+    it.each(["close", "garbage"] as const)(
+        "a TLS handshake that fails (the server does %s) gets no note that the API may have processed it",
+        async (end) => {
+            const tcp = createTcpServer((socket) => {
+                socket.once("data", () => (end === "close" ? socket.end() : socket.end("HTTP/1.1 200 OK\r\n\r\n")));
+            });
+            await new Promise<void>((resolve) => tcp.listen(0, "127.0.0.1", resolve));
+            try {
+                const error = await new FishAudioClient({ apiKey: "key", baseUrl: `https://127.0.0.1:${(tcp.address() as AddressInfo).port}` })
+                    .voices.delete("v1")
+                    .catch((e: unknown) => e);
+                expect(error).toBeInstanceOf(FishAudioConnectionError);
+                expect((error as Error).message).not.toContain("may have processed");
+            } finally {
+                await new Promise<void>((resolve) => tcp.close(() => resolve()));
+            }
+        },
+    );
 
     it("a connection lost after the request was sent keeps the note", async () => {
         handlers = [drop];
