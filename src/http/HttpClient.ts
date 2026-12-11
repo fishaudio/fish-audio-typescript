@@ -5,7 +5,7 @@ import { FishAudioEnvironment } from "../environments.js";
 import { FishAudioConnectionError } from "../errors/FishAudioConnectionError.js";
 import { FishAudioError } from "../errors/FishAudioError.js";
 import { FishAudioTimeoutError } from "../errors/FishAudioTimeoutError.js";
-import { httpErrorMessage, retryAfterSeconds, withResponse } from "../errors/httpErrorMessage.js";
+import { hasBodyReason, retryAfterSeconds, withResponse } from "../errors/httpErrorMessage.js";
 import { appendFormField, checkBodyFieldOptions, checkFormFields, setFormFields, type BodyFieldOptions } from "./extraFields.js";
 import { checkedHeader, fillPath } from "./guards.js";
 import { Page, PagePromise } from "./page.js";
@@ -741,8 +741,7 @@ function invalidUrl(error: unknown): boolean {
  * it is. Only the message changes; the class and fields stay.
  */
 function withEndpoint<E extends FishAudioError>(error: E, operation: Operation): E {
-    const { statusCode = 0, rawResponse } = error;
-    if (error.message === httpErrorMessage(statusCode, undefined, rawResponse?.statusText)) {
+    if (!hasBodyReason(error.body)) {
         error.message = `${error.message} on ${shownEndpoint(operation)}`;
     }
     return error;

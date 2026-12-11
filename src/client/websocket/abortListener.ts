@@ -20,12 +20,19 @@ export function onAbort(signal: AbortSignal, listener: () => void): () => void {
         return () => disposable[Symbol.dispose]();
     }
     let removed = false;
-    let stop = () => signal.removeEventListener("abort", listener);
-    signal.addEventListener("abort", listener, { once: true });
+    let called = false;
+    const once = () => {
+        if (called) return;
+        called = true;
+        listener();
+    };
+    let stop = () => signal.removeEventListener("abort", once);
+    signal.addEventListener("abort", once, { once: true });
     void preloadingNodeBuiltin<Events>("node:events")?.then((events) => {
-        if (removed || signal.aborted || !events?.addAbortListener) return;
-        signal.removeEventListener("abort", listener);
-        const disposable = events.addAbortListener(signal, listener);
+        if (removed || called || !events?.addAbortListener) return;
+        signal.removeEventListener("abort", once);
+        // An abort the plain listener missed meanwhile (another listener stopped it) is delivered now.
+        const disposable = events.addAbortListener(signal, once);
         stop = () => disposable[Symbol.dispose]();
     });
     return () => {

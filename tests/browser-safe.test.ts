@@ -165,6 +165,18 @@ describe("nodeBuiltin", () => {
             await new Promise((resolve) => setTimeout(resolve, 0));
             controller.abort();
             expect(aborted).toHaveBeenCalledTimes(1);
+            // An abort while node:events is still loading, stopped by an earlier listener, still arrives once.
+            vi.resetModules();
+            const again = await import("../src/core/node.js");
+            const { onAbort: onAbortEarly } = await import("../src/client/websocket/abortListener.js");
+            expect(again.nodeBuiltin("node:events")).toBeUndefined();
+            const early = new AbortController();
+            early.signal.addEventListener("abort", (event) => event.stopImmediatePropagation());
+            const missed = vi.fn();
+            onAbortEarly(early.signal, missed);
+            early.abort();
+            expect(missed).not.toHaveBeenCalled();
+            await vi.waitFor(() => expect(missed).toHaveBeenCalledTimes(1));
             // isError preloads node:util itself.
             await vi.waitFor(() => expect(fresh.isError(runInNewContext("new Error('vm')"))).toBe(true));
         } finally {
