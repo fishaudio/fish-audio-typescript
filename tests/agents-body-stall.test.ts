@@ -103,3 +103,53 @@ it("an error status whose body stalls is reported, with the timeout as cause, an
     expect((error as Error).cause).toBeInstanceOf(FishAudioTimeoutError);
     expect(attempts).toBe(1);
 });
+
+/** What a caller sees of an error: enough to compare with the release before. */
+function shape(error: unknown): unknown {
+    const e = error as Error & { cause?: unknown; statusCode?: number };
+    return { class: e?.constructor?.name, name: e?.name, message: e?.message, statusCode: e?.statusCode, cause: (e?.cause as Error | undefined)?.message };
+}
+
+// The same errors as when the body was read with response.arrayBuffer() (main at 456e786).
+describe("an abort or a broken connection while the body is read", () => {
+    const read = (client: FishAudioClient, signal: AbortSignal) => client.agents.sessions.list({ agent_id: "agent" }, { abortSignal: signal });
+    const raw = (client: FishAudioClient, signal: AbortSignal) => client.request("GET", "/v1/anything", {}, { abortSignal: signal }).withRawResponse();
+
+    it.each([
+        ["a JSON read", read],
+        ["client.request().withRawResponse()", raw],
+    ] as const)("%s: the caller's abort", async (_name, call) => {
+        reply = stallAfterHeaders('{"items":[');
+        const controller = new AbortController();
+        const client = new FishAudioClient({ apiKey: "key", baseUrl, timeoutInSeconds: 10 });
+        setTimeout(() => controller.abort(), 200);
+        const error = await call(client, controller.signal).catch((e: unknown) => e);
+        expect(shape(error)).toMatchSnapshot();
+        expect(attempts).toBe(1);
+    });
+
+    it.each([
+        ["a JSON read", read],
+        ["client.request().withRawResponse()", raw],
+    ] as const)("%s: the connection is cut in the body", async (_name, call) => {
+        reply = (res) => {
+            res.writeHead(200, { "content-type": "application/json", "content-length": "1000" });
+            res.write('{"items":[');
+            setTimeout(() => res.destroy(), 50);
+        };
+        const client = new FishAudioClient({ apiKey: "key", baseUrl, maxRetries: 0 });
+        const error = await call(client, new AbortController().signal).catch((e: unknown) => e);
+        expect(shape(error)).toMatchSnapshot();
+    });
+
+    it("an error status whose body is cut keeps the status", async () => {
+        reply = (res) => {
+            res.writeHead(503, { "content-type": "application/json", "content-length": "1000" });
+            res.write('{"message":');
+            setTimeout(() => res.destroy(), 50);
+        };
+        const client = new FishAudioClient({ apiKey: "key", baseUrl, maxRetries: 0 });
+        const error = await read(client, new AbortController().signal).catch((e: unknown) => e);
+        expect(shape(error)).toMatchSnapshot();
+    });
+});

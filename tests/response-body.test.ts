@@ -41,4 +41,51 @@ describe("a response body is read from its stream, not with response.arrayBuffer
         const { body } = await client.request("GET", "/v1/audio").withRawResponse();
         expect(new Uint8Array(body)).toEqual(bytes);
     });
+
+    it("reads a fetch without body streams (React Native, whatwg-fetch) with arrayBuffer()", async () => {
+        const json = JSON.stringify({ items: [], total: 3 });
+        const streamless = (status: number, text: string | null) =>
+            vi.fn(async () => {
+                const real = new Response(text, { status, headers: { "Content-Type": "application/json" } });
+                // Such a Response has no `body`, only the reading methods.
+                return {
+                    ok: real.ok,
+                    status: real.status,
+                    statusText: real.statusText,
+                    headers: real.headers,
+                    redirected: false,
+                    type: "basic",
+                    url: "https://api.example/model",
+                    body: undefined,
+                    arrayBuffer: () => real.arrayBuffer(),
+                    text: () => real.text(),
+                } as unknown as Response;
+            });
+        vi.stubGlobal("fetch", streamless(200, json));
+        expect((await client.voices.search({}, { maxRetries: 0 })).total).toBe(3);
+        vi.stubGlobal("fetch", streamless(204, null));
+        await expect(client.voices.delete("v", { maxRetries: 0 })).resolves.toBeUndefined();
+        const { body } = await client.request("DELETE", "/model/v").withRawResponse();
+        expect(body.byteLength).toBe(0);
+    });
+
+    it("frees the body stream when reading it fails", async () => {
+        let response: Response | undefined;
+        vi.stubGlobal(
+            "fetch",
+            vi.fn(async () => {
+                const stream = new ReadableStream<Uint8Array>({
+                    start(controller) {
+                        controller.enqueue(new TextEncoder().encode('{"items":'));
+                        setTimeout(() => controller.error(new TypeError("terminated")), 10);
+                    },
+                });
+                response = new Response(stream, { status: 200, headers: { "Content-Type": "application/json" } });
+                return response;
+            }),
+        );
+        await expect(client.voices.search({}, { maxRetries: 0 })).rejects.toThrow("terminated");
+        expect(response?.body?.locked).toBe(false);
+    });
 });
+
