@@ -67,9 +67,13 @@ async function errorFor(next: Reply): Promise<FishAudioError> {
     throw new Error("the request did not fail");
 }
 
-/** The part of the message after `HTTP 422: `. */
+/** The call `errorFor` makes, which a message that is the status phrase alone names after it. */
+const CALLED = " on GET /model/{voice_id}";
+
+/** The part of the message after `HTTP 422: `, without the call that follows a status phrase. */
 function reason(error: FishAudioError): string {
-    return error.message.slice(error.message.indexOf(": ") + 2);
+    const text = error.message.slice(error.message.indexOf(": ") + 2);
+    return text.endsWith(CALLED) ? text.slice(0, -CALLED.length) : text;
 }
 
 async function json(body: unknown, status = 422): Promise<FishAudioError> {
@@ -405,7 +409,7 @@ describe("escaping and bounds", () => {
 describe("the status phrase", () => {
     it("uses the reason the server sent", async () => {
         expect((await raw(529, JSON.stringify([{ loc: [], msg: "" }]), "application/json", "Upstream overloaded")).message).toBe(
-            "HTTP 529: Upstream overloaded",
+            "HTTP 529: Upstream overloaded on GET /model/{voice_id}",
         );
         expect(reason(await raw(529, '{"x": 1}', "application/json", "Upstream overloaded"))).toBe("Upstream overloaded");
     });
@@ -458,7 +462,7 @@ describe("the body's text is never shown", () => {
     it("keeps a long HTML page whole in body, and the message one line", async () => {
         const html = `<!DOCTYPE html>\n<html>\n${"<div>filler</div>\n".repeat(400)}</html>`;
         const error = await raw(502, html, "text/html; charset=UTF-8");
-        expect(error.message).toBe("HTTP 502: Bad Gateway");
+        expect(error.message).toBe("HTTP 502: Bad Gateway on GET /model/{voice_id}");
         expect(error.body).toBe(html);
     });
 
@@ -602,7 +606,7 @@ describe("a refused realtime transcription handshake", () => {
         const viaRealtime = await refused({ status: 401, reason: "Unauthorized", headers, body: '"Queue full"' });
         const viaHttp = await errorFor({ status: 401, reason: "Unauthorized", body: '"Queue full"', headers });
         expect(viaRealtime.message).toBe("HTTP 401: Unauthorized");
-        expect(viaHttp.message).toBe("HTTP 401: Unauthorized");
+        expect(viaHttp.message).toBe("HTTP 401: Unauthorized on GET /model/{voice_id}");
         expect(viaRealtime.body).toBe("Queue full");
     });
 
@@ -614,7 +618,7 @@ describe("a refused realtime transcription handshake", () => {
         const viaRealtime = await refused({ status: 401, reason: "Unauthorized", headers, body: "Queue full" });
         const viaHttp = await errorFor({ status: 401, reason: "Unauthorized", body: "Queue full", headers });
         expect(viaRealtime.message).toBe("HTTP 401: Unauthorized");
-        expect(viaHttp.message).toBe("HTTP 401: Unauthorized");
+        expect(viaHttp.message).toBe("HTTP 401: Unauthorized on GET /model/{voice_id}");
     });
 
     it("reads a JSON refusal by its known fields, and not one the SDK cut at 64 KiB", async () => {
@@ -751,7 +755,7 @@ describe("a fetch whose response is not the global Response", () => {
             expect(notFound.body).toEqual({ message: "Voice unavailable" });
             expect(notFound.cause).toBeUndefined();
             const text = await errorFor({ status: 404, reason: "Not Found", body: "Nothing matches", headers: { "Content-Type": "text/plain" } });
-            expect(text.message).toBe("HTTP 404: Not Found");
+            expect(text.message).toBe("HTTP 404: Not Found on GET /model/{voice_id}");
             expect(text.body).toBe("Nothing matches");
         } finally {
             vi.unstubAllGlobals();
@@ -806,7 +810,7 @@ describe("error.body is what the base (fc1f9cd) gives for the same bytes", () =>
         });
         if (typeof error.body === "string") {
             expect(error.body).toBe('\ufeff{"message":"reason"}');
-            expect(error.message).toBe("HTTP 403: Forbidden");
+            expect(error.message).toBe("HTTP 403: Forbidden on GET /model/{voice_id}");
         } else {
             expect(error.body).toEqual({ message: "reason" });
             expect(error.message).toBe("HTTP 403: reason");

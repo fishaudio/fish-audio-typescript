@@ -5,7 +5,7 @@ import { FishAudioEnvironment } from "../environments.js";
 import { FishAudioConnectionError } from "../errors/FishAudioConnectionError.js";
 import { FishAudioError } from "../errors/FishAudioError.js";
 import { FishAudioTimeoutError } from "../errors/FishAudioTimeoutError.js";
-import { retryAfterSeconds, withResponse } from "../errors/httpErrorMessage.js";
+import { hasBodyReason, retryAfterSeconds, withResponse } from "../errors/httpErrorMessage.js";
 import { appendFormField, checkBodyFieldOptions, checkFormFields, setFormFields, type BodyFieldOptions } from "./extraFields.js";
 import { checkedHeader, fillPath } from "./guards.js";
 import { Page, PagePromise } from "./page.js";
@@ -225,7 +225,8 @@ export class HttpClient {
             throw withResponse(new FishAudioError({ message }), response.status, errorBody(body, response.headers), rawResponse);
         }
         if (!response.ok) {
-            throw answered(call, withResetWait(statusError(response.status, errorBody(body, response.headers), rawResponse, readError)));
+            const error = statusError(response.status, errorBody(body, response.headers), rawResponse, readError);
+            throw answered(call, withResetWait(withEndpoint(error, call.operation)));
         }
         return { rawResponse, body };
     }
@@ -284,7 +285,7 @@ export class HttpClient {
                 return { response, body: new ArrayBuffer(0), stream: response.body ?? undefined };
             }
             try {
-                return { response, body: await response.arrayBuffer() };
+                return { response, body: await readBody(response) };
             } catch (readError) {
                 // The status of a failed request is known, so it is reported without its body.
                 if (response.ok) {
@@ -658,6 +659,46 @@ function encodeForm(fields: Record<string, unknown>): FormData {
 
 const decode = (body: ArrayBuffer) => new TextDecoder().decode(body);
 
+/**
+ * The whole body, in an `ArrayBuffer` of its own: JSON and error bodies are
+ * decoded from it, and `client.request()` gives it as it is (audio, for
+ * example). Where the response has a web body stream it is read from that
+ * and copied chunk by chunk, not with `response.arrayBuffer()`: the `fetch` of
+ * Node.js 22.3.0 gives from that 8192 bytes of other memory for some
+ * responses (a 201 of `POST /model`), while the stream holds the right
+ * bytes. A fetch without body streams (React Native, whatwg-fetch and other
+ * polyfills, older Safari) has `body` undefined: there `arrayBuffer()` is
+ * the only way, and gives the bytes, or none for a 204.
+ */
+async function readBody(response: Response): Promise<ArrayBuffer> {
+    const body: unknown = response.body;
+    // Only a web stream that nobody has read from; anything else (no stream, a
+    // Node.js stream from a fetch such as node-fetch, a body already used) is
+    // read by the response itself, with its own limits and errors.
+    if (response.bodyUsed || typeof (body as ReadableStream<Uint8Array> | null | undefined)?.getReader !== "function") {
+        return response.arrayBuffer();
+    }
+    const chunks: Uint8Array[] = [];
+    let length = 0;
+    const reader = (body as ReadableStream<Uint8Array>).getReader();
+    try {
+        for (let read = await reader.read(); !read.done; read = await reader.read()) {
+            chunks.push(read.value);
+            length += read.value.byteLength;
+        }
+    } finally {
+        // An error while reading has already ended the stream; this frees it either way.
+        reader.releaseLock();
+    }
+    const bytes = new Uint8Array(length);
+    let offset = 0;
+    for (const chunk of chunks) {
+        bytes.set(chunk, offset);
+        offset += chunk.byteLength;
+    }
+    return bytes.buffer;
+}
+
 /** `undefined` when the text is not JSON. */
 function parseJson(text: string): unknown {
     try {
@@ -690,6 +731,33 @@ function errorBody(body: ArrayBuffer, headers: Headers): unknown {
 function invalidUrl(error: unknown): boolean {
     return error instanceof TypeError && (error as { code?: unknown }).code === "ERR_INVALID_URL";
 }
+
+/**
+ * A status error whose body gave no reason, only the status phrase, also
+ * names the call: `HTTP 404: Not Found on GET /model`. Such an answer comes
+ * from something other than the API (a wrong `baseUrl`, a proxy), and the
+ * method and path say what was asked of it. A reason from the API is left as
+ * it is. Only the message changes; the class and fields stay.
+ */
+function withEndpoint<E extends FishAudioError>(error: E, operation: Operation): E {
+    if (!hasBodyReason(error.body)) {
+        error.message = `${error.message} on ${shownEndpoint(operation)}`;
+    }
+    return error;
+}
+
+/**
+ * `endpoint` for a status message, which stays one bounded line: a path the
+ * caller gave `client.request()` may hold control characters or be long.
+ */
+function shownEndpoint(operation: Operation): string {
+    const text = endpoint(operation).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
+    const chars = [...text];
+    return chars.length <= ENDPOINT_LIMIT ? text : `${chars.slice(0, ENDPOINT_LIMIT - 1).join("")}…`;
+}
+
+/** The most characters of the call named in a status message. */
+const ENDPOINT_LIMIT = 200;
 
 /**
  * Marks an error of one of this call's attempts that the API answered with a

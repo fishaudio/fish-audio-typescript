@@ -1,4 +1,6 @@
 import { toJson } from "../../core/json.js";
+import type * as Stream from "node:stream";
+import { importNodeBuiltin } from "../node.js";
 import { RUNTIME } from "../runtime/index.js";
 import { setFormFields } from "../../http/extraFields.js";
 
@@ -54,7 +56,7 @@ function getLastPathSegment(pathStr: string): string {
 
 async function streamToBuffer(stream: unknown): Promise<Buffer> {
     if (RUNTIME.type === "node") {
-        const { Readable } = await import("stream");
+        const { Readable } = await importNodeBuiltin<typeof Stream>("node:stream");
 
         if (stream instanceof Readable) {
             const chunks: Buffer[] = [];

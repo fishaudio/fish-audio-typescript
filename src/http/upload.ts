@@ -1,3 +1,5 @@
+import type * as Stream from "node:stream";
+import { importNodeBuiltin } from "../core/node.js";
 import { RUNTIME } from "../core/runtime/index.js";
 import type { UploadPart } from "./types.js";
 
@@ -91,7 +93,7 @@ function isReadableStream(value: unknown): value is ReadableStream<Uint8Array> {
 
 async function readStream(stream: unknown): Promise<Uint8Array> {
     if (RUNTIME.type === "node") {
-        const { Readable } = await import("stream");
+        const { Readable } = await importNodeBuiltin<typeof Stream>("node:stream");
         if (stream instanceof Readable) {
             const chunks: Buffer[] = [];
             for await (const chunk of stream) {

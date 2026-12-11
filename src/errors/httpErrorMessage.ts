@@ -83,6 +83,15 @@ export function httpErrorMessage(statusCode: number, body: unknown, statusText?:
     return `HTTP ${statusCode}: ${reasonOf(statusCode, body, statusText)}`;
 }
 
+/** Whether the message of `httpErrorMessage` for this body comes from the body (the API's reason), not the status phrase. */
+export function hasBodyReason(body: unknown): boolean {
+    try {
+        return body != null && typeof body === "object" && knownField(body) !== "";
+    } catch {
+        return false;
+    }
+}
+
 function reasonOf(statusCode: number, body: unknown, statusText: string | undefined): string {
     try {
         const known = body != null && typeof body === "object" ? knownField(body) : "";

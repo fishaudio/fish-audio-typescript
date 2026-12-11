@@ -1,0 +1,51 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`an abort or a broken connection while the body is read > a JSON read: the caller's abort 1`] = `
+{
+  "cause": "This operation was aborted",
+  "class": "FishAudioError",
+  "message": "The user aborted a request",
+  "name": "Error",
+  "statusCode": undefined,
+}
+`;
+
+exports[`an abort or a broken connection while the body is read > a JSON read: the connection is cut in the body 1`] = `
+{
+  "cause": "terminated",
+  "class": "FishAudioConnectionError",
+  "message": "Connection failed on GET /v1/agent/sessions: terminated (other side closed).",
+  "name": "FishAudioConnectionError",
+  "statusCode": undefined,
+}
+`;
+
+exports[`an abort or a broken connection while the body is read > an error status whose body is cut keeps the status 1`] = `
+{
+  "cause": "terminated",
+  "class": "ServerError",
+  "message": "HTTP 503: Service Unavailable on GET /v1/agent/sessions",
+  "name": "ServerError",
+  "statusCode": 503,
+}
+`;
+
+exports[`an abort or a broken connection while the body is read > client.request().withRawResponse(): the caller's abort 1`] = `
+{
+  "cause": "This operation was aborted",
+  "class": "FishAudioError",
+  "message": "The user aborted a request",
+  "name": "Error",
+  "statusCode": undefined,
+}
+`;
+
+exports[`an abort or a broken connection while the body is read > client.request().withRawResponse(): the connection is cut in the body 1`] = `
+{
+  "cause": "terminated",
+  "class": "FishAudioConnectionError",
+  "message": "Connection failed on GET /v1/anything: terminated (other side closed).",
+  "name": "FishAudioConnectionError",
+  "statusCode": undefined,
+}
+`;
