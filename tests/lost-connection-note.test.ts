@@ -114,6 +114,16 @@ describe("each kind of write says its own sentence", () => {
         await expectNote(client().agents.calls.create(DIAL), "POST /v1/agent/phone-calls", SENTENCE.other("POST /v1/agent/phone-calls"));
     });
 
+    it("keyed, with a null key from JavaScript: the SDK makes a key, as before, and the sentence of other", async () => {
+        const before = requests.length;
+        await expectNote(
+            client().agents.calls.create(DIAL, { idempotencyKey: null as never }),
+            "POST /v1/agent/phone-calls",
+            SENTENCE.other("POST /v1/agent/phone-calls"),
+        );
+        expect(requests[before]!.headers["idempotency-key"]).toMatch(/^[0-9a-f-]{36}$/);
+    });
+
     it("other: agents.publish names its method and path", async () => {
         await expectNote(
             client().agents.publish("a"),
@@ -246,6 +256,37 @@ describe("the operation list: every write has its note", () => {
             const pattern = escape(endpoint).replace(/\\\{\w+\\\}/g, "[^/]+");
             expect(sent, name).toMatch(new RegExp(`^${pattern}$`));
         }
+    });
+
+    it("every hand-written operation that is not a read sets its note", () => {
+        // An operation of src/ whose method is not GET, or is a variable, has a `lost`; outside src/agents/
+        // (the list above), src/http/ (the core) and src/core/ (the fetcher of 0.13.x, which no call uses).
+        const files: string[] = [];
+        const walk = (folder: string) => {
+            for (const entry of readdirSync(folder, { withFileTypes: true })) {
+                const path = join(folder, entry.name);
+                if (entry.isDirectory() && !["agents", "core", "http"].includes(entry.name)) walk(path);
+                else if (entry.name.endsWith(".ts")) files.push(path);
+            }
+        };
+        walk(join(import.meta.dirname, "../src"));
+        const counted: Record<string, [number, number]> = {};
+        for (const file of files) {
+            const code = readFileSync(file, "utf8")
+                .split("\n")
+                .filter((line) => !line.trim().startsWith("//") && !line.trim().startsWith("*"))
+                .join("\n");
+            const writes = [...code.matchAll(/\bmethod: (?!"GET"|string\b)("\w+"|\w+)[,\s]/g)].length;
+            const notes = [...code.matchAll(/\blost: \{/g)].length;
+            if (writes > 0 || notes > 0) counted[file.slice(file.indexOf("/src/") + 1)] = [writes, notes];
+        }
+        expect(counted).toEqual({
+            "src/api/resources/speechToText/Client.ts": [1, 1],
+            "src/api/resources/textToSpeech/Client.ts": [1, 1],
+            "src/api/resources/voices/Client.ts": [2, 2],
+            "src/api/resources/voices/ivc/Client.ts": [1, 1],
+            "src/client/FishAudioClient.ts": [1, 1],
+        });
     });
 
     it("every hand-written write has its own note", async () => {

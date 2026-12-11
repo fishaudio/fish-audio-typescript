@@ -184,7 +184,8 @@ export class HttpClient {
             headers,
             query: pairs.join("&"),
             idempotencyKey: options.idempotencyKey,
-            ownKey: options.idempotencyKey !== undefined,
+            // A JavaScript caller's null is no key: the SDK makes one, as before.
+            ownKey: options.idempotencyKey != null,
             answered: new WeakSet(),
             stream,
         };
@@ -379,7 +380,7 @@ export class HttpClient {
         }
         if (operation.retry === "idempotency") {
             // Made or read once, then the same on every attempt.
-            if (call.idempotencyKey === undefined) {
+            if (call.idempotencyKey == null) {
                 // A key in the caller's headers is the caller's own, as one passed as `idempotencyKey`.
                 call.ownKey = headers["idempotency-key"] !== undefined;
                 call.idempotencyKey = headers["idempotency-key"] ?? crypto.randomUUID();
