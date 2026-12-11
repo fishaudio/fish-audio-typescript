@@ -1172,10 +1172,32 @@ describe("textToSpeech.convert reads its options and headers as main did", () =>
         expect(seen[1]!.body.toString("latin1")).toContain("extra_field");
     });
 
-    it("a timeout and maxRetries given through a getter apply", async () => {
+    it("maxRetries given through a prototype applies", async () => {
         handlers = [empty(503, { "Retry-After": "0" })];
         const options = Object.create({ maxRetries: 0 }) as Options;
         await expect(client().textToSpeech.convert({ text: "hi" }, "s3-pro", options)).rejects.toBeInstanceOf(ServerError);
+        expect(seen).toHaveLength(1);
+    });
+
+    it("a timeout and maxRetries given through getters apply", async () => {
+        class Limits {
+            get timeoutInSeconds() {
+                return 0.1;
+            }
+            get maxRetries() {
+                return 0;
+            }
+        }
+        handlers = [() => {}];
+        await expect(client().textToSpeech.convert({ text: "hi" }, "s3-pro", new Limits() as Options)).rejects.toBeInstanceOf(
+            FishAudioTimeoutError,
+        );
+        expect(seen).toHaveLength(1);
+        seen = [];
+        handlers = [empty(503, { "Retry-After": "0" })];
+        await expect(client().textToSpeech.convert({ text: "hi" }, "s3-pro", new Limits() as Options)).rejects.toBeInstanceOf(
+            ServerError,
+        );
         expect(seen).toHaveLength(1);
     });
 
