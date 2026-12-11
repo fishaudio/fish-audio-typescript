@@ -46,6 +46,26 @@ export class HttpClient {
         });
     }
 
+    /**
+     * Resolves when the response headers arrive, with the body as a stream that
+     * hands on each chunk as it comes, without buffering. The timeout ends with
+     * the headers; after them, only `abortSignal` (and the runtime's own limit)
+     * stops the stream, and cancelling it frees the connection. An error while
+     * it is read is a `FishAudioError` with the runtime's error as `cause`.
+     * `data` is `undefined` for a response without a body, such as a 204.
+     */
+    stream(operation: Operation, options: RetryableRequestOptions = {}): ResponsePromise<ReadableStream<Uint8Array>> {
+        return new ResponsePromise(this.sendStream(operation, options), ({ data }) => data);
+    }
+
+    private async sendStream(
+        operation: Operation,
+        options: RetryableRequestOptions,
+    ): Promise<WithRawResponse<ReadableStream<Uint8Array>>> {
+        const { rawResponse, stream } = await this.send(operation, options, true);
+        return { data: stream as ReadableStream<Uint8Array>, rawResponse };
+    }
+
     /** @param itemsKey - The field of the response that holds the items. */
     list<Item, Extra = unknown>(
         operation: Operation,
@@ -106,7 +126,8 @@ export class HttpClient {
         return { data: parseJson(decode(response.body)) as T | undefined, ...response };
     }
 
-    private async send(operation: Operation, options: IdempotentRequestOptions): Promise<Received> {
+    /** @param stream - Hand over a success's body as a stream at the headers, instead of reading it. */
+    private async send(operation: Operation, options: IdempotentRequestOptions, stream = false): Promise<Received> {
         for (const value of Object.values(options.headers ?? {})) {
             if (typeof (value as PromiseLike<unknown> | undefined)?.then === "function") {
                 // A call that fails before it reads the header must not leave an unhandled rejection.
@@ -126,7 +147,9 @@ export class HttpClient {
             appendQuery(pairs, name, value);
         }
         const body = operation.upload !== undefined ? await encodeUploadBody(operation, options) : encodeBody(operation, options);
-        const headers = mergeHeaders(typeof body === "string" ? { "content-type": "application/json" } : undefined, ...sources);
+        const contentType =
+            typeof body === "string" ? "application/json" : operation.raw !== undefined ? operation.raw.contentType : undefined;
+        const headers = mergeHeaders(contentType !== undefined ? { "content-type": contentType } : undefined, ...sources);
         if (body instanceof FormData) {
             // `fetch` sets it, with the boundary.
             headers.delete("content-type");
@@ -134,7 +157,17 @@ export class HttpClient {
         if (options.idempotencyKey !== undefined) {
             headers.delete("idempotency-key");
         }
-        const call: Call = { operation, options, path, body, headers, query: pairs.join("&"), idempotencyKey: options.idempotencyKey, answered: new WeakSet() };
+        const call: Call = {
+            operation,
+            options,
+            path,
+            body,
+            headers,
+            query: pairs.join("&"),
+            idempotencyKey: options.idempotencyKey,
+            answered: new WeakSet(),
+            stream,
+        };
         // A stream can be read once: a second attempt would send it empty.
         const replayable = !(typeof ReadableStream !== "undefined" && body instanceof ReadableStream);
         const maxRetries =
@@ -156,8 +189,11 @@ export class HttpClient {
     }
 
     private async attempt(call: Call): Promise<Received> {
-        const { response, body, readError } = await this.exchange(call);
+        const { response, body, readError, stream } = await this.exchange(call);
         const rawResponse = rawOf(response);
+        if (stream !== undefined) {
+            return { rawResponse, body, stream };
+        }
         if (response.status === 304) {
             // Not Modified: the answer to a conditional request the caller made, such as with If-None-Match.
             return { rawResponse, body };
@@ -173,8 +209,14 @@ export class HttpClient {
         return { rawResponse, body };
     }
 
-    /** Sends one request and reads the whole response, within one timeout. */
-    private async exchange(call: Call): Promise<{ response: Response; body: Received["body"]; readError?: unknown }> {
+    /**
+     * Sends one request and reads the whole response, within one timeout. For a
+     * stream, a success's body is handed over at the headers instead (`stream`,
+     * `undefined` when the response has none), where the timeout ends.
+     */
+    private async exchange(
+        call: Call,
+    ): Promise<{ response: Response; body: Received["body"]; readError?: unknown; stream?: ReadableStream<Uint8Array> | undefined }> {
         const { operation, options } = call;
         const caller = options.abortSignal;
         const seconds =
@@ -186,6 +228,8 @@ export class HttpClient {
         let sending = false;
         /** The response, once its headers have arrived. */
         let received: Response | undefined;
+        /** Whether the body went to the caller as a stream, which then owns the abort listener. */
+        let handedOver = false;
         throwIfAborted(caller);
         const onAbort = () => controller.abort(caller?.reason);
         caller?.addEventListener("abort", onAbort);
@@ -205,10 +249,17 @@ export class HttpClient {
                 signal,
                 // Following one would turn a POST into a GET (301, 302) or send it twice (307, 308).
                 redirect: "manual",
-                ...(call.body !== undefined ? { body: call.body } : {}),
+                ...(call.body !== undefined ? { body: call.body as BodyInit } : {}),
             });
             call.mayHaveReached = true;
             received = response;
+            if (call.stream && response.ok) {
+                // A stream can be long, so the timeout ends with the headers, as it always
+                // has for audio; the caller's abortSignal still stops it until it ends.
+                handedOver = true;
+                const release = () => caller?.removeEventListener("abort", onAbort);
+                return { response, body: new ArrayBuffer(0), stream: handOver(response, operation, caller, release) };
+            }
             try {
                 return { response, body: await response.arrayBuffer() };
             } catch (readError) {
@@ -274,7 +325,9 @@ export class HttpClient {
             throw withCause(new FishAudioError({ message, rawResponse: unknownRawResponse }), cause);
         } finally {
             clearTimeout(timer);
-            caller?.removeEventListener("abort", onAbort);
+            if (!handedOver) {
+                caller?.removeEventListener("abort", onAbort);
+            }
         }
     }
 
@@ -336,7 +389,7 @@ interface Call {
     readonly operation: Operation;
     readonly options: IdempotentRequestOptions;
     readonly path: string;
-    readonly body: string | FormData | ReadableStream | undefined;
+    readonly body: string | FormData | ReadableStream | Uint8Array | undefined;
     /** The headers of every attempt, read when the call starts; their functions run for each attempt. */
     readonly headers: Map<string, Supplier<string | null | undefined>>;
     /** The encoded query of every attempt, read when the call starts. */
@@ -347,9 +400,92 @@ interface Call {
     readonly answered: WeakSet<FishAudioError>;
     /** Whether an attempt so far may have reached the API: it got an answer, or failed after its connection opened. */
     mayHaveReached?: boolean;
+    /** Whether a success's body is handed over as a stream (see `HttpClient.stream`). */
+    readonly stream: boolean;
 }
 
-type Received = Pick<WithBody<unknown>, "rawResponse" | "body">;
+type Received = Pick<WithBody<unknown>, "rawResponse" | "body"> & { stream?: ReadableStream<Uint8Array> | undefined };
+
+/**
+ * The body of a success, as a stream that passes each chunk on when the caller
+ * asks for it, so nothing is buffered and the first chunk is not delayed. It
+ * is a byte stream, as the response body is, so a BYOB reader works as before.
+ * `release` stops listening to the caller's signal once the stream ends,
+ * fails or is cancelled. An error while reading becomes a `FishAudioError`.
+ */
+function handOver(
+    response: Response,
+    operation: Operation,
+    caller: AbortSignal | undefined,
+    release: () => void,
+): ReadableStream<Uint8Array> | undefined {
+    if (response.body === null) {
+        release();
+        return undefined;
+    }
+    const reader = response.body.getReader();
+    const rawResponse = rawOf(response);
+    let open = true;
+    const finish = () => {
+        if (open) {
+            open = false;
+            release();
+        }
+    };
+    const source: UnderlyingByteSource = {
+        type: "bytes",
+        async pull(controller) {
+            for (;;) {
+                let result: ReadableStreamReadResult<Uint8Array>;
+                try {
+                    result = await reader.read();
+                } catch (error) {
+                    finish();
+                    controller.error(streamError(operation, error, caller, rawResponse));
+                    return;
+                }
+                if (result.done) {
+                    finish();
+                    controller.close();
+                    // A BYOB read still waiting is answered with the end of the stream.
+                    controller.byobRequest?.respond(0);
+                    return;
+                }
+                // A byte stream takes no empty chunk.
+                if (result.value.byteLength > 0) {
+                    controller.enqueue(result.value as Uint8Array<ArrayBuffer>);
+                    return;
+                }
+            }
+        },
+        cancel(reason) {
+            finish();
+            // Frees the connection.
+            return reader.cancel(reason);
+        },
+    };
+    return new ReadableStream(source, { highWaterMark: 0 }) as ReadableStream<Uint8Array>;
+}
+
+/** The error for a stream that failed while it was read, after its response headers arrived. */
+function streamError(operation: Operation, error: unknown, caller: AbortSignal | undefined, rawResponse: RawResponse): FishAudioError {
+    let result: FishAudioError;
+    if (caller?.aborted) {
+        result = new FishAudioError({ message: "The user aborted a request" });
+    } else if (nodeTimeout(error) !== undefined) {
+        result = new FishAudioTimeoutError(
+            `${endpoint(operation)} ${nodeTimeout(error)} within the limit of Node's fetch (300 s by default), which timeoutInSeconds cannot raise.`,
+        );
+    } else if (error instanceof TypeError) {
+        // How fetch reports a connection lost while the body arrives ("terminated").
+        result = new FishAudioConnectionError(`Connection lost on ${endpoint(operation)} while reading the response: ${describe(error)}.`);
+    } else {
+        result = new FishAudioError({
+            message: `${endpoint(operation)} failed while reading the response: ${describe(error)}.`,
+        });
+    }
+    return Object.assign(withCause(result, error), { rawResponse });
+}
 
 /** A response without its body. */
 function rawOf(response: Response): RawResponse {
@@ -471,9 +607,19 @@ function mergeHeaders(...sources: (HeaderValues | undefined)[]): Map<string, Sup
  * and a call that sends no body ignore it, `null` counts as not given, and a JSON
  * body that is not an object, such as an array, is sent unchanged.
  */
-function encodeBody({ method, body, form }: Operation, options: BodyFieldOptions): string | FormData | undefined {
+function encodeBody({ method, body, form, raw }: Operation, options: BodyFieldOptions): string | FormData | Uint8Array | undefined {
     if (body !== undefined && form !== undefined) {
         throw new FishAudioError({ message: "Pass body (sent as JSON) or form (sent as multipart/form-data), not both." });
+    }
+    if (raw !== undefined) {
+        if (body !== undefined || form !== undefined) {
+            throw new FishAudioError({ message: "Pass one of body, form, upload and raw." });
+        }
+        if (options.bodyParams != null || options.additionalBodyParameters != null) {
+            // The resource encodes them into its bytes itself, as textToSpeech.convert() does into MessagePack.
+            throw new FishAudioError({ message: "Fields cannot be added to a raw body: encode them into its bytes." });
+        }
+        return raw.data;
     }
     const bodyless = method === "GET" || method === "HEAD";
     const hasBody = body !== undefined || form !== undefined;
@@ -505,8 +651,8 @@ function encodeBody({ method, body, form }: Operation, options: BodyFieldOptions
  * the older calls did. They are checked before any file is read.
  */
 async function encodeUploadBody(operation: Operation, options: BodyFieldOptions): Promise<FormData> {
-    if (operation.body !== undefined || operation.form !== undefined) {
-        throw new FishAudioError({ message: "Pass one of body, form and upload." });
+    if (operation.body !== undefined || operation.form !== undefined || operation.raw !== undefined) {
+        throw new FishAudioError({ message: "Pass one of body, form, upload and raw." });
     }
     const extra = options.bodyParams ?? options.additionalBodyParameters ?? undefined;
     if (extra !== undefined) {

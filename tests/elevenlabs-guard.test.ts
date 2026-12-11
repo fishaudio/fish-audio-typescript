@@ -156,17 +156,27 @@ describe("retries the older calls inherit (408, 429, 5xx; Retry-After honoured)"
         expect(await pending).toBeInstanceOf(ReadableStream);
     });
 
-    it("without a usable Retry-After (here 0) it waits 1 s, then 2 s: \"0\" is not read as now", async () => {
-        // Today the core falls back to its backoff for "0", as elevenlabs-js does.
-        // Math.random() = 0.5 is the middle of the jitter, so the waits are exactly 1 s and 2 s.
-        vi.spyOn(Math, "random").mockReturnValue(0.5);
+    // Changed in block E stage 5 (textToSpeech.convert on the shared core), as for the voice writes in
+    // stage 4: "Retry-After: 0" sends again at once (elevenlabs-js falls back to its 1 s, 2 s backoff),
+    // and the backoff without a Retry-After is about 0.5 s, then 1 s.
+    it("Retry-After: 0 sends again at once", async () => {
         always(() => json(429, { message: "slow down" }, { "retry-after": "0" }));
+        const started = Date.now();
+        await expect(settle(tts(client()))).rejects.toBeInstanceOf(TooManyRequestsError);
+        expect(fetchMock).toHaveBeenCalledTimes(3);
+        expect(Date.now() - started).toBe(0);
+    });
+
+    it("without a Retry-After it waits 0.5 s, then 1 s", async () => {
+        // Math.random() = 0 is the top of the jitter (it only shortens the wait), so the waits are exactly 0.5 s and 1 s.
+        vi.spyOn(Math, "random").mockReturnValue(0);
+        always(() => json(429, { message: "slow down" }));
         const pending = tts(client());
         pending.catch(() => {});
         const after = async (ms: number) => (await vi.advanceTimersByTimeAsync(ms), fetchMock.mock.calls.length);
-        expect(await after(999)).toBe(1);
+        expect(await after(499)).toBe(1);
         expect(await after(1)).toBe(2);
-        expect(await after(1999)).toBe(2);
+        expect(await after(999)).toBe(2);
         expect(await after(1)).toBe(3);
         await expect(pending).rejects.toBeInstanceOf(TooManyRequestsError);
     });
@@ -180,10 +190,11 @@ describe("retries the older calls inherit (408, 429, 5xx; Retry-After honoured)"
         expect(fetchMock).toHaveBeenCalledTimes(attempts);
     });
 
-    it("client-level maxRetries: 0 does not reach textToSpeech.convert: a 503 is still sent 3 times", async () => {
-        // FishAudioClient.Options documents maxRetries for client.agents and client.request() only.
+    it("client-level maxRetries: 0 reaches textToSpeech.convert: a 503 is sent once", async () => {
+        // Changed in block E stage 5 (decision D2), as in elevenlabs-js: before, the client's maxRetries
+        // did not reach textToSpeech.convert, and a 503 was still sent 3 times.
         always(() => json(503, { message: "busy" }));
         await expect(settle(tts(client({ maxRetries: 0 })))).rejects.toBeInstanceOf(ServerError);
-        expect(fetchMock).toHaveBeenCalledTimes(3);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 });

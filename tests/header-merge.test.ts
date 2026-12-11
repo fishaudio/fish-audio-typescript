@@ -10,13 +10,14 @@
  * replaced and not run, and null or undefined removes it, exactly as for the
  * same spelling; a supplier with side effects therefore no longer runs.
  *
- * In `textToSpeech.convert()`, the one HTTP call still on the older fetcher,
- * every other header is merged exactly as before, including a header a caller
- * sets in two spellings, which is still sent with both values joined. Calls on
- * the shared core (`client.user` since block E stage 2, `voices.get` and
- * `voices.search` since stage 3, `voices.update`, `voices.delete`,
- * `voices.ivc.create` and `speechToText.convert` since stage 4, `client.agents`,
- * `client.request()`) send one value per name: the last source wins.
+ * Every HTTP call is now on the shared core (`client.user` since block E stage
+ * 2, `voices.get` and `voices.search` since stage 3, `voices.update`,
+ * `voices.delete`, `voices.ivc.create` and `speechToText.convert` since stage 4,
+ * `textToSpeech.convert` since stage 5, `client.agents`, `client.request()`) and
+ * sends one value per name: the last source wins. Before, a header a caller set
+ * in two spellings was sent with both values joined; `mergeHeaders` below still
+ * merges the other headers exactly as on main, where the client options and the
+ * realtime handshakes use it.
  */
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -131,17 +132,17 @@ describe("a header the SDK sets, named by the caller in another spelling", () =>
     });
 });
 
-describe("unchanged from main, in textToSpeech.convert, the one HTTP call not yet on the shared core", () => {
-    it("another header in two spellings from two sources is sent with both values", async () => {
+describe("textToSpeech.convert, on the shared core since stage 5: one value per header name, as every other call", () => {
+    it("another header in two spellings from two sources is sent once, with the caller's value (before: both, joined)", async () => {
         const client = new FishAudioClient({ apiKey: "key", baseUrl, headers: { Accept: "text/plain" } });
         await client.textToSpeech.convert({ text: "hi" }, "s3-pro", { headers: { accept: "application/json" } });
-        expect(last().accept).toBe("text/plain, application/json");
+        expect(last().accept).toBe("application/json");
     });
 
-    it("two spellings in one source, after the same header from an earlier source", async () => {
+    it("two spellings in one source, after the same header from an earlier source: the later one (before: \"b, c\")", async () => {
         const client = new FishAudioClient({ apiKey: "key", baseUrl, headers: { Accept: "a" } });
         await client.textToSpeech.convert({ text: "hi" }, "s3-pro", { headers: { Accept: "b", accept: "c" } });
-        expect(last().accept).toBe("b, c");
+        expect(last().accept).toBe("c");
     });
 
     it("a header replaced under the same spelling keeps its position, so suppliers run in the same order", async () => {
@@ -163,13 +164,13 @@ describe("unchanged from main, in textToSpeech.convert, the one HTTP call not ye
         expect(last()["x-copy"]).toBe("fresh");
     });
 
-    it.each([null, undefined])("%s in another spelling leaves another header in place", async (value) => {
+    it.each([null, undefined])("%s in another spelling removes the header (before: left it in place)", async (value) => {
         const client = new FishAudioClient({ apiKey: "key", baseUrl, headers: { "X-Tenant": "a" } });
         await client.textToSpeech.convert({ text: "hi" }, "s3-pro", { headers: { "x-tenant": value } });
-        expect(last()["x-tenant"]).toBe("a");
+        expect(last()["x-tenant"]).toBeUndefined();
     });
 
-    it("User-Agent: the last caller value in any spelling is appended to the SDK's", async () => {
+    it("User-Agent: the caller's value of the call, else the client's, is appended to the SDK's (before: the client's won)", async () => {
         const client = new FishAudioClient({
             apiKey: "key",
             baseUrl,
@@ -178,7 +179,7 @@ describe("unchanged from main, in textToSpeech.convert, the one HTTP call not ye
         await client.textToSpeech.convert({ text: "hi" }, "s3-pro");
         expect(last()["user-agent"]).toBe(`${SDK_USER_AGENT} b`);
         await client.textToSpeech.convert({ text: "hi" }, "s3-pro", { headers: { "User-Agent": "c" } });
-        expect(last()["user-agent"]).toBe(`${SDK_USER_AGENT} b`);
+        expect(last()["user-agent"]).toBe(`${SDK_USER_AGENT} c`);
     });
 });
 

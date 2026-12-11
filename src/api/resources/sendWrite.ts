@@ -19,15 +19,27 @@ export async function sendWrite<T>(
     upload: boolean,
     operation: () => Omit<Operation, "retry">,
 ): Promise<core.WithRawResponse<T>> {
-    handleRejectionsLater(requestOptions?.headers);
-    checkBodyFieldOptions(requestOptions as Parameters<typeof checkBodyFieldOptions>[0], upload);
-    // These calls take neither bodyParams nor idempotencyKey: both are ignored, as they always were.
-    // (An idempotencyKey would make the core drop an Idempotency-Key header the caller set.)
-    const { bodyParams: _ignored, idempotencyKey: _notTaken, ...options } = {
-        ...(requestOptions as typeof requestOptions & { idempotencyKey?: unknown }),
-    };
+    const options = writeOptions(requestOptions, upload);
     // Sent again on 408, 429 and 5xx, as these calls always were (decision D1),
     // waiting as the response headers say, but not after a lost connection or a
     // timeout before a status arrives.
     return http.request<T>({ ...operation(), retry: "status" }, options).withRawResponse();
+}
+
+/**
+ * The options an older write passes to the core, checked as they always were.
+ * They take neither `bodyParams` nor `idempotencyKey`: both are ignored, as they
+ * always were. (An `idempotencyKey` would make the core drop an `Idempotency-Key`
+ * header the caller set.) Throws, so call it inside the call's promise.
+ */
+export function writeOptions(
+    requestOptions: (RetryableRequestOptions & { bodyParams?: unknown }) | undefined,
+    upload: boolean,
+): RetryableRequestOptions {
+    handleRejectionsLater(requestOptions?.headers);
+    checkBodyFieldOptions(requestOptions as Parameters<typeof checkBodyFieldOptions>[0], upload);
+    const { bodyParams: _ignored, idempotencyKey: _notTaken, ...options } = {
+        ...(requestOptions as typeof requestOptions & { idempotencyKey?: unknown }),
+    };
+    return options;
 }

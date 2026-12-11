@@ -1,13 +1,15 @@
 import * as environments from "../../../environments.js";
 import * as core from "../../../core/index.js";
-import { authorizationHeader, handleRejectionsLater, mergeHeaders, mergeOnlyDefinedHeaders } from "../../../core/headers.js";
+import { handleRejectionsLater, mergeHeaders, mergeOnlyDefinedHeaders } from "../../../core/headers.js";
+import { EndpointSupplier } from "../../../core/fetcher/EndpointSupplier.js";
 import * as errors from "../../../errors/index.js";
 import * as apiErrors from "../../../api/errors/index.js";
 import { TTSRequest } from "./requests/TTSRequest.js";
 import { serializeTtsRequest } from "./serialize.js";
 import { checkingModel } from "../deprecatedModels.js";
-import { toFishAudioError } from "../../errors/toFishAudioError.js";
-import { checkBodyFieldOptions } from "../../../http/extraFields.js";
+import { HttpClient } from "../../../http/HttpClient.js";
+import type { HttpClientOptions } from "../../../http/types.js";
+import { writeOptions } from "../sendWrite.js";
 
 /**
  * TTS model, sent as the `model` request header.
@@ -46,9 +48,9 @@ export declare namespace TextToSpeech {
     }
 
     export interface RequestOptions {
-        /** The maximum time to wait for a response in seconds. */
+        /** The maximum time to wait for the response headers in seconds. Defaults to the client's, else 240. */
         timeoutInSeconds?: number;
-        /** The number of times to retry the request. Defaults to 2. */
+        /** The number of times to retry the request. Defaults to the client's, else 2. */
         maxRetries?: number;
         /** A hook to abort the request. */
         abortSignal?: AbortSignal;
@@ -68,16 +70,23 @@ export declare namespace TextToSpeech {
 
 export class TextToSpeech {
     protected readonly _options: TextToSpeech.Options;
+    private readonly _http: HttpClient;
 
     constructor(_options: TextToSpeech.Options = {}) {
         this._options = _options;
         handleRejectionsLater(_options.headers, _options.apiKey);
+        // The client passes all its options, so its timeoutInSeconds and maxRetries apply here.
+        this._http = new HttpClient(_options as HttpClientOptions);
     }
 
     /**
-     * Converts text into speech using a voice of your choice and returns audio.
+     * Converts text into speech using a voice of your choice and returns audio, as a stream that starts when
+     * the response headers arrive. The timeout ends then; after it, `abortSignal` stops the stream.
+     * Sent again after 408, 429 or 5xx, but not after a lost connection or a timeout before a status arrives.
      * @throws {@link errors.FishAudioError} or a subclass: one per HTTP status (such as {@link apiErrors.NotFoundError}),
-     * {@link errors.FishAudioTimeoutError} on a timeout.
+     * {@link errors.FishAudioConnectionError} when the connection fails, {@link errors.FishAudioTimeoutError} on a timeout.
+     * Reading the stream throws a `FishAudioError` (a `FishAudioConnectionError` for a lost connection) with the
+     * runtime's error as `cause`, when it is aborted or breaks off.
      */
     public convert(
         request: TTSRequest,
@@ -92,45 +101,51 @@ export class TextToSpeech {
         request: TTSRequest,
         requestOptions?: TextToSpeech.RequestOptions,
     ): Promise<core.WithRawResponse<ReadableStream<Uint8Array>>> {
-        handleRejectionsLater(requestOptions?.headers);
-        checkBodyFieldOptions(requestOptions);
-        const _authHeader = authorizationHeader(requestOptions?.apiKey, this._options?.apiKey);
-
-        let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
-            this._options?.headers,
-            mergeOnlyDefinedHeaders({
-                Authorization: _authHeader,
-                model: backend,
-            }),
-            requestOptions?.headers,
-        );
-
-        _headers = checkingModel("tts", _headers);
-        const body = await serializeTtsRequest(request, requestOptions?.additionalBodyParameters);
-
-        const _response = await core.fetcher<ReadableStream<Uint8Array>>({
-            url: core.url.join(
-                (await core.Supplier.get(this._options.baseUrl)) ??
-                    (await core.Supplier.get(this._options.environment)) ??
-                    environments.FishAudioEnvironment.Production,
-                `v1/tts`,
-            ),
-            method: "POST",
-            headers: _headers,
-            contentType: "application/msgpack",
-            queryParameters: {  ...requestOptions?.queryParams },
-            requestType: "bytes",
-            body: body,
-            responseType: "streaming",
-            timeoutMs: requestOptions?.timeoutInSeconds != null ? requestOptions.timeoutInSeconds * 1000 : 240000,
-            ...(requestOptions?.maxRetries != null ? { maxRetries: requestOptions.maxRetries } : {}),
-            ...(requestOptions?.abortSignal != null ? { abortSignal: requestOptions.abortSignal } : {}),
-        });
-        if (_response.ok) {
-            return { data: _response.body, rawResponse: _response.rawResponse };
+        const { additionalBodyParameters, ...options } = writeOptions(requestOptions, false);
+        // Read now, once, as before: what the caller changes after the call, while
+        // the body is encoded, is not sent, and a header getter is read once.
+        if (options.headers !== undefined) {
+            options.headers = { ...options.headers };
         }
+        if (options.queryParams !== undefined) {
+            options.queryParams = { ...options.queryParams };
+        }
+        const model = this.modelHeader(backend, options.headers);
+        // The extra fields go into the MessagePack body before it is packed; the core sends its bytes as they are.
+        const data = await serializeTtsRequest(request, additionalBodyParameters);
+        // Sent again on 408, 429 and 5xx, as it always was (decision D1), waiting as the response headers say,
+        // but not after a lost connection or a timeout before a status arrives.
+        return this._http
+            .stream(
+                {
+                    method: "POST",
+                    path: "/v1/tts",
+                    raw: { contentType: "application/msgpack", data },
+                    // Last, so that it replaces a model header of the call in any spelling.
+                    headers: { model },
+                    retry: "status",
+                },
+                options,
+            )
+            .withRawResponse();
+    }
 
-        throw toFishAudioError(_response.error, _response.rawResponse, "POST /v1/tts");
+    /**
+     * The `model` header, as before: `backend`, unless the call's headers set one
+     * (`null` sends none), read when the request is sent. A deprecated model gets
+     * its notice then.
+     */
+    private modelHeader(
+        backend: Backends,
+        callHeaders: TextToSpeech.RequestOptions["headers"],
+    ): () => Promise<string | null | undefined> {
+        const headers: core.Fetcher.Args["headers"] = mergeHeaders(
+            this._options.headers,
+            mergeOnlyDefinedHeaders({ model: backend }),
+            callHeaders,
+        );
+        const checked = checkingModel("tts", headers).model;
+        return async () => (await EndpointSupplier.get(checked, { endpointMetadata: {} })) as string | null | undefined;
     }
 
     // /**
