@@ -33,6 +33,19 @@ import { FishAudioClient } from "fish-audio";
 const fishAudio = new FishAudioClient({apiKey: "your_api_key", baseUrl: "https://your-proxy-domain"});
 ```
 
+The last argument of an HTTP call takes its options, such as `timeoutInSeconds`, `abortSignal`, `headers` and `queryParams`. `additionalBodyParameters` adds top-level fields to the request body, such as one this version of the SDK does not have yet; each replaces the SDK's field of that name. The names are those of the ElevenLabs SDK, so request options written for it keep working; its `stream` option has no counterpart here, and `client.agents` calls that create or change something take no `maxRetries`, since they are sent once (except `calls.create`, which is sent again with its idempotency key):
+
+```typescript
+const audio = await fishAudio.textToSpeech.convert({ text: "Hello!" }, "s3-pro", {
+    timeoutInSeconds: 60,
+    additionalBodyParameters: { new_field: true },
+});
+```
+
+In an upload (`speechToText.convert()`, `voices.ivc.create()`, `voices.update()`, and the uploads of `fishAudio.agents`) each field is a form field: a `File` or `Blob` as a file, a string, number or boolean as text; any other value throws a `TypeError` before anything is read or sent, and a `null` field leaves the SDK's field as it is. In a JSON or MessagePack body a `null` field is sent as null. A call that sends no body, such as `voices.get()` or `agents.delete()`, ignores the option, and so does any GET or HEAD; `additionalBodyParameters: null` changes nothing.
+
+Only `fishAudio.agents` and `fishAudio.request()` also take `bodyParams`, the SDK's own name for the same option; there `additionalBodyParameters` does what `bodyParams` does, except as in the ElevenLabs SDK: a call without a body and a GET or HEAD ignore it, and a JSON body that is not an object, such as an array, is sent unchanged. In a form, a `null` field leaves the form's field as it is, where `bodyParams` removes it, and a value that cannot be sent throws a `TypeError`. The other calls take only `additionalBodyParameters`. Passing both names to one call throws a `TypeError` before anything is sent.
+
 ### Text to Speech
 
 `convert` takes an optional second argument for the model name. It defaults to `"s3-pro"`; pass any other supported name when you need it, for example `"s2.1-pro"` to keep the previous default.
@@ -800,7 +813,7 @@ try {
 - **Node's fetch stops waiting after 300 s**, whatever `timeoutInSeconds` says: 300 s without response headers, or without more of the body, ends the call with `FishAudioTimeoutError`. This can cut `tools.test` short, which may take up to 330 s. To wait longer, raise Node's limits with the `undici` package: `setGlobalDispatcher(new Agent({ headersTimeout: 600_000, bodyTimeout: 600_000 }))`.
 - **`undefined` is left out, `null` is sent** in a JSON body. In a query or an upload, both are left out.
 - **Types** are in one namespace: `import type { agents } from "fish-audio"`, then `agents.AgentConfig`. Where the API has a list of values, most types also take any other string, so that new values work; a wrong one in a body is answered with a 422 that names the field (`error.errors`).
-- **An endpoint or field your version does not have yet**: `fishAudio.request("GET", "/v1/new/endpoint")`, and `queryParams` and `bodyParams` in the last argument of a call.
+- **An endpoint or field your version does not have yet**: `fishAudio.request("GET", "/v1/new/endpoint")`, and `queryParams` and `bodyParams` in the last argument of a call of `fishAudio.agents` or `fishAudio.request()` (`additionalBodyParameters`, its name in the ElevenLabs SDK, works there too). The other calls take `additionalBodyParameters` only.
 
 The [Agents guide](https://docs.fish.audio/agents/overview) on docs.fish.audio explains prompts, voices, tools, knowledge and phone numbers, with every option of the API.
 

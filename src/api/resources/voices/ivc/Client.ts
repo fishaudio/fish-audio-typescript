@@ -7,6 +7,7 @@ import { ModelEntity } from "../types/ModelEntity.js";
 import { ModelCreateRequest } from "./requests/ModelCreateRequest.js";
 import { appendList } from "../appendList.js";
 import { jsonObject, toFishAudioError } from "../../../errors/toFishAudioError.js";
+import { checkBodyFieldOptions } from "../../../../http/extraFields.js";
 
 export declare namespace Ivc {
     export interface Options {
@@ -32,6 +33,12 @@ export declare namespace Ivc {
         queryParams?: Record<string, unknown>;
         /** Additional headers to include in the request. */
         headers?: Record<string, string | core.Supplier<string | null | undefined> | null | undefined>;
+        /**
+         * Top-level fields to add to the upload, such as one this version of the SDK does not have yet,
+         * each replacing a field of its name: a `File` or `Blob` as a file, a string, number or boolean as text.
+         * Any other object throws a `TypeError`. Named as in the ElevenLabs SDK; this call takes no `bodyParams`.
+         */
+        additionalBodyParameters?: Record<string, unknown> | undefined;
     }
 }
 
@@ -71,6 +78,7 @@ export class Ivc {
         requestOptions?: Ivc.RequestOptions,
     ): Promise<core.WithRawResponse<ModelEntity>> {
         handleRejectionsLater(requestOptions?.headers);
+        checkBodyFieldOptions(requestOptions, true);
         const _request = await core.newFormData();
         _request.append("type", request.type ?? "tts");
         _request.append("title", request.title);
@@ -103,6 +111,9 @@ export class Ivc {
             _request.append("enhance_audio_quality", request.enhance_audio_quality.toString());
         }
 
+        if (requestOptions?.additionalBodyParameters != null) {
+            _request.setFields(requestOptions.additionalBodyParameters);
+        }
         const _maybeEncodedRequest = await _request.getRequest();
         const _authHeader = authorizationHeader(requestOptions?.apiKey, this._options?.apiKey);
 

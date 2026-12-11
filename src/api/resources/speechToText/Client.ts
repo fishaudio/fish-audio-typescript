@@ -7,6 +7,7 @@ import { STTRequest } from "./requests/STTRequest.js";
 import { checkingModel } from "../deprecatedModels.js";
 import { STTResponse } from "./types/STTResponse.js";
 import { jsonObject, toFishAudioError } from "../../errors/toFishAudioError.js";
+import { checkBodyFieldOptions } from "../../../http/extraFields.js";
 
 export declare namespace SpeechToText {
     export interface Options {
@@ -32,6 +33,12 @@ export declare namespace SpeechToText {
         queryParams?: Record<string, unknown>;
         /** Additional headers to include in the request. */
         headers?: Record<string, string | core.Supplier<string | null | undefined> | null | undefined>;
+        /**
+         * Top-level fields to add to the upload, such as one this version of the SDK does not have yet,
+         * each replacing a field of its name: a `File` or `Blob` as a file, a string, number or boolean as text.
+         * Any other object throws a `TypeError`. Named as in the ElevenLabs SDK; this call takes no `bodyParams`.
+         */
+        additionalBodyParameters?: Record<string, unknown> | undefined;
     }
 }
 
@@ -80,6 +87,7 @@ export class SpeechToText {
         requestOptions?: SpeechToText.RequestOptions,
     ): Promise<core.WithRawResponse<STTResponse>> {
         handleRejectionsLater(requestOptions?.headers);
+        checkBodyFieldOptions(requestOptions, true);
         const _request = await core.newFormData();
         await _request.appendFile("audio", request.audio);
 
@@ -115,6 +123,9 @@ export class SpeechToText {
             _request.append("keyterms", term);
         }
 
+        if (requestOptions?.additionalBodyParameters != null) {
+            _request.setFields(requestOptions.additionalBodyParameters);
+        }
         const _maybeEncodedRequest = await _request.getRequest();
         const _authHeader = authorizationHeader(requestOptions?.apiKey, this._options?.apiKey);
 

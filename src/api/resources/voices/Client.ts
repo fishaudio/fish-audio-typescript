@@ -15,6 +15,7 @@ import { fillPath } from "../../../http/guards.js";
 import { jsonObject, toFishAudioError } from "../../errors/toFishAudioError.js";
 import { HttpClient } from "../../../http/HttpClient.js";
 import type { HttpClientOptions } from "../../../http/types.js";
+import { checkBodyFieldOptions } from "../../../http/extraFields.js";
 
 export declare namespace Voices {
     export interface Options {
@@ -40,6 +41,13 @@ export declare namespace Voices {
         queryParams?: Record<string, unknown>;
         /** Additional headers to include in the request. */
         headers?: Record<string, string | core.Supplier<string | null | undefined> | null | undefined>;
+        /**
+         * Top-level fields to add to the upload of `update()`, such as one this version of the SDK does not have yet,
+         * each replacing a field of its name: a `File` or `Blob` as a file, a string, number or boolean as text.
+         * Any other object throws a `TypeError`. Ignored by `search()`, `get()` and `delete()`, which send no body.
+         * Named as in the ElevenLabs SDK; these calls take no `bodyParams`.
+         */
+        additionalBodyParameters?: Record<string, unknown> | undefined;
     }
 }
 
@@ -136,6 +144,7 @@ export class Voices {
         requestOptions?: Voices.RequestOptions,
     ): Promise<core.WithRawResponse<DeleteVoiceResponse>> {
         handleRejectionsLater(requestOptions?.headers);
+        checkBodyFieldOptions(requestOptions);
         const _authHeader = authorizationHeader(requestOptions?.apiKey, this._options?.apiKey);
 
         let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
@@ -200,6 +209,7 @@ export class Voices {
         requestOptions?: Voices.RequestOptions,
     ): Promise<core.WithRawResponse<UpdateVoiceResponse>> {
         handleRejectionsLater(requestOptions?.headers);
+        checkBodyFieldOptions(requestOptions, true);
         const _request = await core.newFormData();
         if (request.title != null) {
             _request.append("title", request.title);
@@ -221,6 +231,9 @@ export class Voices {
             appendList(_request, "tags", request.tags);
         }
 
+        if (requestOptions?.additionalBodyParameters != null) {
+            _request.setFields(requestOptions.additionalBodyParameters);
+        }
         const _maybeEncodedRequest = await _request.getRequest();
         const _authHeader = authorizationHeader(requestOptions?.apiKey, this._options?.apiKey);
 

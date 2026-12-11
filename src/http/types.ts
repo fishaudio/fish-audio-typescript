@@ -34,6 +34,12 @@ export interface RequestOptions {
     queryParams?: Record<string, unknown> | undefined;
     /** Top-level body fields to add, such as one this version of the SDK does not have yet. */
     bodyParams?: Record<string, unknown> | undefined;
+    /**
+     * Another name for `bodyParams`, the one the ElevenLabs SDK uses, except that a GET or HEAD ignores it and
+     * a JSON array body is sent unchanged. Pass one of the two. Only `client.agents` and `client.request()`
+     * take `bodyParams`; the other calls take only this name.
+     */
+    additionalBodyParameters?: Record<string, unknown> | undefined;
 }
 
 /** Options for a call that is sent again when the connection fails or the API answers 408, 429 or 5xx. */

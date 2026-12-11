@@ -45,6 +45,12 @@ export declare namespace FishAudioClient {
         queryParams?: Record<string, unknown>;
         /** Additional headers to include in the request. */
         headers?: Record<string, string | Supplier<string | null | undefined> | null | undefined>;
+        /**
+         * Top-level fields to add to the request body, each replacing a field of its name. Named as in the
+         * ElevenLabs SDK. A call that sends no body, and a GET or HEAD, ignores it; so does `null`. Only `client.agents` and `client.request()` also
+         * take `bodyParams`, the SDK's own name for it.
+         */
+        additionalBodyParameters?: Record<string, unknown> | undefined;
     }
 }
 
