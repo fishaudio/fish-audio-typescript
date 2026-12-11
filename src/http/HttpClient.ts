@@ -6,11 +6,12 @@ import { FishAudioConnectionError } from "../errors/FishAudioConnectionError.js"
 import { FishAudioError } from "../errors/FishAudioError.js";
 import { FishAudioTimeoutError } from "../errors/FishAudioTimeoutError.js";
 import { withResponse } from "../errors/httpErrorMessage.js";
-import { appendFormField, checkBodyFieldOptions, checkFormFields, type BodyFieldOptions } from "./extraFields.js";
+import { appendFormField, checkBodyFieldOptions, checkFormFields, setFormFields, type BodyFieldOptions } from "./extraFields.js";
 import { checkedHeader, fillPath } from "./guards.js";
 import { Page, PagePromise } from "./page.js";
 import { hideCredentials } from "./credentials.js";
 import { ResponsePromise, type RawResponse, type WithBody, type WithRawResponse } from "./response.js";
+import { encodeUpload } from "./upload.js";
 import type {
     HeaderValues,
     HttpClientOptions,
@@ -84,6 +85,12 @@ export class HttpClient {
         }
         const text = decode(body);
         const data = parseJson(text);
+        if (operation.anyJson) {
+            if (text !== "" && data === undefined) {
+                throw unexpected(operation, "a body that is not JSON", rawResponse, text);
+            }
+            return { data: data as T, rawResponse };
+        }
         if (operation.noContent && (text === "" || data !== undefined)) {
             return { data: undefined as T, rawResponse };
         }
@@ -107,14 +114,15 @@ export class HttpClient {
             }
         }
         checkBodyFieldOptions(options);
-        const call: Call = {
-            operation,
-            options,
-            path: fillPath(operation),
-            body: encodeBody(operation, options),
-            idempotencyKey: options.idempotencyKey,
-        };
-        const maxRetries = operation.retry === "never" ? 0 : (options.maxRetries ?? this.options.maxRetries ?? DEFAULT_MAX_RETRIES);
+        const path = fillPath(operation);
+        const body = operation.upload !== undefined ? await encodeUploadBody(operation, options) : encodeBody(operation, options);
+        const call: Call = { operation, options, path, body, idempotencyKey: options.idempotencyKey };
+        // A stream can be read once: a second attempt would send it empty.
+        const replayable = !(typeof ReadableStream !== "undefined" && body instanceof ReadableStream);
+        const maxRetries =
+            operation.retry === "never" || !replayable
+                ? 0
+                : (options.maxRetries ?? this.options.maxRetries ?? DEFAULT_MAX_RETRIES);
         for (let retries = 0; ; retries++) {
             try {
                 return await this.attempt(call);
@@ -260,6 +268,7 @@ export class HttpClient {
             this.options.headers,
             this.authorization(options.apiKey),
             options.headers,
+            operation.headers,
         );
         if (body instanceof FormData) {
             // `fetch` sets it, with the boundary.
@@ -323,7 +332,7 @@ interface Call {
     readonly operation: Operation;
     readonly options: IdempotentRequestOptions;
     readonly path: string;
-    readonly body: string | FormData | undefined;
+    readonly body: string | FormData | ReadableStream | undefined;
     idempotencyKey: string | undefined;
     baseUrl?: string;
     /** Whether an attempt so far may have reached the API: it got an answer, or failed after its connection opened. */
@@ -480,6 +489,26 @@ function encodeBody({ method, body, form }: Operation, options: BodyFieldOptions
     return JSON.stringify(extra === undefined ? body : { ...body, ...extra });
 }
 
+/**
+ * The form of an upload, part by part, with the fields of `additionalBodyParameters`
+ * (or `bodyParams`) each replacing every part of its name, added at the end, as
+ * the older calls did. They are checked before any file is read.
+ */
+async function encodeUploadBody(operation: Operation, options: BodyFieldOptions): Promise<FormData> {
+    if (operation.body !== undefined || operation.form !== undefined) {
+        throw new FishAudioError({ message: "Pass one of body, form and upload." });
+    }
+    const extra = options.bodyParams ?? options.additionalBodyParameters ?? undefined;
+    if (extra !== undefined) {
+        checkFormFields(extra);
+    }
+    const data = await encodeUpload(operation.upload ?? []);
+    if (extra !== undefined) {
+        setFormFields(data, extra);
+    }
+    return data;
+}
+
 function encodeForm(fields: Record<string, unknown>): FormData {
     const data = new FormData();
     for (const [name, value] of Object.entries(fields)) {
@@ -534,7 +563,7 @@ function retryDelay(error: unknown, { retry }: Operation, retries: number): numb
     }
     const { statusCode: status = 0, reason, retryAfter } = error;
     const retryable =
-        error instanceof FishAudioConnectionError ||
+        (error instanceof FishAudioConnectionError && retry !== "status") ||
         status === 408 ||
         status === 429 ||
         status >= 500 ||
