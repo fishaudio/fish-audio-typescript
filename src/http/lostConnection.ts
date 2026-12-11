@@ -7,8 +7,8 @@
  * - `create`: the write makes a new object with a new id, so sending it twice makes two.
  * - `update`: the same request twice gives the same result (tested against the API).
  * - `delete`: the second request of a delete that took effect answers 404 (tested against the API).
- * - `billed`: text to speech (`audio`) or speech to text (`transcript`): safe to send again, but billed again.
- * - `keyed`: the API runs the write once per `Idempotency-Key`. Said only when
+ * - `billed`: text to speech (`audio`) or speech to text (`transcript`): safe to send again, but it may be billed twice.
+ * - `keyed`: the API runs the write once per `Idempotency-Key` for 24 hours. Said only when
  *   the caller passed the key; with a key the SDK made, the caller cannot send
  *   the same one again, so the note is that of `other`.
  * - `other`: anything else, and anything not tested against the API.
@@ -110,11 +110,11 @@ export function lostNote(note: LostNote | undefined, endpoint: string, ownKey: b
             return " It may already be deleted; sending it again is safe, and returns 404 if it was.";
         case "billed":
             return tag.what === "audio"
-                ? " The API may have generated the audio; sending it again is safe, but it is billed again."
-                : " The API may have transcribed the audio; sending it again is safe, but it is billed again.";
+                ? " The API may have generated the audio; sending it again is safe, but may bill it twice."
+                : " The API may have transcribed the audio; sending it again is safe, but may bill it twice.";
         case "keyed":
             if (ownKey) {
-                return " Send it again with the same idempotency key: the API places the call once per key.";
+                return " Send it again with the same idempotency key within 24 hours: the API places the call once per key in that time.";
             }
             break;
     }

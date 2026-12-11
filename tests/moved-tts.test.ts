@@ -433,7 +433,7 @@ describe.each(CASES)("errors, against release 0.13.x: %s", (_case, options, requ
         expect(after).toBeInstanceOf(FishAudioTimeoutError);
         expect(before!.message).toBe("Timeout exceeded when calling POST /v1/tts.");
         expect(after!.message).toBe(
-            "POST /v1/tts did not answer within 0.2 s. Pass a larger timeoutInSeconds to wait longer. The API may have generated the audio; sending it again is safe, but it is billed again.",
+            "POST /v1/tts did not answer within 0.2 s. Pass a larger timeoutInSeconds to wait longer. The API may have generated the audio; sending it again is safe, but may bill it twice.",
         );
         expect(after!.rawResponse?.status).toBe(499);
         expect(before!.rawResponse?.status).toBe(499);
@@ -512,7 +512,7 @@ describe("textToSpeech.convert on the shared core", () => {
         const error = await tts(client()).catch((e: unknown) => e);
         expect(error).toBeInstanceOf(FishAudioConnectionError);
         expect((error as Error).message).toMatch(
-            /^Connection failed on POST \/v1\/tts: .*\. The API may have generated the audio; sending it again is safe, but it is billed again\.$/,
+            /^Connection failed on POST \/v1\/tts: .*\. The API may have generated the audio; sending it again is safe, but may bill it twice\.$/,
         );
         expect((error as FishAudioError).rawResponse?.status).toBe(0);
         expect(seen).toHaveLength(1);

@@ -23,9 +23,9 @@ const SENTENCE = {
     createTool: "The API may have created the tool: list your tools before you create it again, or you may get two.",
     update: "The API may have applied the change; sending it again is safe.",
     delete: "It may already be deleted; sending it again is safe, and returns 404 if it was.",
-    billedAudio: "The API may have generated the audio; sending it again is safe, but it is billed again.",
-    billedTranscript: "The API may have transcribed the audio; sending it again is safe, but it is billed again.",
-    keyed: "Send it again with the same idempotency key: the API places the call once per key.",
+    billedAudio: "The API may have generated the audio; sending it again is safe, but may bill it twice.",
+    billedTranscript: "The API may have transcribed the audio; sending it again is safe, but may bill it twice.",
+    keyed: "Send it again with the same idempotency key within 24 hours: the API places the call once per key in that time.",
     other: (endpoint: string) => `The API may have processed ${endpoint}: check before you send it again.`,
 };
 

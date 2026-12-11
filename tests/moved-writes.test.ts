@@ -586,7 +586,7 @@ describe.each(BEHAVIOUR.map((write) => [write.name.split(":")[0]!, write] as con
         "voices.ivc.create": "The API may have created the voice: list your voices before you create it again, or you may get two.",
         "voices.update": "The API may have applied the change; sending it again is safe.",
         "voices.delete": "It may already be deleted; sending it again is safe, and returns 404 if it was.",
-        "speechToText.convert": "The API may have transcribed the audio; sending it again is safe, but it is billed again.",
+        "speechToText.convert": "The API may have transcribed the audio; sending it again is safe, but may bill it twice.",
     }[name]!;
     const client = (options: FishAudioClient.Options = {}) => new FishAudioClient({ apiKey: "key", baseUrl, ...options });
 
