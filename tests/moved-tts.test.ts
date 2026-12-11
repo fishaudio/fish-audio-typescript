@@ -547,6 +547,24 @@ describe("textToSpeech.convert on the shared core", () => {
         },
     );
 
+    it.each([
+        ["ERR_SSL_SSLV3_ALERT_HANDSHAKE_FAILURE", false],
+        ["ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION", false],
+        ["ERR_SSL_DECRYPTION_FAILED_OR_BAD_RECORD_MAC", true],
+        ["ERR_SSL_SSLV3_ALERT_BAD_RECORD_MAC", true],
+        ["ERR_TLS_INVALID_STATE", true],
+    ] as const)("an SSL error %s: the note that the API may have processed it is given: %s", async (code, noted) => {
+        const tls = Object.assign(new Error("ssl error"), { code });
+        vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("fetch failed", { cause: tls }))));
+        try {
+            const error = await tts(client({ baseUrl: "https://api.example" })).catch((e: unknown) => e);
+            expect(error).toBeInstanceOf(FishAudioConnectionError);
+            expect((error as Error).message.includes("may have processed")).toBe(noted);
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
     it("a connection that never opened (refused) gives no note that the API may have processed it", async () => {
         const closed = createServer();
         await new Promise<void>((resolve) => closed.listen(0, "127.0.0.1", resolve));

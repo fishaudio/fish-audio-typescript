@@ -841,11 +841,22 @@ function notConnected(error: { code?: unknown; message?: unknown } | undefined):
 
 /** A code of a connection that was not made, or whose TLS certificate check failed before anything was sent. */
 function notConnectedCode(code: unknown): boolean {
-    return typeof code === "string" && (NOT_CONNECTED.has(code) || TLS_CERTIFICATE.test(code) || TLS_HANDSHAKE.test(code));
+    return typeof code === "string" && (NOT_CONNECTED.has(code) || TLS_CERTIFICATE.test(code) || TLS_HANDSHAKE.has(code));
 }
 
-/** OpenSSL's and Node's codes for a TLS handshake that failed, such as ERR_SSL_WRONG_VERSION_NUMBER. */
-const TLS_HANDSHAKE = /^ERR_(SSL|TLS)_/;
+/**
+ * OpenSSL's reasons (as Node's `ERR_SSL_` codes) that only a TLS handshake gives:
+ * the version could not be agreed, or the other side sent the handshake_failure
+ * or protocol_version alert, which TLS sends only during the handshake. Every
+ * other SSL code keeps the note: it may come after the request was written.
+ */
+const TLS_HANDSHAKE = new Set([
+    "ERR_SSL_WRONG_VERSION_NUMBER",
+    "ERR_SSL_UNSUPPORTED_PROTOCOL",
+    "ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION",
+    "ERR_SSL_SSLV3_ALERT_HANDSHAKE_FAILURE",
+    "ERR_SSL_NO_PROTOCOLS_AVAILABLE",
+]);
 
 /** Node's codes for a certificate the TLS handshake refused. */
 const TLS_CERTIFICATE = /^(CERT_|ERR_TLS_CERT|DEPTH_ZERO_SELF_SIGNED_CERT$|SELF_SIGNED_CERT_IN_CHAIN$|UNABLE_TO_)/;
