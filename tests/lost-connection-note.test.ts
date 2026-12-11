@@ -12,7 +12,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { join } from "node:path";
+import { join, relative, sep } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { HttpClient } from "../src/http/HttpClient.js";
 import { AGENT_WRITE_NOTES, lostNote, type LostNote } from "../src/http/lostConnection.js";
@@ -269,7 +269,8 @@ describe("the operation list: every write has its note", () => {
                 else if (entry.name.endsWith(".ts")) files.push(path);
             }
         };
-        walk(join(import.meta.dirname, "../src"));
+        const source = join(import.meta.dirname, "../src");
+        walk(source);
         const counted: Record<string, [number, number]> = {};
         for (const file of files) {
             const code = readFileSync(file, "utf8")
@@ -278,7 +279,7 @@ describe("the operation list: every write has its note", () => {
                 .join("\n");
             const writes = [...code.matchAll(/\bmethod: (?!"GET"|string\b)("\w+"|\w+)[,\s]/g)].length;
             const notes = [...code.matchAll(/\blost: \{/g)].length;
-            if (writes > 0 || notes > 0) counted[file.slice(file.indexOf("/src/") + 1)] = [writes, notes];
+            if (writes > 0 || notes > 0) counted[`src/${relative(source, file).split(sep).join("/")}`] = [writes, notes];
         }
         expect(counted).toEqual({
             "src/api/resources/speechToText/Client.ts": [1, 1],
