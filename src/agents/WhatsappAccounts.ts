@@ -23,6 +23,7 @@ export class WhatsappAccounts {
                 method: "GET",
                 path: "/v1/agent/whatsapp-accounts",
                 retry: "read",
+                sensitive: [["accounts", "*", "phone_numbers", "*", "termination_headers"]],
             },
             "accounts",
             options,
@@ -69,6 +70,7 @@ export class WhatsappAccounts {
                 path: "/v1/agent/whatsapp-accounts",
                 body: request,
                 retry: "never",
+                sensitive: [["phone_numbers", "*", "termination_headers"]],
             },
             options,
         );
@@ -91,6 +93,7 @@ export class WhatsappAccounts {
                 path: "/v1/agent/whatsapp-accounts/{account_id}",
                 pathParams: { account_id: accountId },
                 retry: "read",
+                sensitive: [["phone_numbers", "*", "termination_headers"]],
             },
             options,
         );

@@ -59,6 +59,7 @@ export class Tools {
                 path: "/v1/agent/tools",
                 body: request,
                 retry: "never",
+                sensitive: [["headers", "*", "value"]],
             },
             options,
         );
@@ -76,6 +77,7 @@ export class Tools {
                 path: "/v1/agent/tools/{tool_id}",
                 pathParams: { tool_id: toolId },
                 retry: "read",
+                sensitive: [["headers", "*", "value"]],
             },
             options,
         );
@@ -110,6 +112,7 @@ export class Tools {
                 pathParams: { tool_id: toolId },
                 body: request,
                 retry: "never",
+                sensitive: [["headers", "*", "value"]],
             },
             options,
         );
@@ -169,6 +172,7 @@ export class Tools {
                 body: request,
                 retry: "never",
                 timeoutInSeconds: 330,
+                sensitive: [["response_headers"]],
             },
             options,
         );

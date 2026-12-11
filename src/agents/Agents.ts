@@ -330,6 +330,7 @@ export class Agents {
                 pathParams: { agent_id: agentId },
                 body: request,
                 retry: "never",
+                sensitive: [["config", "conversation", "transfer_destinations", "*", "headers"], ["config", "llm", "custom", "headers"], ["config", "llm", "fallback", "models", "*", "custom", "headers"]],
             },
             options,
         );

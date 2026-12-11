@@ -3,6 +3,12 @@
 All notable changes to the `fish-audio` npm package are listed here.
 This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a minor version may contain breaking changes; they are listed under "Upgrade notes".
 
+## [Unreleased]
+
+### Fixes
+
+- **Header values in Agent API responses show as `**********` when the response is printed in Node; the header names stay readable.** A custom LLM's `headers` and a SIP transfer's `headers` in `agents.config.get()`, `agents.config.update()`, `agents.publish()` and `agents.versions.get()`; a number's `termination_headers` in `agents.phoneNumbers.*` and `agents.whatsappAccounts.*`; the readable `value` of a webhook tool's headers in `agents.tools.create()`, `get()` and `update()`; and the `response_headers` of `agents.tools.test()`. The API returns these as stored, so a value such as an `x-vercel-protection-bypass` or `Authorization` header was printed in full. A template's config in `agents.templates.get()` masks `api_key`, `auth_password`, webhook `secret` and `headers` too (a template never holds them). Reading the field and `JSON.stringify` still give the value. ([#PR](https://github.com/fishaudio/fish-audio-typescript/pull/PR))
+
 ## [0.13.0] - 2026-12-11
 
 ### Features

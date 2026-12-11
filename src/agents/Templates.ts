@@ -50,6 +50,7 @@ export class Templates {
                 path: "/v1/agent/templates/{key}",
                 pathParams: { key: key },
                 retry: "read",
+                sensitive: [["content", "*", "config", "conversation", "transfer_destinations", "*", "headers"], ["content", "*", "config", "conversation", "transfer_destinations", "*", "auth_password"], ["content", "*", "config", "webhooks", "conversation_init", "secret"], ["content", "*", "config", "webhooks", "post_call", "*", "secret"], ["content", "*", "config", "llm", "custom", "api_key"], ["content", "*", "config", "llm", "custom", "headers"], ["content", "*", "config", "llm", "fallback", "models", "*", "custom", "api_key"], ["content", "*", "config", "llm", "fallback", "models", "*", "custom", "headers"]],
             },
             options,
         );
