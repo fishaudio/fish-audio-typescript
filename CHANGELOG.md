@@ -3,7 +3,7 @@
 All notable changes to the `fish-audio` npm package are listed here.
 This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a minor version may contain breaking changes; they are listed under "Upgrade notes".
 
-## [Unreleased]
+## [0.13.1] - 2026-12-11
 
 ### Fixes
 
@@ -269,6 +269,7 @@ All for `user.get_package()`, `user.get_api_credit()`, `voices.get()` and `voice
 
 - Default TTS model `s2-pro` in the source; the package published to npm sends `s1`.
 
+[0.13.1]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.13.0...v0.13.1
 [0.13.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.10.0...v0.11.0
