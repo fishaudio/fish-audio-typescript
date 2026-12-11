@@ -134,7 +134,7 @@ export class HttpClient {
         if (options.idempotencyKey !== undefined) {
             headers.delete("idempotency-key");
         }
-        const call: Call = { operation, options, path, body, headers, query: pairs.join("&"), idempotencyKey: options.idempotencyKey };
+        const call: Call = { operation, options, path, body, headers, query: pairs.join("&"), idempotencyKey: options.idempotencyKey, answered: new WeakSet() };
         // A stream can be read once: a second attempt would send it empty.
         const replayable = !(typeof ReadableStream !== "undefined" && body instanceof ReadableStream);
         const maxRetries =
@@ -145,7 +145,7 @@ export class HttpClient {
             try {
                 return await this.attempt(call);
             } catch (error) {
-                const delay = retries < maxRetries ? retryDelay(error, operation, retries) : undefined;
+                const delay = retries < maxRetries ? retryDelay(error, call, retries) : undefined;
                 // A status that has arrived is reported, also when the caller has aborted since.
                 if (delay === undefined || options.abortSignal?.aborted) {
                     throw error;
@@ -168,7 +168,7 @@ export class HttpClient {
             throw withResponse(new FishAudioError({ message }), response.status, errorBody(body, response.headers), rawResponse);
         }
         if (!response.ok) {
-            throw answered(withResetWait(statusError(response.status, errorBody(body, response.headers), rawResponse, readError)));
+            throw answered(call, withResetWait(statusError(response.status, errorBody(body, response.headers), rawResponse, readError)));
         }
         return { rawResponse, body };
     }
@@ -258,7 +258,7 @@ export class HttpClient {
                 );
             }
             if (sending) {
-                throw answered(withStandIn(
+                throw answered(call, withStandIn(
                     new FishAudioConnectionError(`Connection failed on ${endpoint(operation)}: ${describe(cause)}.${check}`, cause),
                 ));
             }
@@ -343,6 +343,8 @@ interface Call {
     readonly query: string;
     idempotencyKey: string | undefined;
     baseUrl?: string;
+    /** The errors of this call's attempts that may lead to another attempt (see `answered`). */
+    readonly answered: WeakSet<FishAudioError>;
     /** Whether an attempt so far may have reached the API: it got an answer, or failed after its connection opened. */
     mayHaveReached?: boolean;
 }
@@ -561,21 +563,21 @@ function invalidUrl(error: unknown): boolean {
 }
 
 /**
- * The errors of an attempt that the API answered with a status, or whose
- * connection failed after it opened: the only ones that can lead to another
- * attempt. An error raised while preparing a request, such as one a header
- * function throws, ends the call, whatever its `statusCode`.
+ * Marks an error of one of this call's attempts that the API answered with a
+ * status, or whose connection failed after it opened: the only errors that can
+ * lead to another attempt. They are kept per call, so an error raised while
+ * preparing a request, such as one a header function throws (also an error of
+ * another call it made), ends the call, whatever its `statusCode`.
  */
-const attemptErrors = new WeakSet<FishAudioError>();
-
-function answered<E extends FishAudioError>(error: E): E {
-    attemptErrors.add(error);
+function answered<E extends FishAudioError>(call: Call, error: E): E {
+    call.answered.add(error);
     return error;
 }
 
 /** How long to wait before sending again, in milliseconds; `undefined` when it must not be sent again. */
-function retryDelay(error: unknown, { retry }: Operation, retries: number): number | undefined {
-    if (!(error instanceof FishAudioError) || !attemptErrors.has(error)) {
+function retryDelay(error: unknown, call: Call, retries: number): number | undefined {
+    const { retry } = call.operation;
+    if (!(error instanceof FishAudioError) || !call.answered.has(error)) {
         return undefined;
     }
     if (error.cause instanceof FishAudioTimeoutError) {
@@ -692,9 +694,36 @@ function causeCode(error: unknown): unknown {
  * (Node's `autoSelectFamily`), the cause is an `AggregateError` of one error per address.
  */
 function neverConnected(error: unknown): boolean {
+    if (refusedByFetch(error)) {
+        return true;
+    }
     const cause = error instanceof Error ? error.cause : undefined;
     const errors = cause instanceof AggregateError ? cause.errors : [cause];
-    return errors.length > 0 && errors.every((e) => NOT_CONNECTED.has((e as { code?: unknown } | undefined)?.code as string));
+    return errors.length > 0 && errors.every((e) => notConnectedCode((e as { code?: unknown } | undefined)?.code));
+}
+
+/** A code of a connection that was not made, or whose TLS certificate check failed before anything was sent. */
+function notConnectedCode(code: unknown): boolean {
+    return typeof code === "string" && (NOT_CONNECTED.has(code) || TLS_CERTIFICATE.test(code));
+}
+
+/** Node's codes for a certificate the TLS handshake refused. */
+const TLS_CERTIFICATE = /^(CERT_|ERR_TLS_CERT|DEPTH_ZERO_SELF_SIGNED_CERT$|SELF_SIGNED_CERT_IN_CHAIN$|UNABLE_TO_)/;
+
+/**
+ * Whether `fetch` refused the request itself, before any connection: a TypeError
+ * other than "fetch failed" (such as credentials in the URL), or "fetch failed"
+ * for an unknown scheme or a port it does not allow.
+ */
+function refusedByFetch(error: unknown): boolean {
+    if (!(error instanceof TypeError)) {
+        return false;
+    }
+    if (error.message !== "fetch failed") {
+        return true;
+    }
+    const cause = error.cause as { message?: unknown; code?: unknown } | undefined;
+    return cause?.code === undefined && (cause?.message === "unknown scheme" || cause?.message === "bad port");
 }
 
 /** What was missing when a limit of Node's fetch itself ended the request; `undefined` for another failure. */
@@ -712,8 +741,13 @@ function nodeTimeout(error: unknown): string | undefined {
 /** `fetch` says only "fetch failed"; what went wrong is in its cause. */
 function describe(error: unknown): string {
     if (!(error instanceof Error)) {
-        return String(error);
+        return withoutUserInfo(String(error));
     }
     const inner = error.cause instanceof Error ? error.cause.message || (error.cause as { code?: string }).code : undefined;
-    return inner ? `${error.message} (${inner})` : error.message;
+    return withoutUserInfo(inner ? `${error.message} (${inner})` : error.message);
+}
+
+/** A URL's user and password (`https://user:secret@host`) shown as `***`: error messages end up in logs. */
+function withoutUserInfo(text: string): string {
+    return text.replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/?#@]*@/gi, "$1***@");
 }

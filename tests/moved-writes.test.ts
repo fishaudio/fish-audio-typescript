@@ -9,7 +9,8 @@
  * `maxRetries` apply, and a redirect is refused.
  *
  * The functions under "Release 0.13.0" are the four methods as they were on
- * main (67183e4), unchanged but for `this`; they still run on the Fern fetcher
+ * main (67183e4), unchanged but for `this` and the `HttpResponsePromise` they
+ * were wrapped in (awaited or caught the same); they still run on the Fern fetcher
  * and its form wrapper, which this stage does not touch. With the four methods
  * of main in place of the moved ones, every parity test here passes as well.
  */
@@ -22,7 +23,7 @@ import { Readable } from "node:stream";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as environments from "../src/environments.js";
 import * as core from "../src/core/index.js";
-import { authorizationHeader, mergeHeaders, mergeOnlyDefinedHeaders } from "../src/core/headers.js";
+import { authorizationHeader, handleRejectionsLater, mergeHeaders, mergeOnlyDefinedHeaders } from "../src/core/headers.js";
 import { jsonObject, toFishAudioError } from "../src/api/errors/toFishAudioError.js";
 import { checkingModel } from "../src/api/resources/deprecatedModels.js";
 import { fillPath } from "../src/http/guards.js";
@@ -144,6 +145,7 @@ const mainLimits = (requestOptions?: Options) => ({
 /** `voices.ivc.create()` of release 0.13.0. */
 async function mainIvcCreate(clientOptions: FishAudioClient.Options, request: any, requestOptions?: Options): Promise<Raw> {
     const options = mainOptions(clientOptions);
+    handleRejectionsLater(requestOptions?.headers);
     checkBodyFieldOptions(requestOptions, true);
     const _request = await core.newFormData();
     _request.append("type", request.type ?? "tts");
@@ -179,6 +181,7 @@ async function mainIvcCreate(clientOptions: FishAudioClient.Options, request: an
 /** `voices.update()` of release 0.13.0. */
 async function mainUpdate(clientOptions: FishAudioClient.Options, voiceId: string, request: any, requestOptions?: Options): Promise<Raw> {
     const options = mainOptions(clientOptions);
+    handleRejectionsLater(requestOptions?.headers);
     checkBodyFieldOptions(requestOptions, true);
     const _request = await core.newFormData();
     if (request.title != null) _request.append("title", request.title);
@@ -207,6 +210,7 @@ async function mainUpdate(clientOptions: FishAudioClient.Options, voiceId: strin
 /** `voices.delete()` of release 0.13.0. */
 async function mainDelete(clientOptions: FishAudioClient.Options, voiceId: string, requestOptions?: Options): Promise<Raw> {
     const options = mainOptions(clientOptions);
+    handleRejectionsLater(requestOptions?.headers);
     checkBodyFieldOptions(requestOptions);
     const _response = await core.fetcher({
         url: await mainUrl(options, fillPath({ path: "/model/{voice_id}", pathParams: { voice_id: voiceId } })),
@@ -224,6 +228,7 @@ async function mainDelete(clientOptions: FishAudioClient.Options, voiceId: strin
 /** `speechToText.convert()` of release 0.13.0. */
 async function mainConvert(clientOptions: FishAudioClient.Options, request: any, requestOptions?: Options): Promise<Raw> {
     const options = mainOptions(clientOptions);
+    handleRejectionsLater(requestOptions?.headers);
     checkBodyFieldOptions(requestOptions, true);
     const _request = await core.newFormData();
     await _request.appendFile("audio", request.audio);
@@ -953,5 +958,126 @@ describe("after review: what decides another attempt", () => {
         } finally {
             vi.unstubAllGlobals();
         }
+    });
+});
+
+describe("after the second review", () => {
+    it("an error of another call, thrown by a header function, ends this call: the write is not sent again", async () => {
+        reply = json(VOICE);
+        // The POST gets a 503; the header function's own call then gets a 503 too.
+        handlers = [(_q, r) => r.writeHead(503, { "Retry-After": "0" }).end(), (_q, r) => r.writeHead(503).end()];
+        const other = new FishAudioClient({ apiKey: "key", baseUrl });
+        let runs = 0;
+        const token = async () => {
+            runs++;
+            if (runs === 2) await other.user.get_api_credit({ maxRetries: 0 });
+            return "t";
+        };
+        const error = await new FishAudioClient({ apiKey: "key", baseUrl })
+            .voices.ivc.create({ title: "t", voices: [audioFile()] }, { headers: { "X-Token": token } })
+            .catch((e: unknown) => e);
+        expect(error).toMatchObject({ statusCode: 503 });
+        expect(seen.map((s) => s.method)).toEqual(["POST", "GET"]);
+        expect(runs).toBe(2);
+    });
+
+    it("a user and password in the base URL never appear in an error message", async () => {
+        const url = new URL(baseUrl);
+        const error = await new FishAudioClient({ apiKey: "key", baseUrl: `http://user:secret@${url.host}` })
+            .voices.delete("v1")
+            .catch((e: unknown) => e);
+        expect(error).toBeInstanceOf(FishAudioError);
+        expect((error as Error).message).not.toContain("secret");
+        expect((error as Error).message).toContain("http://***@");
+        expect((error as Error).message).not.toContain("may have processed");
+        expect(seen).toHaveLength(0);
+    });
+
+    it.each(["wss://api.example", "localhost:8080"])("a base URL fetch refuses (%s) gets no note that the API may have processed it", async (base) => {
+        const error = await new FishAudioClient({ apiKey: "key", baseUrl: base }).voices.delete("v1").catch((e: unknown) => e);
+        expect(error).toBeInstanceOf(FishAudioError);
+        expect((error as Error).message).not.toContain("may have processed");
+    });
+
+    it("a TLS certificate refused in the handshake gets no note that the API may have processed it", async () => {
+        const certificate = Object.assign(new Error("self-signed certificate"), { code: "DEPTH_ZERO_SELF_SIGNED_CERT" });
+        vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("fetch failed", { cause: certificate }))));
+        try {
+            const error = await new FishAudioClient({ apiKey: "key", baseUrl: "https://self-signed.example" })
+                .voices.delete("v1")
+                .catch((e: unknown) => e);
+            expect(error).toBeInstanceOf(FishAudioConnectionError);
+            expect((error as Error).message).not.toContain("may have processed");
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it("a connection lost after the request was sent keeps the note", async () => {
+        handlers = [drop];
+        const error = await new FishAudioClient({ apiKey: "key", baseUrl }).voices.delete("v1").catch((e: unknown) => e);
+        expect((error as Error).message).toContain("The API may have processed the request");
+    });
+});
+
+describe("after the second review, against release 0.13.0", () => {
+    it("a header function's error from another call: one POST, as before", async () => {
+        const runs: number[] = [];
+        for (const run of [
+            (o: Options) => mainIvcCreate({ apiKey: "key", baseUrl }, { title: "t", voices: [audioFile()] }, o),
+            (o: Options) => new FishAudioClient({ apiKey: "key", baseUrl }).voices.ivc.create({ title: "t", voices: [audioFile()] }, o),
+        ]) {
+            seen = [];
+            handlers = [(_q, r) => r.writeHead(503, { "Retry-After": "0" }).end(), (_q, r) => r.writeHead(503).end()];
+            const other = new FishAudioClient({ apiKey: "key", baseUrl });
+            let calls = 0;
+            const token = async () => {
+                calls++;
+                if (calls === 2) await other.user.get_api_credit({ maxRetries: 0 });
+                return "t";
+            };
+            // Release 0.13.0 wrapped it in a FishAudioError of its message; now it ends the call as it is.
+            await expect(run({ headers: { "X-Token": token } })).rejects.toThrow("HTTP 503");
+            runs.push(seen.filter((s) => s.method === "POST").length);
+        }
+        expect(runs).toEqual([1, 1]);
+    }, 15_000);
+
+    it("a base URL fetch refuses: no note, before or now", async () => {
+        const errors: unknown[] = [];
+        for (const run of [
+            () => mainDelete({ apiKey: "key", baseUrl: "wss://api.example" }, "v1"),
+            () => new FishAudioClient({ apiKey: "key", baseUrl: "wss://api.example" }).voices.delete("v1"),
+        ]) {
+            errors.push(await run().catch((e: unknown) => e));
+        }
+        for (const error of errors) {
+            expect(error).toBeInstanceOf(FishAudioError);
+            expect((error as Error).message).not.toContain("may have processed");
+        }
+    });
+
+    it("credentials in the base URL: release 0.13.0 put them in the message; now they are hidden", async () => {
+        const base = `http://user:secret@${new URL(baseUrl).host}`;
+        const old = await mainDelete({ apiKey: "key", baseUrl: base }, "v1").catch((e: unknown) => e);
+        const moved = await new FishAudioClient({ apiKey: "key", baseUrl: base }).voices.delete("v1").catch((e: unknown) => e);
+        expect((old as Error).message).toContain("user:secret@");
+        expect((moved as Error).message).not.toContain("secret");
+    });
+});
+
+describe("a baseUrl with a query, against release 0.13.0", () => {
+    it("keeps it the same without queryParams, and now joins queryParams after it with &", async () => {
+        const options = { apiKey: "key", baseUrl: `${baseUrl}/api?tenant=a` };
+        await mainDelete(options, "v1");
+        await new FishAudioClient(options).voices.delete("v1");
+        await mainDelete(options, "v1", { queryParams: { extra: 1 } });
+        await new FishAudioClient(options).voices.delete("v1", { queryParams: { extra: 1 } });
+        expect(seen.map((s) => s.url)).toEqual([
+            "/api/model/v1?tenant=a",
+            "/api/model/v1?tenant=a",
+            "/api/model/v1?tenant=a?extra=1",
+            "/api/model/v1?tenant=a&extra=1",
+        ]);
     });
 });

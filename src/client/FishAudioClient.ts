@@ -27,7 +27,8 @@ export declare namespace FishAudioClient {
         timeoutInSeconds?: number | undefined;
         /**
          * How many times `client.agents`, `client.user`, `client.voices`, `speechToText.convert()` and `client.request()` send a call
-         * again. Defaults to 2. `textToSpeech.convert()` takes its own with each call.
+         * again. Defaults to 2. `textToSpeech.convert()` takes its own with each call. Writes of `client.agents` (except
+         * `calls.create()`) and `client.request()` with a method other than GET are never sent again.
          */
         maxRetries?: number | undefined;
     }

@@ -56,7 +56,8 @@ export class Ivc {
 
     /**
      * Create a voice clone and add it to your Voices. Sent again after 408, 429 or 5xx, but not after a lost
-     * connection or a timeout before a status arrives. Files given as streams are read whole before the request is sent.
+     * connection or a timeout before a status arrives. Files given as streams are read whole before the request is sent:
+     * `timeoutInSeconds` starts, and `abortSignal` is checked, once they have been read.
      *
      * @param {ModelCreateRequest} request
      * @param {Ivc.RequestOptions} requestOptions - Request-specific configuration.
