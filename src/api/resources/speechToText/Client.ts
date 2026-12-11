@@ -127,6 +127,7 @@ export class SpeechToText {
                     upload,
                     // Last, so that it replaces a model header of the call in any spelling.
                     headers: { model: this.modelHeader(request.model, requestOptions?.headers) },
+                    lost: { kind: "billed", what: "transcript" },
                 };
             }),
         );

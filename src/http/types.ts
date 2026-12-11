@@ -1,3 +1,5 @@
+import type { LostNote } from "./lostConnection.js";
+
 /** A value, a promise of it, or a function that returns either. */
 export type Supplier<T> = T | Promise<T> | (() => T | Promise<T>);
 
@@ -67,7 +69,8 @@ export interface IdempotentRequestOptions extends RetryableRequestOptions {
  * and 5xx; `idempotency`, as `read`, with one `Idempotency-Key` on every attempt,
  * also while the API still works on the first one (409); `status`, on 408, 429
  * and 5xx only, never after a failed connection, as the older writes (voice
- * create, update and delete, speech to text) have always been sent. A timeout is
+ * create, update and delete, speech to text, text to speech) have always been
+ * sent. A timeout is
  * never followed by another attempt, and a body that cannot be sent a second
  * time (a stream) is sent once, whatever the class.
  *
@@ -95,6 +98,12 @@ export interface Operation {
      * whole before the first attempt, so every attempt sends the same bytes.
      */
     upload?: readonly UploadPart[] | undefined;
+    /**
+     * Sent as these bytes, with this `Content-Type` (which a caller's header
+     * replaces), such as MessagePack. Extra body fields cannot be merged into
+     * them: the resource encodes those into the bytes itself.
+     */
+    raw?: { readonly contentType: string; readonly data: Uint8Array } | undefined;
     retry: RetryClass;
     /** Headers the operation sets itself, replacing the client's and the call's of the same name. */
     headers?: HeaderValues | undefined;
@@ -109,6 +118,14 @@ export interface Operation {
     anyJson?: boolean;
     /** Where the response holds credentials, hidden when it is printed (see `hideCredentials`). */
     sensitive?: readonly (readonly string[])[];
+    /** A relative base URL, such as "/api/fish", is joined as text as 0.12.0 joined it (see `joinAsText`). */
+    relativeBaseUrl?: boolean;
+    /**
+     * What the error says to do when the connection of this write is lost after
+     * the request may have reached the API (see `lostConnection.ts`). Without it,
+     * a write of `client.agents` gets its note from `AGENT_WRITE_NOTES`, any other `other`.
+     */
+    lost?: LostNote;
 }
 
 /** A known value, or one the API added after this version of the SDK. */

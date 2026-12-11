@@ -21,14 +21,13 @@ export declare namespace FishAudioClient {
         /** Additional headers to include in requests. */
         headers?: Record<string, string | Supplier<string | null | undefined> | null | undefined>;
         /**
-         * The timeout of one attempt in `client.agents`, `client.user`, `client.voices`, `speechToText.convert()` and `client.request()`,
-         * in seconds. Defaults to 240. A few slow operations wait longer. `textToSpeech.convert()` takes its own with each call.
+         * The timeout of one attempt of every HTTP call, in seconds; for the audio of `textToSpeech.convert()`, until
+         * the response headers arrive (an error response's body is still read within it). Defaults to 240. A few slow operations wait longer. A call's own `timeoutInSeconds` wins.
          */
         timeoutInSeconds?: number | undefined;
         /**
-         * How many times `client.agents`, `client.user`, `client.voices`, `speechToText.convert()` and `client.request()` send a call
-         * again. Defaults to 2. `textToSpeech.convert()` takes its own with each call. Writes of `client.agents` (except
-         * `calls.create()`) and `client.request()` with a method other than GET are never sent again.
+         * How many times an HTTP call is sent again after a failure that allows it (see the guide). Defaults to 2. A call's own `maxRetries` wins. Writes of
+         * `client.agents` (except `calls.create()`) and `client.request()` with a method other than GET are never sent again.
          */
         maxRetries?: number | undefined;
     }
@@ -130,7 +129,8 @@ export class FishAudioClient {
         const verb = method.toUpperCase();
         const { query, body, form } = request;
         return this.http.requestAny<T>(
-            { method: verb, path, query, body, form, retry: verb === "GET" ? "read" : "never" },
+            // Its own note, also for a path that a call of `client.agents` has.
+            { method: verb, path, query, body, form, retry: verb === "GET" ? "read" : "never", lost: { kind: "other" } },
             options,
         );
     }

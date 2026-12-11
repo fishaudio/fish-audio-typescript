@@ -13,8 +13,8 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FishAudioClient, FishAudioConnectionError, FishAudioTimeoutError, ServerError } from "../src/index.js";
+import { NOTE } from "./lostNote.js";
 
-const MAY_HAVE = "The API may have processed the request";
 const DIAL = { agent_id: "a", phone_number_id: "p", to_number: "+14155550123" };
 
 let server: Server;
@@ -99,11 +99,11 @@ describe("the warning that the API may have processed a write", () => {
         const client = new FishAudioClient({ apiKey: "key", baseUrl: `http://127.0.0.1:${await closedPort()}` });
         const write = await client.agents.delete("a").catch((e: unknown) => e);
         expect(write).toBeInstanceOf(FishAudioConnectionError);
-        expect((write as Error).message).not.toContain(MAY_HAVE);
+        expect((write as Error).message).not.toMatch(NOTE);
         // Each of the dial's three attempts is refused: none reached the API.
         const dial = await client.agents.calls.create(DIAL).catch((e: unknown) => e);
         expect(dial).toBeInstanceOf(FishAudioConnectionError);
-        expect((dial as Error).message).not.toContain(MAY_HAVE);
+        expect((dial as Error).message).not.toMatch(NOTE);
     });
 
     it("is given when the connection broke after the request was sent", async () => {
@@ -111,7 +111,7 @@ describe("the warning that the API may have processed a write", () => {
         const client = new FishAudioClient({ apiKey: "key", baseUrl });
         const write = await client.agents.delete("a").catch((e: unknown) => e);
         expect(write).toBeInstanceOf(FishAudioConnectionError);
-        expect((write as Error).message).toContain(MAY_HAVE);
+        expect((write as Error).message).toMatch(/\. It may already be deleted; sending it again is safe, and returns 404 if it was\.$/);
         expect(attempts).toBe(1);
     });
 
@@ -126,6 +126,7 @@ describe("the warning that the API may have processed a write", () => {
         const dial = await client.agents.calls.create(DIAL, { maxRetries: 1 }).catch((e: unknown) => e);
         expect(dial).toBeInstanceOf(FishAudioConnectionError);
         expect(dial).not.toBeInstanceOf(ServerError);
-        expect((dial as Error).message).toContain(MAY_HAVE);
+        // The SDK made the key, so the note is not that of a key the caller can send again.
+        expect((dial as Error).message).toMatch(/\. The API may have processed POST \/v1\/agent\/phone-calls: check before you send it again\.$/);
     });
 });

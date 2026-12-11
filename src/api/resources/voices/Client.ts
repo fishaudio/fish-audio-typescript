@@ -87,7 +87,7 @@ export class Voices {
     ): core.HttpResponsePromise<ModelListResponse> {
         return core.HttpResponsePromise.fromPromise(
             this._http
-                .request<ModelListResponse>({ method: "GET", path: "/model", query: { ...request }, retry: "read" }, requestOptions)
+                .request<ModelListResponse>({ method: "GET", path: "/model", query: { ...request }, retry: "read", relativeBaseUrl: true }, requestOptions)
                 .withRawResponse(),
         );
     }
@@ -111,7 +111,7 @@ export class Voices {
         return core.HttpResponsePromise.fromPromise(
             this._http
                 .request<ModelEntity>(
-                    { method: "GET", path: "/model/{voice_id}", pathParams: { voice_id: voiceId }, retry: "read" },
+                    { method: "GET", path: "/model/{voice_id}", pathParams: { voice_id: voiceId }, retry: "read", relativeBaseUrl: true },
                     requestOptions,
                 )
                 .withRawResponse(),
@@ -141,6 +141,7 @@ export class Voices {
                 path: "/model/{voice_id}",
                 pathParams: { voice_id: voiceId },
                 anyJson: true,
+                lost: { kind: "delete" },
             })),
         );
     }
@@ -191,6 +192,7 @@ export class Voices {
                     pathParams: { voice_id: voiceId },
                     upload,
                     anyJson: true,
+                    lost: { kind: "update" },
                 };
             }),
         );

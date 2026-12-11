@@ -63,7 +63,7 @@ export class User {
     public get_api_credit(requestOptions?: User.RequestOptions): core.HttpResponsePromise<APICreditResponse> {
         return core.HttpResponsePromise.fromPromise(
             this._http
-                .request<APICreditResponse>({ method: "GET", path: "/wallet/self/api-credit", retry: "read" }, requestOptions)
+                .request<APICreditResponse>({ method: "GET", path: "/wallet/self/api-credit", retry: "read", relativeBaseUrl: true }, requestOptions)
                 .withRawResponse(),
         );
     }
@@ -80,7 +80,7 @@ export class User {
     public get_package(requestOptions?: User.RequestOptions): core.HttpResponsePromise<PackageResponse> {
         return core.HttpResponsePromise.fromPromise(
             this._http
-                .request<PackageResponse>({ method: "GET", path: "/wallet/self/package", retry: "read" }, requestOptions)
+                .request<PackageResponse>({ method: "GET", path: "/wallet/self/package", retry: "read", relativeBaseUrl: true }, requestOptions)
                 .withRawResponse(),
         );
     }

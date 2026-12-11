@@ -13,6 +13,7 @@ import * as environments from "../src/environments.js";
 import * as core from "../src/core/index.js";
 import { authorizationHeader, mergeHeaders, mergeOnlyDefinedHeaders } from "../src/core/headers.js";
 import { jsonObject, toFishAudioError } from "../src/api/errors/toFishAudioError.js";
+import { NOTE } from "./lostNote.js";
 import {
     FishAudioClient,
     FishAudioConnectionError,
@@ -227,7 +228,7 @@ describe.each(MOVED)("%s after the move", (_name, path, operation, call, query) 
             (e: unknown) => e,
         );
         expect(error).toBeInstanceOf(FishAudioConnectionError);
-        expect((error as Error).message).not.toContain("may have processed");
+        expect((error as Error).message).not.toMatch(NOTE);
         expect(seen).toHaveLength(3);
     });
 

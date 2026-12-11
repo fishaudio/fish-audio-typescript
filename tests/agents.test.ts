@@ -315,6 +315,17 @@ describe("client.agents: lists", () => {
         expect(sent(1).url.search).toBe("?agent_id=a&cursor=c1");
     });
 
+    it("a later page keeps the call's options when they come through a getter or a prototype", async () => {
+        answer(page("1", "c1"), page("2", null));
+        const options = Object.create({ apiKey: "call-key", headers: { "X-Call": "yes" } }) as { apiKey: string };
+        for await (const _session of client.agents.sessions.list({ agent_id: "a" }, options)) {
+            // walks both pages
+        }
+        expect(sent(1).url.search).toBe("?agent_id=a&cursor=c1");
+        expect(sent(1).headers.get("authorization")).toBe("Bearer call-key");
+        expect(sent(1).headers.get("x-call")).toBe("yes");
+    });
+
     it("stops when a cursor comes back", async () => {
         answer(page("1", "c1"), page("2", "c2"), page("3", "c1"));
         const ids = [];

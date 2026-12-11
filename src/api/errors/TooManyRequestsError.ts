@@ -5,9 +5,14 @@ import { httpErrorMessage, withResponse } from "../../errors/httpErrorMessage.js
 /**
  * HTTP 429: rate limited. The SDK may have sent the request again before it
  * throws this (`maxRetries`, 2 by default). In `client.agents` and
- * `client.request()` it does so only for reads and `calls.create()`. No call
- * but `textToSpeech.convert()` sends it again when the API asks for a wait of
- * more than 60 s. A refused realtime connection is never retried.
+ * `client.request()` it does so only for reads and `calls.create()`. A read and
+ * `calls.create()` wait as the `Retry-After` header, else `retry_after` in the
+ * body, says, and are not sent again when that is more than 60 s.
+ * `textToSpeech.convert()`, `speechToText.convert()` and the voice writes wait
+ * only as the `Retry-After` or `X-RateLimit-Reset` header says, and are not sent
+ * again when that is more than 60 s; a `retry_after` in the body does not change
+ * their wait and does not stop them sending again (it is still in `retryAfter`).
+ * A refused realtime connection is never retried.
  */
 export class TooManyRequestsError extends errors.FishAudioError {
     constructor(body?: unknown, rawResponse?: core.RawResponse) {

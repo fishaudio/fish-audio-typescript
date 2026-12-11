@@ -10,6 +10,7 @@ import { appendFormField, checkBodyFieldOptions, checkFormFields, setFormFields,
 import { checkedHeader, fillPath } from "./guards.js";
 import { Page, PagePromise } from "./page.js";
 import { hideCredentials } from "./credentials.js";
+import { lostNote } from "./lostConnection.js";
 import { ResponsePromise, type RawResponse, type WithBody, type WithRawResponse } from "./response.js";
 import { encodeUpload } from "./upload.js";
 import type {
@@ -46,6 +47,26 @@ export class HttpClient {
         });
     }
 
+    /**
+     * Resolves when the response headers arrive, with the response body itself
+     * as the stream. The timeout ends with the headers, and its timer is cleared;
+     * the listener on `abortSignal` stays until it fires, as in 0.13.x, so only
+     * `abortSignal` (and the runtime's own limit) stops the stream, and cancelling it frees the connection. An error
+     * while it is read is the runtime's own, as from `fetch`.
+     * `data` is `undefined` for a response without a body, such as a 204.
+     */
+    stream(operation: Operation, options: RetryableRequestOptions = {}): ResponsePromise<ReadableStream<Uint8Array>> {
+        return new ResponsePromise(this.sendStream(operation, options), ({ data }) => data);
+    }
+
+    private async sendStream(
+        operation: Operation,
+        options: RetryableRequestOptions,
+    ): Promise<WithRawResponse<ReadableStream<Uint8Array>>> {
+        const { rawResponse, stream } = await this.send(operation, options, true);
+        return { data: stream as ReadableStream<Uint8Array>, rawResponse };
+    }
+
     /** @param itemsKey - The field of the response that holds the items. */
     list<Item, Extra = unknown>(
         operation: Operation,
@@ -68,7 +89,18 @@ export class HttpClient {
         const page = new Page<Item>(data, itemsKey, firstCursor, async (cursor) => {
             // `cursor` and `page` exclude each other.
             const queryParams = { ...options.queryParams, cursor, page: undefined };
-            return (await this.sendList<Item, Extra>(operation, itemsKey, { ...options, queryParams })).data;
+            // Read by name: a spread would miss options given through a getter or a prototype.
+            const next: RetryableRequestOptions = {
+                timeoutInSeconds: options.timeoutInSeconds,
+                maxRetries: options.maxRetries,
+                abortSignal: options.abortSignal,
+                apiKey: options.apiKey,
+                headers: options.headers,
+                bodyParams: options.bodyParams,
+                additionalBodyParameters: options.additionalBodyParameters,
+                queryParams,
+            };
+            return (await this.sendList<Item, Extra>(operation, itemsKey, next)).data;
         });
         return { data: page as Page<Item, Extra>, rawResponse };
     }
@@ -106,7 +138,8 @@ export class HttpClient {
         return { data: parseJson(decode(response.body)) as T | undefined, ...response };
     }
 
-    private async send(operation: Operation, options: IdempotentRequestOptions): Promise<Received> {
+    /** @param stream - Hand over a success's body as a stream at the headers, instead of reading it. */
+    private async send(operation: Operation, options: IdempotentRequestOptions, stream = false): Promise<Received> {
         for (const value of Object.values(options.headers ?? {})) {
             if (typeof (value as PromiseLike<unknown> | undefined)?.then === "function") {
                 // A call that fails before it reads the header must not leave an unhandled rejection.
@@ -126,15 +159,36 @@ export class HttpClient {
             appendQuery(pairs, name, value);
         }
         const body = operation.upload !== undefined ? await encodeUploadBody(operation, options) : encodeBody(operation, options);
-        const headers = mergeHeaders(typeof body === "string" ? { "content-type": "application/json" } : undefined, ...sources);
+        const contentType =
+            typeof body === "string" ? "application/json" : operation.raw !== undefined ? operation.raw.contentType : undefined;
+        const headers = mergeHeaders(contentType !== undefined ? { "content-type": contentType } : undefined, ...sources);
         if (body instanceof FormData) {
             // `fetch` sets it, with the boundary.
             headers.delete("content-type");
         }
+        if (operation.raw !== undefined) {
+            // A caller's Content-Type replaces the raw body's, but one that is (or gives)
+            // null or undefined leaves it in place: `fetch` sets none for bytes.
+            const own = operation.raw.contentType;
+            const given = headers.get("content-type");
+            headers.set("content-type", given === undefined ? own : async () => (await resolve(given)) ?? own);
+        }
         if (options.idempotencyKey !== undefined) {
             headers.delete("idempotency-key");
         }
-        const call: Call = { operation, options, path, body, headers, query: pairs.join("&"), idempotencyKey: options.idempotencyKey, answered: new WeakSet() };
+        const call: Call = {
+            operation,
+            options,
+            path,
+            body,
+            headers,
+            query: pairs.join("&"),
+            idempotencyKey: options.idempotencyKey,
+            // A JavaScript caller's null is no key: the SDK makes one, as before.
+            ownKey: options.idempotencyKey != null,
+            answered: new WeakSet(),
+            stream,
+        };
         // A stream can be read once: a second attempt would send it empty.
         const replayable = !(typeof ReadableStream !== "undefined" && body instanceof ReadableStream);
         const maxRetries =
@@ -156,8 +210,11 @@ export class HttpClient {
     }
 
     private async attempt(call: Call): Promise<Received> {
-        const { response, body, readError } = await this.exchange(call);
+        const { response, body, readError, stream } = await this.exchange(call);
         const rawResponse = rawOf(response);
+        if (stream !== undefined) {
+            return { rawResponse, body, stream };
+        }
         if (response.status === 304) {
             // Not Modified: the answer to a conditional request the caller made, such as with If-None-Match.
             return { rawResponse, body };
@@ -173,8 +230,14 @@ export class HttpClient {
         return { rawResponse, body };
     }
 
-    /** Sends one request and reads the whole response, within one timeout. */
-    private async exchange(call: Call): Promise<{ response: Response; body: Received["body"]; readError?: unknown }> {
+    /**
+     * Sends one request and reads the whole response, within one timeout. For a
+     * stream, a success's body is handed over at the headers instead (`stream`,
+     * `undefined` when the response has none), where the timeout ends.
+     */
+    private async exchange(
+        call: Call,
+    ): Promise<{ response: Response; body: Received["body"]; readError?: unknown; stream?: ReadableStream<Uint8Array> | undefined }> {
         const { operation, options } = call;
         const caller = options.abortSignal;
         const seconds =
@@ -186,9 +249,12 @@ export class HttpClient {
         let sending = false;
         /** The response, once its headers have arrived. */
         let received: Response | undefined;
+        /** Whether the caller's abortSignal stays linked to the request after this returns. */
+        let linked = false;
         throwIfAborted(caller);
         const onAbort = () => controller.abort(caller?.reason);
-        caller?.addEventListener("abort", onAbort);
+        // Removed once it has fired, as the link of 0.13.x was.
+        caller?.addEventListener("abort", onAbort, { once: true });
         const timer = setTimeout(
             () => {
                 timedOut = true;
@@ -205,10 +271,18 @@ export class HttpClient {
                 signal,
                 // Following one would turn a POST into a GET (301, 302) or send it twice (307, 308).
                 redirect: "manual",
-                ...(call.body !== undefined ? { body: call.body } : {}),
+                ...(call.body !== undefined ? { body: call.body as BodyInit } : {}),
             });
             call.mayHaveReached = true;
             received = response;
+            if (call.stream && response.ok) {
+                // A stream can be long, so the timeout ends with the headers, as it always
+                // has for audio. The body is handed over as it is: an error while it is
+                // read is the runtime's own, as it was in 0.13.x. As there, the listener
+                // on the caller's abortSignal stays, so an abort still stops the body.
+                linked = true;
+                return { response, body: new ArrayBuffer(0), stream: response.body ?? undefined };
+            }
             try {
                 return { response, body: await response.arrayBuffer() };
             } catch (readError) {
@@ -235,7 +309,7 @@ export class HttpClient {
             }
             const check =
                 call.mayHaveReached && operation.retry !== "read"
-                    ? " The API may have processed the request: check before you send it again."
+                    ? lostNote(operation.lost, endpoint(operation), call.ownKey === true)
                     : "";
             if (timedOut) {
                 throw withCause(
@@ -274,7 +348,9 @@ export class HttpClient {
             throw withCause(new FishAudioError({ message, rawResponse: unknownRawResponse }), cause);
         } finally {
             clearTimeout(timer);
-            caller?.removeEventListener("abort", onAbort);
+            if (!linked) {
+                caller?.removeEventListener("abort", onAbort);
+            }
         }
     }
 
@@ -304,7 +380,11 @@ export class HttpClient {
         }
         if (operation.retry === "idempotency") {
             // Made or read once, then the same on every attempt.
-            call.idempotencyKey ??= headers["idempotency-key"] ?? crypto.randomUUID();
+            if (call.idempotencyKey == null) {
+                // A key in the caller's headers is the caller's own, as one passed as `idempotencyKey`.
+                call.ownKey = headers["idempotency-key"] !== undefined;
+                call.idempotencyKey = headers["idempotency-key"] ?? crypto.randomUUID();
+            }
             if (call.idempotencyKey.trim() === "") {
                 throw new FishAudioError({
                     message: "The idempotency key is empty. Pass a unique one, or leave it out and the SDK makes one.",
@@ -313,6 +393,10 @@ export class HttpClient {
             headers["idempotency-key"] = checkedHeader("idempotency-key", call.idempotencyKey);
         }
 
+        if (relativeUrl(operation, call.baseUrl)) {
+            const joined = joinAsText(call.baseUrl, path);
+            return { url: call.query ? `${joined}?${call.query}` : joined, headers: withUserAgent(headers) };
+        }
         const url = joinUrl(call.baseUrl, path);
         url.search = joinQuery(url.search.slice(1), call.query);
         return { url: url.href, headers: withUserAgent(headers) };
@@ -336,20 +420,24 @@ interface Call {
     readonly operation: Operation;
     readonly options: IdempotentRequestOptions;
     readonly path: string;
-    readonly body: string | FormData | ReadableStream | undefined;
+    readonly body: string | FormData | ReadableStream | Uint8Array | undefined;
     /** The headers of every attempt, read when the call starts; their functions run for each attempt. */
     readonly headers: Map<string, Supplier<string | null | undefined>>;
     /** The encoded query of every attempt, read when the call starts. */
     readonly query: string;
     idempotencyKey: string | undefined;
+    /** Whether the caller passed the idempotency key, as `idempotencyKey` or a header, rather than the SDK making it. */
+    ownKey: boolean;
     baseUrl?: string;
     /** The errors of this call's attempts that may lead to another attempt (see `answered`). */
     readonly answered: WeakSet<FishAudioError>;
     /** Whether an attempt so far may have reached the API: it got an answer, or failed after its connection opened. */
     mayHaveReached?: boolean;
+    /** Whether a success's body is handed over as a stream (see `HttpClient.stream`). */
+    readonly stream: boolean;
 }
 
-type Received = Pick<WithBody<unknown>, "rawResponse" | "body">;
+type Received = Pick<WithBody<unknown>, "rawResponse" | "body"> & { stream?: ReadableStream<Uint8Array> | undefined };
 
 /** A response without its body. */
 function rawOf(response: Response): RawResponse {
@@ -376,6 +464,37 @@ function joinUrl(baseUrl: string, path: string): URL {
         url.search = joinQuery(url.search.slice(1), query);
     }
     return url;
+}
+
+/**
+ * Whether the operation takes a relative base URL, such as "/api/fish" for a
+ * same-origin proxy in a browser, and `baseUrl` is one: it does not start with
+ * a scheme and `new URL()` refuses it. Every other base URL is built by `joinUrl`.
+ */
+function relativeUrl({ relativeBaseUrl }: Operation, baseUrl: string): boolean {
+    if (!relativeBaseUrl || baseUrl === "" || /^[a-z][a-z\d+\-.]*:/i.test(baseUrl)) {
+        return false;
+    }
+    try {
+        new URL(baseUrl);
+        return false;
+    } catch {
+        return true;
+    }
+}
+
+/**
+ * A relative base URL and the path joined as text, as 0.12.0 joined them
+ * (`core/url/join`): one slash between them, a trailing slash of the path
+ * kept. Nothing is parsed or encoded; fetch resolves the result against the page.
+ */
+function joinAsText(baseUrl: string, path: string): string {
+    const segment = path.replace(/^\//, "").replace(/\/$/, "");
+    if (!segment) {
+        return baseUrl;
+    }
+    const joined = baseUrl.endsWith("/") ? baseUrl + segment : `${baseUrl}/${segment}`;
+    return path.endsWith("/") && !joined.endsWith("/") ? `${joined}/` : joined;
 }
 
 /** Query strings joined as they are, without encoding them again. */
@@ -471,9 +590,19 @@ function mergeHeaders(...sources: (HeaderValues | undefined)[]): Map<string, Sup
  * and a call that sends no body ignore it, `null` counts as not given, and a JSON
  * body that is not an object, such as an array, is sent unchanged.
  */
-function encodeBody({ method, body, form }: Operation, options: BodyFieldOptions): string | FormData | undefined {
+function encodeBody({ method, body, form, raw }: Operation, options: BodyFieldOptions): string | FormData | Uint8Array | undefined {
     if (body !== undefined && form !== undefined) {
         throw new FishAudioError({ message: "Pass body (sent as JSON) or form (sent as multipart/form-data), not both." });
+    }
+    if (raw !== undefined) {
+        if (body !== undefined || form !== undefined) {
+            throw new FishAudioError({ message: "Pass one of body, form, upload and raw." });
+        }
+        if (options.bodyParams != null || options.additionalBodyParameters != null) {
+            // The resource encodes them into its bytes itself, as textToSpeech.convert() does into MessagePack.
+            throw new FishAudioError({ message: "Fields cannot be added to a raw body: encode them into its bytes." });
+        }
+        return raw.data;
     }
     const bodyless = method === "GET" || method === "HEAD";
     const hasBody = body !== undefined || form !== undefined;
@@ -505,8 +634,8 @@ function encodeBody({ method, body, form }: Operation, options: BodyFieldOptions
  * the older calls did. They are checked before any file is read.
  */
 async function encodeUploadBody(operation: Operation, options: BodyFieldOptions): Promise<FormData> {
-    if (operation.body !== undefined || operation.form !== undefined) {
-        throw new FishAudioError({ message: "Pass one of body, form and upload." });
+    if (operation.body !== undefined || operation.form !== undefined || operation.raw !== undefined) {
+        throw new FishAudioError({ message: "Pass one of body, form, upload and raw." });
     }
     const extra = options.bodyParams ?? options.additionalBodyParameters ?? undefined;
     if (extra !== undefined) {
@@ -699,13 +828,44 @@ function neverConnected(error: unknown): boolean {
     }
     const cause = error instanceof Error ? error.cause : undefined;
     const errors = cause instanceof AggregateError ? cause.errors : [cause];
-    return errors.length > 0 && errors.every((e) => notConnectedCode((e as { code?: unknown } | undefined)?.code));
+    return errors.length > 0 && errors.every((e) => notConnected(e as { code?: unknown; message?: unknown } | undefined));
+}
+
+/**
+ * A connection that was not made, or whose TLS handshake failed, before anything
+ * of the request was written. Node gives a handshake that the other side ends the
+ * code ECONNRESET with this message on Node 20, 22 and 24; an ECONNRESET with
+ * another message may come after the request was written, so it keeps the note.
+ */
+function notConnected(error: { code?: unknown; message?: unknown } | undefined): boolean {
+    if (notConnectedCode(error?.code)) {
+        return true;
+    }
+    return (
+        error?.code === "ECONNRESET" &&
+        typeof error.message === "string" &&
+        error.message.includes("before secure TLS connection was established")
+    );
 }
 
 /** A code of a connection that was not made, or whose TLS certificate check failed before anything was sent. */
 function notConnectedCode(code: unknown): boolean {
-    return typeof code === "string" && (NOT_CONNECTED.has(code) || TLS_CERTIFICATE.test(code));
+    return typeof code === "string" && (NOT_CONNECTED.has(code) || TLS_CERTIFICATE.test(code) || TLS_HANDSHAKE.has(code));
 }
+
+/**
+ * OpenSSL's reasons (as Node's `ERR_SSL_` codes) that only a TLS handshake gives:
+ * the version could not be agreed, or the other side sent the handshake_failure
+ * or protocol_version alert, which TLS sends only during the handshake. Every
+ * other SSL code keeps the note: it may come after the request was written.
+ */
+const TLS_HANDSHAKE = new Set([
+    "ERR_SSL_WRONG_VERSION_NUMBER",
+    "ERR_SSL_UNSUPPORTED_PROTOCOL",
+    "ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION",
+    "ERR_SSL_SSLV3_ALERT_HANDSHAKE_FAILURE",
+    "ERR_SSL_NO_PROTOCOLS_AVAILABLE",
+]);
 
 /** Node's codes for a certificate the TLS handshake refused. */
 const TLS_CERTIFICATE = /^(CERT_|ERR_TLS_CERT|DEPTH_ZERO_SELF_SIGNED_CERT$|SELF_SIGNED_CERT_IN_CHAIN$|UNABLE_TO_)/;
