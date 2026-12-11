@@ -28,18 +28,28 @@ export async function sendWrite<T>(
 
 /**
  * The options an older write passes to the core, checked as they always were.
- * They take neither `bodyParams` nor `idempotencyKey`: both are ignored, as they
- * always were. (An `idempotencyKey` would make the core drop an `Idempotency-Key`
- * header the caller set.) Throws, so call it inside the call's promise.
+ * Each is read by name, once, as the older calls read them, so an options object
+ * that has them through a getter or its prototype (a class instance,
+ * `Object.create(defaults)`) works as before. They take neither `bodyParams` nor
+ * `idempotencyKey`: both are ignored, as they always were. (An `idempotencyKey`
+ * would make the core drop an `Idempotency-Key` header the caller set.) Throws,
+ * so call it inside the call's promise.
  */
 export function writeOptions(
     requestOptions: (RetryableRequestOptions & { bodyParams?: unknown }) | undefined,
     upload: boolean,
 ): RetryableRequestOptions {
-    handleRejectionsLater(requestOptions?.headers);
-    checkBodyFieldOptions(requestOptions as Parameters<typeof checkBodyFieldOptions>[0], upload);
-    const { bodyParams: _ignored, idempotencyKey: _notTaken, ...options } = {
-        ...(requestOptions as typeof requestOptions & { idempotencyKey?: unknown }),
+    const headers = requestOptions?.headers;
+    handleRejectionsLater(headers);
+    const additionalBodyParameters = requestOptions?.additionalBodyParameters;
+    checkBodyFieldOptions({ bodyParams: requestOptions?.bodyParams as Record<string, unknown> | undefined, additionalBodyParameters }, upload);
+    return {
+        timeoutInSeconds: requestOptions?.timeoutInSeconds,
+        maxRetries: requestOptions?.maxRetries,
+        abortSignal: requestOptions?.abortSignal,
+        apiKey: requestOptions?.apiKey,
+        queryParams: requestOptions?.queryParams,
+        headers,
+        additionalBodyParameters,
     };
-    return options;
 }

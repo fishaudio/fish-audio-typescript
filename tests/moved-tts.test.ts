@@ -12,10 +12,13 @@
  * `mainConvert` below is the method as it is on main (889a019), unchanged but for
  * `this`; it still runs on the Fern fetcher, which this stage does not touch.
  * With the method of main in place of the moved one, every parity test here
- * passes as well.
+ * passes as well, but for those of the errors that the moved call now wraps.
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { getEventListeners } from "node:events";
 import type { AddressInfo } from "node:net";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as environments from "../src/environments.js";
 import * as core from "../src/core/index.js";
@@ -566,6 +569,14 @@ describe("textToSpeech.convert on the shared core", () => {
         expect(seen).toHaveLength(1);
     });
 
+    it("waits only as the headers say: a retry_after of 90 in the body does not stop a resend, as the JSDoc of ServerError says", async () => {
+        const busy = json({ code: "busy", message: "Busy", retry_after: 90 }, 503);
+        handlers = [busy, busy, busy];
+        const error = await tts(client()).catch((e: unknown) => e);
+        expect(error).toMatchObject({ statusCode: 503, retryAfter: 90 });
+        expect(seen).toHaveLength(3);
+    });
+
     it("returns an HttpResponsePromise, as before", async () => {
         const promise = tts(client());
         expect(promise).toBeInstanceOf(core.HttpResponsePromise);
@@ -644,12 +655,10 @@ describe("textToSpeech.convert on the shared core", () => {
 
     it("stops listening to the abortSignal once the stream has ended, and an abort then changes nothing", async () => {
         const controller = new AbortController();
-        const added = vi.spyOn(controller.signal, "addEventListener");
-        const removed = vi.spyOn(controller.signal, "removeEventListener");
         const stream = await tts(client(), { abortSignal: controller.signal });
-        expect(removed).not.toHaveBeenCalled();
+        expect(getEventListeners(controller.signal, "abort")).toHaveLength(1);
         expect((await drain(stream)).bytes).toEqual(Buffer.concat(CHUNKS));
-        expect(removed.mock.calls.map(([type]) => type)).toEqual(added.mock.calls.map(([type]) => type));
+        expect(getEventListeners(controller.signal, "abort")).toHaveLength(0);
         controller.abort();
     });
 
@@ -657,8 +666,6 @@ describe("textToSpeech.convert on the shared core", () => {
         for (const handler of [stalls, breaks]) {
             handlers = [handler];
             const controller = new AbortController();
-            const added = vi.spyOn(controller.signal, "addEventListener");
-            const removed = vi.spyOn(controller.signal, "removeEventListener");
             const reader = (await tts(client(), { abortSignal: controller.signal })).getReader();
             await reader.read();
             if (handler === stalls) {
@@ -666,7 +673,7 @@ describe("textToSpeech.convert on the shared core", () => {
             } else {
                 await expect(reader.read()).rejects.toBeInstanceOf(FishAudioError);
             }
-            expect(removed.mock.calls.map(([type]) => type)).toEqual(added.mock.calls.map(([type]) => type));
+            expect(getEventListeners(controller.signal, "abort")).toHaveLength(0);
         }
     });
 
@@ -749,5 +756,272 @@ describe("textToSpeech.convert on the shared core", () => {
             expect((error as Error).message).toBe((errors[0] as Error).message);
         }
         expect(seen).toHaveLength(0);
+    });
+});
+
+// ---------------------------------------------------------------- The returned stream, as the body itself
+
+describe("the returned audio stream behaves as the response body did on main", () => {
+    const client = (options: FishAudioClient.Options = {}) => new FishAudioClient({ apiKey: "key", baseUrl, ...options });
+    const tts = (fish: FishAudioClient, options?: Options) => fish.textToSpeech.convert({ text: "hi" }, "s3-pro", options);
+    const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    /** `fetch` answers 200 with this body. */
+    const answering = (body: () => ReadableStream<Uint8Array>, headers: Record<string, string> = {}) =>
+        vi.stubGlobal("fetch", vi.fn(async () => new Response(body(), { status: 200, headers })));
+
+    it("reads chunks whose buffer cannot be taken over, such as pooled Node Buffers from a custom fetch", async () => {
+        answering(
+            () =>
+                new ReadableStream({
+                    start(c) {
+                        c.enqueue(Buffer.from("abc"));
+                        c.enqueue(Buffer.from("def"));
+                        c.close();
+                    },
+                }),
+        );
+        try {
+            const controller = new AbortController();
+            const given = await tts(client(), { abortSignal: controller.signal });
+            expect((await drain(given)).bytes.toString()).toBe("abcdef");
+            expect(getEventListeners(controller.signal, "abort")).toHaveLength(0);
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it("leaves the producer's chunks as they were: a chunk is copied, not taken over", async () => {
+        const chunk = Uint8Array.of(1, 2, 3);
+        answering(
+            () =>
+                new ReadableStream({
+                    start(c) {
+                        c.enqueue(chunk);
+                        c.close();
+                    },
+                }),
+        );
+        try {
+            expect([...(await drain(await tts(client()))).bytes]).toEqual([1, 2, 3]);
+            expect(chunk.byteLength).toBe(3);
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it("a stream dropped unread is collected with its response and the connection closes, as the body itself was", async () => {
+        setFlagsFromString("--expose-gc");
+        const gc = runInNewContext("gc") as () => void;
+        let closed = false;
+        handlers = [
+            (_q, r) => {
+                stalls(_q, r);
+                r.on("close", () => (closed = true));
+            },
+        ];
+        await (async () => {
+            await tts(client());
+        })();
+        for (let i = 0; i < 30 && !closed; i++) {
+            gc();
+            await sleep(50);
+        }
+        expect(closed).toBe(true);
+    });
+
+    it("does not take the body's reader before the first read", async () => {
+        let body!: ReadableStream<Uint8Array>;
+        answering(() => (body = new ReadableStream({ start: (c) => c.enqueue(Uint8Array.of(1)) })));
+        try {
+            const given = await tts(client());
+            expect(body.locked).toBe(false);
+            await given.getReader().read();
+            expect(body.locked).toBe(true);
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it("reads at most one chunk ahead of the caller", async () => {
+        let pulls = 0;
+        answering(
+            () =>
+                new ReadableStream<Uint8Array>(
+                    {
+                        pull(c) {
+                            pulls++;
+                            c.enqueue(Uint8Array.of(pulls));
+                        },
+                    },
+                    { highWaterMark: 0 },
+                ),
+        );
+        try {
+            const reader = (await tts(client())).getReader();
+            await sleep(20);
+            expect(pulls).toBe(0);
+            expect([...(await reader.read()).value!]).toEqual([1]);
+            await sleep(20);
+            expect(pulls).toBeLessThanOrEqual(2);
+            await reader.cancel();
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it("an abort errors the stream at once: a BYOB read gets no queued byte after it", async () => {
+        handlers = [
+            (_q, r) => {
+                r.writeHead(200, { "Content-Type": "audio/mpeg" });
+                r.write(Buffer.from([1, 2, 3, 4]));
+            },
+        ];
+        const controller = new AbortController();
+        const reader = (await tts(client(), { abortSignal: controller.signal })).getReader({ mode: "byob" });
+        expect([...(await reader.read(new Uint8Array(1))).value!]).toEqual([1]);
+        controller.abort();
+        const error = await reader.read(new Uint8Array(1)).catch((e: unknown) => e);
+        expect(error).toBeInstanceOf(FishAudioError);
+        expect((error as Error).message).toBe("The user aborted a request");
+        expect(getEventListeners(controller.signal, "abort")).toHaveLength(0);
+    });
+
+    it.each(["close", "error"] as const)("reader.closed settles when the body ends (%s), without another read", async (end) => {
+        let source!: ReadableStreamDefaultController<Uint8Array>;
+        answering(
+            () =>
+                new ReadableStream({
+                    start(c) {
+                        source = c;
+                        c.enqueue(Uint8Array.of(1));
+                    },
+                }),
+        );
+        try {
+            const reader = (await tts(client())).getReader();
+            await reader.read();
+            await sleep(10);
+            if (end === "close") {
+                source.close();
+            } else {
+                source.error(new TypeError("terminated"));
+            }
+            const state = await Promise.race([
+                reader.closed.then(
+                    () => "fulfilled",
+                    (error: unknown) => (error instanceof FishAudioConnectionError ? "FishAudioConnectionError" : "other error"),
+                ),
+                sleep(300).then(() => "pending"),
+            ]);
+            expect(state).toBe(end === "close" ? "fulfilled" : "FishAudioConnectionError");
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it("a connection lost before a later abort stays a FishAudioConnectionError", async () => {
+        handlers = [breaks];
+        const controller = new AbortController();
+        const reader = (await tts(client(), { abortSignal: controller.signal })).getReader();
+        await reader.read();
+        await sleep(150);
+        controller.abort();
+        const error = await reader.read().catch((e: unknown) => e);
+        expect(error).toBeInstanceOf(FishAudioConnectionError);
+    });
+
+    it("a body whose reader cannot be taken gives a FishAudioError on the stream, with the 200 response, and no listener left", async () => {
+        vi.stubGlobal(
+            "fetch",
+            vi.fn(async () => {
+                const response = new Response(Uint8Array.of(1), { status: 200, headers: { "X-Request-Id": "req-7" } });
+                response.body!.getReader();
+                return response;
+            }),
+        );
+        try {
+            const controller = new AbortController();
+            const { error } = await drain(await tts(client(), { abortSignal: controller.signal }));
+            expect(error).toBeInstanceOf(FishAudioError);
+            expect(error).not.toBeInstanceOf(FishAudioConnectionError);
+            expect((error as FishAudioError).rawResponse?.status).toBe(200);
+            expect(((error as Error).cause as Error).name).toBe("TypeError");
+            expect(getEventListeners(controller.signal, "abort")).toHaveLength(0);
+            expect(seen).toHaveLength(0);
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it("an error mid-stream carries the request id of the response", async () => {
+        handlers = [
+            (_q, r) => {
+                r.writeHead(200, { "Content-Type": "audio/mpeg", "X-Request-Id": "req-42" });
+                r.write(CHUNKS[0]);
+                setTimeout(() => r.socket?.destroy(), 30);
+            },
+        ];
+        const { error } = await drain(await tts(client()));
+        expect(error).toBeInstanceOf(FishAudioConnectionError);
+        expect((error as FishAudioError).requestId).toBe("req-42");
+    });
+});
+
+// ---------------------------------------------------------------- Options and headers
+
+describe("textToSpeech.convert reads its options and headers as main did", () => {
+    const client = () => new FishAudioClient({ apiKey: "client-key", baseUrl });
+    const extra = { extra_field: 1 };
+
+    class GetterOptions {
+        get apiKey() {
+            return "call-key";
+        }
+        get headers() {
+            return { model: "s1", "X-Call": "yes" };
+        }
+        get queryParams() {
+            return { q: "1" };
+        }
+        get additionalBodyParameters() {
+            return extra;
+        }
+    }
+
+    it.each([
+        ["getters of a class instance", () => new GetterOptions()],
+        ["a prototype", () => Object.create({ apiKey: "call-key", headers: { model: "s1", "X-Call": "yes" }, queryParams: { q: "1" }, additionalBodyParameters: extra })],
+    ])("options given through %s reach the wire, as on main", async (_how, make) => {
+        await drain((await mainConvert({ apiKey: "client-key", baseUrl }, { text: "hi" }, "s3-pro", make() as Options)).data);
+        await drain(await client().textToSpeech.convert({ text: "hi" }, "s3-pro", make() as Options));
+        expect(normalised(seen[1]!)).toEqual(normalised(seen[0]!));
+        const sent = Object.fromEntries(seen[1]!.headers);
+        expect(sent.authorization).toBe("Bearer call-key");
+        expect(sent.model).toBe("s1");
+        expect(sent["x-call"]).toBe("yes");
+        expect(seen[1]!.url).toBe("/v1/tts?q=1");
+        expect(seen[1]!.body.toString("latin1")).toContain("extra_field");
+    });
+
+    it("a timeout and maxRetries given through a getter apply", async () => {
+        handlers = [empty(503, { "Retry-After": "0" })];
+        const options = Object.create({ maxRetries: 0 }) as Options;
+        await expect(client().textToSpeech.convert({ text: "hi" }, "s3-pro", options)).rejects.toBeInstanceOf(ServerError);
+        expect(seen).toHaveLength(1);
+    });
+
+    it.each([null, undefined, () => undefined, () => null])(
+        "a Content-Type of %s leaves application/msgpack in place, as on main",
+        async (value) => {
+            const options = { headers: { "Content-Type": value } } as unknown as Options;
+            await drain((await mainConvert({ apiKey: "client-key", baseUrl }, { text: "hi" }, "s3-pro", options)).data);
+            await drain(await client().textToSpeech.convert({ text: "hi" }, "s3-pro", options));
+            expect(Object.fromEntries(seen[1]!.headers)["content-type"]).toBe("application/msgpack");
+        },
+    );
+
+    it("a Content-Type the caller gives still replaces it", async () => {
+        await drain(await client().textToSpeech.convert({ text: "hi" }, "s3-pro", { headers: { "Content-Type": () => "application/x-test" } }));
+        expect(Object.fromEntries(seen[0]!.headers)["content-type"]).toBe("application/x-test");
     });
 });

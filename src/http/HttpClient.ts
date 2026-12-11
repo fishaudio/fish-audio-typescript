@@ -88,7 +88,18 @@ export class HttpClient {
         const page = new Page<Item>(data, itemsKey, firstCursor, async (cursor) => {
             // `cursor` and `page` exclude each other.
             const queryParams = { ...options.queryParams, cursor, page: undefined };
-            return (await this.sendList<Item, Extra>(operation, itemsKey, { ...options, queryParams })).data;
+            // Read by name: a spread would miss options given through a getter or a prototype.
+            const next: RetryableRequestOptions = {
+                timeoutInSeconds: options.timeoutInSeconds,
+                maxRetries: options.maxRetries,
+                abortSignal: options.abortSignal,
+                apiKey: options.apiKey,
+                headers: options.headers,
+                bodyParams: options.bodyParams,
+                additionalBodyParameters: options.additionalBodyParameters,
+                queryParams,
+            };
+            return (await this.sendList<Item, Extra>(operation, itemsKey, next)).data;
         });
         return { data: page as Page<Item, Extra>, rawResponse };
     }
@@ -153,6 +164,13 @@ export class HttpClient {
         if (body instanceof FormData) {
             // `fetch` sets it, with the boundary.
             headers.delete("content-type");
+        }
+        if (operation.raw !== undefined) {
+            // A caller's Content-Type replaces the raw body's, but one that is (or gives)
+            // null or undefined leaves it in place: `fetch` sets none for bytes.
+            const own = operation.raw.contentType;
+            const given = headers.get("content-type");
+            headers.set("content-type", given === undefined ? own : async () => (await resolve(given)) ?? own);
         }
         if (options.idempotencyKey !== undefined) {
             headers.delete("idempotency-key");
@@ -228,8 +246,6 @@ export class HttpClient {
         let sending = false;
         /** The response, once its headers have arrived. */
         let received: Response | undefined;
-        /** Whether the body went to the caller as a stream, which then owns the abort listener. */
-        let handedOver = false;
         throwIfAborted(caller);
         const onAbort = () => controller.abort(caller?.reason);
         caller?.addEventListener("abort", onAbort);
@@ -255,10 +271,8 @@ export class HttpClient {
             received = response;
             if (call.stream && response.ok) {
                 // A stream can be long, so the timeout ends with the headers, as it always
-                // has for audio; the caller's abortSignal still stops it until it ends.
-                handedOver = true;
-                const release = () => caller?.removeEventListener("abort", onAbort);
-                return { response, body: new ArrayBuffer(0), stream: handOver(response, operation, caller, release) };
+                // has for audio. The stream listens to the caller's abortSignal itself.
+                return { response, body: new ArrayBuffer(0), stream: handOver(response, operation, caller, controller) };
             }
             try {
                 return { response, body: await response.arrayBuffer() };
@@ -325,9 +339,7 @@ export class HttpClient {
             throw withCause(new FishAudioError({ message, rawResponse: unknownRawResponse }), cause);
         } finally {
             clearTimeout(timer);
-            if (!handedOver) {
-                caller?.removeEventListener("abort", onAbort);
-            }
+            caller?.removeEventListener("abort", onAbort);
         }
     }
 
@@ -407,76 +419,156 @@ interface Call {
 type Received = Pick<WithBody<unknown>, "rawResponse" | "body"> & { stream?: ReadableStream<Uint8Array> | undefined };
 
 /**
- * The body of a success, as a stream that passes each chunk on when the caller
- * asks for it, so nothing is buffered and the first chunk is not delayed. It
- * is a byte stream, as the response body is, so a BYOB reader works as before.
- * `release` stops listening to the caller's signal once the stream ends,
- * fails or is cancelled. An error while reading becomes a `FishAudioError`.
+ * The body of a success, handed to the caller as a byte stream, as the response
+ * body is (so a BYOB reader works as before). How it is built rules out the
+ * ways a wrapper can differ from the body itself:
+ *
+ * - The body's reader is taken at the first read, not before: a stream dropped
+ *   unread leaves the body unlocked, so the runtime frees its connection when
+ *   both are collected, as it did for the body itself.
+ * - Each chunk is copied before it is enqueued. A byte stream takes over the
+ *   buffer it is given, which fails for a buffer that cannot be taken over (a
+ *   pooled Node `Buffer` from a custom fetch) and would empty the producer's.
+ * - One read of the body is kept open while nothing is queued, so its end or
+ *   failure reaches the stream when it happens: `reader.closed` settles then,
+ *   and an error is classified when it occurs, not when the caller next reads.
+ *   No more than one chunk is read ahead of the caller, and the first chunk is
+ *   passed on as soon as it arrives.
+ * - The caller's abort errors this stream at once, so no queued byte is
+ *   delivered after it, and aborts the request. Every way the stream ends
+ *   removes the abort listener; the listener reaches the stream only weakly.
+ *
+ * Every error is a `FishAudioError` with the runtime's error as `cause` and the
+ * response's `rawResponse`.
  */
 function handOver(
     response: Response,
     operation: Operation,
     caller: AbortSignal | undefined,
-    release: () => void,
+    request: AbortController,
 ): ReadableStream<Uint8Array> | undefined {
     if (response.body === null) {
-        release();
         return undefined;
     }
-    const reader = response.body.getReader();
     const rawResponse = rawOf(response);
+    let body: ReadableStream<Uint8Array> | undefined = response.body;
+    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+    let controller!: ReadableByteStreamController;
     let open = true;
-    const finish = () => {
-        if (open) {
-            open = false;
-            release();
+    let reading = false;
+
+    const end = (error?: FishAudioError) => {
+        if (!open) {
+            return false;
         }
+        open = false;
+        caller?.removeEventListener("abort", onAbort);
+        if (error !== undefined) {
+            controller.error(error);
+            // Frees the connection; after a failed read there is nothing left to free.
+            reader?.cancel(error).catch(() => {});
+        }
+        return true;
     };
-    const source: UnderlyingByteSource = {
-        type: "bytes",
-        async pull(controller) {
-            for (;;) {
-                let result: ReadableStreamReadResult<Uint8Array>;
-                try {
-                    result = await reader.read();
-                } catch (error) {
-                    finish();
-                    controller.error(streamError(operation, error, caller, rawResponse));
+    /** `read`: the body's read failed; `abort`: the caller aborted; `other`: the body could not be taken or gave no bytes. */
+    const fail = (error: unknown, how: StreamFailure) => end(streamError(operation, error, how, rawResponse));
+
+    const readNext = () => {
+        if (!open || reading) {
+            return;
+        }
+        reading = true;
+        let pending: Promise<ReadableStreamReadResult<Uint8Array>>;
+        try {
+            reader ??= body!.getReader();
+            body = undefined;
+            pending = reader.read();
+        } catch (error) {
+            reading = false;
+            fail(error, "other");
+            return;
+        }
+        pending.then(
+            (result) => {
+                reading = false;
+                if (!open) {
                     return;
                 }
                 if (result.done) {
-                    finish();
+                    end();
                     controller.close();
                     // A BYOB read still waiting is answered with the end of the stream.
                     controller.byobRequest?.respond(0);
                     return;
                 }
-                // A byte stream takes no empty chunk.
-                if (result.value.byteLength > 0) {
-                    controller.enqueue(result.value as Uint8Array<ArrayBuffer>);
+                const chunk: unknown = result.value;
+                try {
+                    if (!ArrayBuffer.isView(chunk)) {
+                        throw new TypeError(`The response body gave a chunk that is not bytes: ${typeof chunk}.`);
+                    }
+                    if (chunk.byteLength > 0) {
+                        controller.enqueue(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength).slice());
+                    }
+                } catch (error) {
+                    fail(error, "other");
                     return;
                 }
-            }
+                // Read on while nothing is left queued (the chunk went to a waiting read, or was empty).
+                if ((controller.desiredSize ?? -1) >= 0) {
+                    readNext();
+                }
+            },
+            (error: unknown) => {
+                reading = false;
+                fail(error, "read");
+            },
+        );
+    };
+
+    // Reached from the caller's signal only weakly, so a long-lived signal does
+    // not keep a dropped stream, and its connection, alive.
+    const link = { abort: () => fail(caller?.reason, "abort") };
+    const linked = new WeakRef(link);
+    const onAbort = () => {
+        request.abort(caller?.reason);
+        linked.deref()?.abort();
+    };
+    const source: UnderlyingByteSource = {
+        type: "bytes",
+        start(c) {
+            controller = c;
+        },
+        pull() {
+            void link;
+            readNext();
         },
         cancel(reason) {
-            finish();
+            end();
             // Frees the connection.
-            return reader.cancel(reason);
+            return reader !== undefined ? reader.cancel(reason) : body?.cancel(reason);
         },
     };
-    return new ReadableStream(source, { highWaterMark: 0 }) as ReadableStream<Uint8Array>;
+    const stream = new ReadableStream(source, { highWaterMark: 0 }) as ReadableStream<Uint8Array>;
+    if (caller?.aborted) {
+        onAbort();
+    } else {
+        caller?.addEventListener("abort", onAbort);
+    }
+    return stream;
 }
 
+type StreamFailure = "read" | "abort" | "other";
+
 /** The error for a stream that failed while it was read, after its response headers arrived. */
-function streamError(operation: Operation, error: unknown, caller: AbortSignal | undefined, rawResponse: RawResponse): FishAudioError {
+function streamError(operation: Operation, error: unknown, how: StreamFailure, rawResponse: RawResponse): FishAudioError {
     let result: FishAudioError;
-    if (caller?.aborted) {
+    if (how === "abort") {
         result = new FishAudioError({ message: "The user aborted a request" });
     } else if (nodeTimeout(error) !== undefined) {
         result = new FishAudioTimeoutError(
             `${endpoint(operation)} ${nodeTimeout(error)} within the limit of Node's fetch (300 s by default), which timeoutInSeconds cannot raise.`,
         );
-    } else if (error instanceof TypeError) {
+    } else if (how === "read" && error instanceof TypeError) {
         // How fetch reports a connection lost while the body arrives ("terminated").
         result = new FishAudioConnectionError(`Connection lost on ${endpoint(operation)} while reading the response: ${describe(error)}.`);
     } else {
@@ -484,7 +576,8 @@ function streamError(operation: Operation, error: unknown, caller: AbortSignal |
             message: `${endpoint(operation)} failed while reading the response: ${describe(error)}.`,
         });
     }
-    return Object.assign(withCause(result, error), { rawResponse });
+    const requestId = rawResponse.headers.get("x-request-id");
+    return Object.assign(withCause(result, error), { rawResponse }, requestId !== null ? { requestId } : {});
 }
 
 /** A response without its body. */
