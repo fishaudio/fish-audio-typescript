@@ -1,3 +1,5 @@
+import type { LostNote } from "./lostConnection.js";
+
 /** A value, a promise of it, or a function that returns either. */
 export type Supplier<T> = T | Promise<T> | (() => T | Promise<T>);
 
@@ -118,6 +120,12 @@ export interface Operation {
     sensitive?: readonly (readonly string[])[];
     /** A relative base URL, such as "/api/fish", is joined as text as 0.12.0 joined it (see `joinAsText`). */
     relativeBaseUrl?: boolean;
+    /**
+     * What the error says to do when the connection of this write is lost after
+     * the request may have reached the API (see `lostConnection.ts`). Without it,
+     * a write of `client.agents` gets its note from `AGENT_WRITE_NOTES`, any other `other`.
+     */
+    lost?: LostNote;
 }
 
 /** A known value, or one the API added after this version of the SDK. */

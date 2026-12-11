@@ -141,6 +141,7 @@ export class Voices {
                 path: "/model/{voice_id}",
                 pathParams: { voice_id: voiceId },
                 anyJson: true,
+                lost: { kind: "delete" },
             })),
         );
     }
@@ -191,6 +192,7 @@ export class Voices {
                     pathParams: { voice_id: voiceId },
                     upload,
                     anyJson: true,
+                    lost: { kind: "update" },
                 };
             }),
         );

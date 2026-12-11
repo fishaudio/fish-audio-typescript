@@ -30,6 +30,7 @@ import { checkBodyFieldOptions } from "../src/http/extraFields.js";
 import { serializeTtsRequest } from "../src/api/resources/textToSpeech/serialize.js";
 import type { TTSRequest } from "../src/api/resources/textToSpeech/requests/TTSRequest.js";
 import { FishAudioClient, FishAudioConnectionError, FishAudioError, FishAudioTimeoutError, ServerError } from "../src/index.js";
+import { NOTE } from "./lostNote.js";
 
 interface Seen {
     at: number;
@@ -432,7 +433,7 @@ describe.each(CASES)("errors, against release 0.13.x: %s", (_case, options, requ
         expect(after).toBeInstanceOf(FishAudioTimeoutError);
         expect(before!.message).toBe("Timeout exceeded when calling POST /v1/tts.");
         expect(after!.message).toBe(
-            "POST /v1/tts did not answer within 0.2 s. Pass a larger timeoutInSeconds to wait longer. The API may have processed the request: check before you send it again.",
+            "POST /v1/tts did not answer within 0.2 s. Pass a larger timeoutInSeconds to wait longer. The API may have generated the audio; sending it again is safe, but it is billed again.",
         );
         expect(after!.rawResponse?.status).toBe(499);
         expect(before!.rawResponse?.status).toBe(499);
@@ -511,7 +512,7 @@ describe("textToSpeech.convert on the shared core", () => {
         const error = await tts(client()).catch((e: unknown) => e);
         expect(error).toBeInstanceOf(FishAudioConnectionError);
         expect((error as Error).message).toMatch(
-            /^Connection failed on POST \/v1\/tts: .*The API may have processed the request: check before you send it again\.$/,
+            /^Connection failed on POST \/v1\/tts: .*\. The API may have generated the audio; sending it again is safe, but it is billed again\.$/,
         );
         expect((error as FishAudioError).rawResponse?.status).toBe(0);
         expect(seen).toHaveLength(1);
@@ -540,7 +541,7 @@ describe("textToSpeech.convert on the shared core", () => {
                 const error = await tts(client({ baseUrl: server.url })).catch((e: unknown) => e);
                 expect(error).toBeInstanceOf(FishAudioConnectionError);
                 expect((error as Error).message.startsWith("Connection failed on POST /v1/tts: fetch failed (")).toBe(true);
-                expect((error as Error).message).not.toContain("may have processed");
+                expect((error as Error).message).not.toMatch(NOTE);
             } finally {
                 await server.close();
             }
@@ -559,7 +560,7 @@ describe("textToSpeech.convert on the shared core", () => {
         try {
             const error = await tts(client({ baseUrl: "https://api.example" })).catch((e: unknown) => e);
             expect(error).toBeInstanceOf(FishAudioConnectionError);
-            expect((error as Error).message.includes("may have processed")).toBe(noted);
+            expect(NOTE.test((error as Error).message)).toBe(noted);
         } finally {
             vi.unstubAllGlobals();
         }
@@ -573,7 +574,7 @@ describe("textToSpeech.convert on the shared core", () => {
         const error = await tts(client({ baseUrl: `http://127.0.0.1:${port}` })).catch((e: unknown) => e);
         expect(error).toBeInstanceOf(FishAudioConnectionError);
         expect((error as Error).message).toMatch(/^Connection failed on POST \/v1\/tts: fetch failed \(.*ECONNREFUSED.*\)\.$/);
-        expect((error as Error).message).not.toContain("may have processed");
+        expect((error as Error).message).not.toMatch(NOTE);
     });
 
     it("takes the client's maxRetries and timeoutInSeconds (D2)", async () => {

@@ -10,6 +10,7 @@ import { appendFormField, checkBodyFieldOptions, checkFormFields, setFormFields,
 import { checkedHeader, fillPath } from "./guards.js";
 import { Page, PagePromise } from "./page.js";
 import { hideCredentials } from "./credentials.js";
+import { lostNote } from "./lostConnection.js";
 import { ResponsePromise, type RawResponse, type WithBody, type WithRawResponse } from "./response.js";
 import { encodeUpload } from "./upload.js";
 import type {
@@ -183,6 +184,7 @@ export class HttpClient {
             headers,
             query: pairs.join("&"),
             idempotencyKey: options.idempotencyKey,
+            ownKey: options.idempotencyKey !== undefined,
             answered: new WeakSet(),
             stream,
         };
@@ -306,7 +308,7 @@ export class HttpClient {
             }
             const check =
                 call.mayHaveReached && operation.retry !== "read"
-                    ? " The API may have processed the request: check before you send it again."
+                    ? lostNote(operation.lost, endpoint(operation), call.ownKey === true)
                     : "";
             if (timedOut) {
                 throw withCause(
@@ -377,7 +379,11 @@ export class HttpClient {
         }
         if (operation.retry === "idempotency") {
             // Made or read once, then the same on every attempt.
-            call.idempotencyKey ??= headers["idempotency-key"] ?? crypto.randomUUID();
+            if (call.idempotencyKey === undefined) {
+                // A key in the caller's headers is the caller's own, as one passed as `idempotencyKey`.
+                call.ownKey = headers["idempotency-key"] !== undefined;
+                call.idempotencyKey = headers["idempotency-key"] ?? crypto.randomUUID();
+            }
             if (call.idempotencyKey.trim() === "") {
                 throw new FishAudioError({
                     message: "The idempotency key is empty. Pass a unique one, or leave it out and the SDK makes one.",
@@ -419,6 +425,8 @@ interface Call {
     /** The encoded query of every attempt, read when the call starts. */
     readonly query: string;
     idempotencyKey: string | undefined;
+    /** Whether the caller passed the idempotency key, as `idempotencyKey` or a header, rather than the SDK making it. */
+    ownKey: boolean;
     baseUrl?: string;
     /** The errors of this call's attempts that may lead to another attempt (see `answered`). */
     readonly answered: WeakSet<FishAudioError>;

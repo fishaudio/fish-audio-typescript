@@ -29,6 +29,7 @@ import { checkingModel } from "../src/api/resources/deprecatedModels.js";
 import { fillPath } from "../src/http/guards.js";
 import { checkBodyFieldOptions } from "../src/http/extraFields.js";
 import { FishAudioClient, FishAudioConnectionError, FishAudioError, FishAudioTimeoutError } from "../src/index.js";
+import { NOTE } from "./lostNote.js";
 
 interface Seen {
     at: number;
@@ -581,6 +582,12 @@ describe.each(BEHAVIOUR.map((write) => [write.name.split(":")[0]!, write] as con
         "voices.delete": "DELETE /model/{voice_id}",
         "speechToText.convert": "POST /v1/asr",
     }[name]!;
+    const note = {
+        "voices.ivc.create": "The API may have created the voice: list your voices before you create it again, or you may get two.",
+        "voices.update": "The API may have applied the change; sending it again is safe.",
+        "voices.delete": "It may already be deleted; sending it again is safe, and returns 404 if it was.",
+        "speechToText.convert": "The API may have transcribed the audio; sending it again is safe, but it is billed again.",
+    }[name]!;
     const client = (options: FishAudioClient.Options = {}) => new FishAudioClient({ apiKey: "key", baseUrl, ...options });
 
     beforeEach(() => {
@@ -638,7 +645,7 @@ describe.each(BEHAVIOUR.map((write) => [write.name.split(":")[0]!, write] as con
         );
         expect(error).toBeInstanceOf(FishAudioConnectionError);
         expect((error as Error).message).toMatch(
-            new RegExp(`^Connection failed on ${operation.replace(/[{}]/g, "\\$&")}: .*The API may have processed the request: check before you send it again\\.$`),
+            new RegExp(`^Connection failed on ${operation.replace(/[{}]/g, "\\$&")}: .*\\. ${note.replace(/[.;]/g, "\\$&")}$`),
         );
         expect((error as FishAudioError).rawResponse?.status).toBe(0);
         expect(seen).toHaveLength(1);
@@ -652,7 +659,7 @@ describe.each(BEHAVIOUR.map((write) => [write.name.split(":")[0]!, write] as con
         );
         expect(error).toBeInstanceOf(FishAudioTimeoutError);
         expect((error as Error).message).toBe(
-            `${operation} did not answer within 0.2 s. Pass a larger timeoutInSeconds to wait longer. The API may have processed the request: check before you send it again.`,
+            `${operation} did not answer within 0.2 s. Pass a larger timeoutInSeconds to wait longer. ${note}`,
         );
         expect((error as FishAudioError).rawResponse?.status).toBe(499);
         expect(seen).toHaveLength(1);
@@ -989,14 +996,14 @@ describe("after the second review", () => {
         expect(error).toBeInstanceOf(FishAudioError);
         expect((error as Error).message).not.toContain("secret");
         expect((error as Error).message).toContain("http://***@");
-        expect((error as Error).message).not.toContain("may have processed");
+        expect((error as Error).message).not.toMatch(NOTE);
         expect(seen).toHaveLength(0);
     });
 
     it.each(["wss://api.example", "localhost:8080"])("a base URL fetch refuses (%s) gets no note that the API may have processed it", async (base) => {
         const error = await new FishAudioClient({ apiKey: "key", baseUrl: base }).voices.delete("v1").catch((e: unknown) => e);
         expect(error).toBeInstanceOf(FishAudioError);
-        expect((error as Error).message).not.toContain("may have processed");
+        expect((error as Error).message).not.toMatch(NOTE);
     });
 
     it("a TLS certificate refused in the handshake gets no note that the API may have processed it", async () => {
@@ -1007,7 +1014,7 @@ describe("after the second review", () => {
                 .voices.delete("v1")
                 .catch((e: unknown) => e);
             expect(error).toBeInstanceOf(FishAudioConnectionError);
-            expect((error as Error).message).not.toContain("may have processed");
+            expect((error as Error).message).not.toMatch(NOTE);
         } finally {
             vi.unstubAllGlobals();
         }
@@ -1025,7 +1032,7 @@ describe("after the second review", () => {
                     .voices.delete("v1")
                     .catch((e: unknown) => e);
                 expect(error).toBeInstanceOf(FishAudioConnectionError);
-                expect((error as Error).message).not.toContain("may have processed");
+                expect((error as Error).message).not.toMatch(NOTE);
             } finally {
                 await new Promise<void>((resolve) => tcp.close(() => resolve()));
             }
@@ -1035,7 +1042,7 @@ describe("after the second review", () => {
     it("a connection lost after the request was sent keeps the note", async () => {
         handlers = [drop];
         const error = await new FishAudioClient({ apiKey: "key", baseUrl }).voices.delete("v1").catch((e: unknown) => e);
-        expect((error as Error).message).toContain("The API may have processed the request");
+        expect((error as Error).message).toMatch(/\. It may already be deleted; sending it again is safe, and returns 404 if it was\.$/);
     });
 });
 
@@ -1072,7 +1079,7 @@ describe("after the second review, against release 0.13.0", () => {
         }
         for (const error of errors) {
             expect(error).toBeInstanceOf(FishAudioError);
-            expect((error as Error).message).not.toContain("may have processed");
+            expect((error as Error).message).not.toMatch(NOTE);
         }
     });
 

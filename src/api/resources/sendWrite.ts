@@ -17,7 +17,7 @@ export async function sendWrite<T>(
     http: HttpClient,
     requestOptions: (RetryableRequestOptions & { bodyParams?: unknown }) | undefined,
     upload: boolean,
-    operation: () => Omit<Operation, "retry">,
+    operation: () => Omit<Operation, "retry"> & Required<Pick<Operation, "lost">>,
 ): Promise<core.WithRawResponse<T>> {
     const options = writeOptions(requestOptions, upload);
     // Sent again on 408, 429 and 5xx, as these calls always were (decision D1),

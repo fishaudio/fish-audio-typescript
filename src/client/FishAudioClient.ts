@@ -129,7 +129,8 @@ export class FishAudioClient {
         const verb = method.toUpperCase();
         const { query, body, form } = request;
         return this.http.requestAny<T>(
-            { method: verb, path, query, body, form, retry: verb === "GET" ? "read" : "never" },
+            // Its own note, also for a path that a call of `client.agents` has.
+            { method: verb, path, query, body, form, retry: verb === "GET" ? "read" : "never", lost: { kind: "other" } },
             options,
         );
     }

@@ -104,7 +104,7 @@ export class Ivc {
                 if (request.enhance_audio_quality != null) {
                     upload.push({ name: "enhance_audio_quality", text: request.enhance_audio_quality.toString() });
                 }
-                return { method: "POST", path: "/model", upload };
+                return { method: "POST", path: "/model", upload, lost: { kind: "create", noun: "voice", plural: "voices" } };
             }),
         );
     }
