@@ -56,3 +56,50 @@ it("hides a session token", async () => {
     expect(inspect(session)).toContain("wss://lk.test");
     expect(session.token).toBe("eyJ.secret3");
 });
+
+it("hides each header value and keeps the names, deep in a response", async () => {
+    const body = {
+        llm: {
+            model: "custom",
+            custom: { base_url: "https://llm.test/v1", model: "m", api_key: null, headers: { "x-vercel-protection-bypass": "bypass-secret5" } },
+        },
+        conversation: { transfer_destinations: [{ type: "sip", sip_uri: "sip:a@b", headers: { "X-Token": "sip-secret6" } }] },
+    };
+    const config = await answer(body).agents.config.get("a");
+
+    const printed = inspect(config, { depth: 10 });
+    expect(printed).not.toContain("secret5");
+    expect(printed).not.toContain("secret6");
+    expect(printed).toContain("'x-vercel-protection-bypass': '**********'");
+    expect(printed).toContain("'X-Token': '**********'");
+    expect(config.llm?.custom?.headers).toEqual({ "x-vercel-protection-bypass": "bypass-secret5" });
+    expect(JSON.parse(JSON.stringify(config))).toEqual(body);
+});
+
+it("hides the readable value of a webhook tool header and a tool test's response headers", async () => {
+    const tool = await answer({
+        tool_id: "t",
+        headers: [
+            { name: "x-tenant", kind: "custom", value: "tenant-secret7" },
+            { name: "Authorization", kind: "authorization_bearer", value: null, has_secret: true },
+        ],
+    }).agents.tools.get("t");
+    const result = await answer({ status_code: 200, latency_ms: 5, response_headers: { "set-cookie": "sid=secret8" } }).agents.tools.test("t", {});
+
+    expect(inspect(tool, { depth: 10 })).not.toContain("secret7");
+    expect(inspect(tool, { depth: 10 })).toContain("name: 'x-tenant'");
+    expect(inspect(tool, { depth: 10 })).toContain("value: null");
+    expect(inspect(result)).toContain("'set-cookie': '**********'");
+    expect(inspect(result)).not.toContain("secret8");
+    expect(tool.headers?.[0]?.value).toBe("tenant-secret7");
+    expect(result.response_headers).toEqual({ "set-cookie": "sid=secret8" });
+});
+
+it("hides a token that comes as an object whole, and adds no field that is absent", async () => {
+    const odd = await answer({ session_id: "s", token: { "secret9": 1 } }).agents.sessions.listen("s");
+    const empty = await answer({ tool_id: "t" }).agents.tools.get("t");
+
+    expect(inspect(odd)).not.toContain("secret9");
+    expect(inspect(odd)).toContain("token: '**********'");
+    expect(inspect(empty)).not.toContain("headers");
+});

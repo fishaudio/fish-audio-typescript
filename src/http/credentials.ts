@@ -6,9 +6,10 @@ export const HIDDEN = "**********";
 const hiddenKeys = new WeakMap<object, Set<string>>();
 
 /**
- * Hides the credentials of a response (signed URLs, tokens, secrets) when it is printed
+ * Hides the credentials of a response (signed URLs, tokens, secrets, header values) when it is printed
  * with Node's `util.inspect`, which `console.log` and `console.error` use. Each path is a list of field
- * names, `"*"` for every item of a list or value of a map, as the contract marks them.
+ * names, `"*"` for every item of a list or value of a map, as the contract marks them. A
+ * marked map of headers shows each value hidden and keeps the names.
  *
  * The data does not change: reading the field, `JSON.stringify`, spreading and
  * `structuredClone` give the value. A browser's console, `console.dir`, `console.table`
@@ -25,6 +26,15 @@ function mark(node: unknown, [key, ...rest]: readonly string[]): void {
         return;
     }
     if (key === "*") {
+        if (rest.length === 0) {
+            // The path ends at a map of header values: each value is hidden.
+            if (!Array.isArray(node)) {
+                for (const name of Object.keys(node)) {
+                    hide(node, name);
+                }
+            }
+            return;
+        }
         for (const value of Object.values(node)) {
             mark(value, rest);
         }
@@ -34,9 +44,12 @@ function mark(node: unknown, [key, ...rest]: readonly string[]): void {
         mark((node as Record<string, unknown>)[key], rest);
         return;
     }
-    if (Array.isArray(node)) {
-        return;
+    if (!Array.isArray(node)) {
+        hide(node, key);
     }
+}
+
+function hide(node: object, key: string): void {
     let keys = hiddenKeys.get(node);
     if (!keys) {
         const own = new Set<string>();
