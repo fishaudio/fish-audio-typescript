@@ -154,6 +154,17 @@ describe("nodeBuiltin", () => {
             expect(fresh.nodeBuiltin("node:events")).toBeUndefined();
             fresh.preloadNodeBuiltin("node:events");
             await vi.waitFor(() => expect(fresh.nodeBuiltin<typeof import("node:events")>("node:events")?.addAbortListener).toBeTypeOf("function"));
+            // An abort listener taken while node:events loads becomes Node's once it has:
+            // an earlier listener that stops the event does not hide the abort.
+            const { onAbort } = await import("../src/client/websocket/abortListener.js");
+            const controller = new AbortController();
+            controller.signal.addEventListener("abort", (event) => event.stopImmediatePropagation());
+            const aborted = vi.fn();
+            onAbort(controller.signal, aborted);
+            await vi.waitFor(() => expect(fresh.nodeBuiltin("node:events")).toBeDefined());
+            await new Promise((resolve) => setTimeout(resolve, 0));
+            controller.abort();
+            expect(aborted).toHaveBeenCalledTimes(1);
             // isError preloads node:util itself.
             await vi.waitFor(() => expect(fresh.isError(runInNewContext("new Error('vm')"))).toBe(true));
         } finally {

@@ -32,12 +32,25 @@ export function nodeBuiltin<T>(id: string): T | undefined {
  */
 export function preloadNodeBuiltin(id: string): void {
     const process = processOf();
-    if (process?.versions?.node === undefined || process.getBuiltinModule !== undefined || preloaded.has(id)) return;
-    import(/* webpackIgnore: true */ /* @vite-ignore */ id).then(
-        (module: unknown) => preloaded.set(id, module),
-        () => {},
+    if (process?.versions?.node === undefined || process.getBuiltinModule !== undefined || preloading.has(id)) return;
+    preloading.set(
+        id,
+        import(/* webpackIgnore: true */ /* @vite-ignore */ id).then(
+            (module: unknown) => {
+                preloaded.set(id, module);
+                return module;
+            },
+            () => undefined,
+        ),
     );
 }
+
+/** The load `preloadNodeBuiltin` started for `id` and that has not ended yet; else `undefined`. */
+export function preloadingNodeBuiltin<T>(id: string): Promise<T | undefined> | undefined {
+    return preloaded.has(id) ? undefined : (preloading.get(id) as Promise<T | undefined> | undefined);
+}
+
+const preloading = new Map<string, Promise<unknown>>();
 
 /**
  * The built-in module `id` on any Node.js the SDK supports: as `nodeBuiltin`,

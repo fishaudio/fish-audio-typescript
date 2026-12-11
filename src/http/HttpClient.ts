@@ -285,7 +285,7 @@ export class HttpClient {
                 return { response, body: new ArrayBuffer(0), stream: response.body ?? undefined };
             }
             try {
-                return { response, body: await response.arrayBuffer() };
+                return { response, body: await readBody(response) };
             } catch (readError) {
                 // The status of a failed request is known, so it is reported without its body.
                 if (response.ok) {
@@ -659,6 +659,47 @@ function encodeForm(fields: Record<string, unknown>): FormData {
 
 const decode = (body: ArrayBuffer) => new TextDecoder().decode(body);
 
+/**
+ * The whole body, in an `ArrayBuffer` of its own: JSON and error bodies are
+ * decoded from it, and `client.request()` gives it as it is (audio, for
+ * example). Read from the body stream and copied chunk by chunk, not with
+ * `response.arrayBuffer()`: the `fetch` of Node.js 22.3.0 gives from that
+ * 8192 bytes of other memory for some responses (a 201 of `POST /model`),
+ * while the stream holds the right bytes.
+ */
+async function readBody(response: Response): Promise<ArrayBuffer> {
+    const body: unknown = response.body;
+    if (body == null) {
+        return new ArrayBuffer(0);
+    }
+    const chunks: Uint8Array[] = [];
+    let length = 0;
+    const add = (chunk: Uint8Array) => {
+        chunks.push(chunk);
+        length += chunk.byteLength;
+    };
+    if (typeof (body as ReadableStream<Uint8Array>).getReader === "function") {
+        const reader = (body as ReadableStream<Uint8Array>).getReader();
+        for (let read = await reader.read(); !read.done; read = await reader.read()) {
+            add(read.value);
+        }
+    } else if (typeof (body as AsyncIterable<Uint8Array>)[Symbol.asyncIterator] === "function") {
+        // A fetch the caller put in place of the global one, such as node-fetch, gives a Node.js stream.
+        for await (const chunk of body as AsyncIterable<Uint8Array>) {
+            add(chunk);
+        }
+    } else {
+        return response.arrayBuffer();
+    }
+    const bytes = new Uint8Array(length);
+    let offset = 0;
+    for (const chunk of chunks) {
+        bytes.set(chunk, offset);
+        offset += chunk.byteLength;
+    }
+    return bytes.buffer;
+}
+
 /** `undefined` when the text is not JSON. */
 function parseJson(text: string): unknown {
     try {
@@ -693,13 +734,6 @@ function invalidUrl(error: unknown): boolean {
 }
 
 /**
- * Marks an error of one of this call's attempts that the API answered with a
- * status, or whose connection failed after it opened: the only errors that can
- * lead to another attempt. They are kept per call, so an error raised while
- * preparing a request, such as one a header function throws (also an error of
- * another call it made), ends the call, whatever its `statusCode`.
- */
-/**
  * A status error whose body gave no reason, only the status phrase, also
  * names the call: `HTTP 404: Not Found on GET /model`. Such an answer comes
  * from something other than the API (a wrong `baseUrl`, a proxy), and the
@@ -727,6 +761,13 @@ function shownEndpoint(operation: Operation): string {
 /** The most characters of the call named in a status message. */
 const ENDPOINT_LIMIT = 200;
 
+/**
+ * Marks an error of one of this call's attempts that the API answered with a
+ * status, or whose connection failed after it opened: the only errors that can
+ * lead to another attempt. They are kept per call, so an error raised while
+ * preparing a request, such as one a header function throws (also an error of
+ * another call it made), ends the call, whatever its `statusCode`.
+ */
 function answered<E extends FishAudioError>(call: Call, error: E): E {
     call.answered.add(error);
     return error;
