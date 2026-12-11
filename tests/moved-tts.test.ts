@@ -666,7 +666,7 @@ describe("textToSpeech.convert on the shared core", () => {
         }
     });
 
-    it("leaves no listener on the abortSignal and no timer of the SDK once it resolves", async () => {
+    it("leaves no timer of the SDK once it resolves, and the abortSignal's one listener, as 0.13.x did", async () => {
         handlers = [stalls];
         const controller = new AbortController();
         /** The SDK's timers still set; the runtime's own (undici's) are not counted. */
@@ -690,7 +690,7 @@ describe("textToSpeech.convert on the shared core", () => {
         } finally {
             vi.unstubAllGlobals();
         }
-        expect(getEventListeners(controller.signal, "abort")).toHaveLength(0);
+        expect(getEventListeners(controller.signal, "abort")).toHaveLength(1);
         expect(timers.size).toBe(0);
         // The abortSignal still aborts the body, as the native fetch does.
         const reader = stream.getReader();
@@ -894,6 +894,143 @@ describe("the returned audio stream behaves the same as in release 0.13.x", () =
             }),
         ).toBe(true);
         expect(controller.signal.aborted).toBe(false);
+    });
+
+    it("an AbortSignal.timeout given inline and not kept still fires after the headers, through forced GC", async () => {
+        const outcome = await same(async (side) => {
+            let closed = false;
+            handlers = [
+                (_q, r) => {
+                    stalls(_q, r);
+                    r.on("close", () => (closed = true));
+                },
+            ];
+            const reader = (await side({ abortSignal: AbortSignal.timeout(350) })).getReader();
+            await reader.read();
+            let state = "pending";
+            void reader.read().then(
+                () => (state = "data"),
+                (error: unknown) => (state = kind(error).split(":")[0]!),
+            );
+            for (let i = 0; i < 40 && state === "pending"; i++) {
+                gc();
+                await sleep(25);
+            }
+            await sleep(50);
+            return [state, closed];
+        });
+        expect(outcome).toEqual(["DOMException TimeoutError", true]);
+    });
+
+    it("one abortSignal over four calls: the same listener counts, before and after the abort", async () => {
+        const counts = await same(async (side) => {
+            const controller = new AbortController();
+            const seen: number[] = [];
+            for (let i = 0; i < 4; i++) {
+                const stream = await side({ abortSignal: controller.signal });
+                seen.push(getEventListeners(controller.signal, "abort").length);
+                await drain(stream);
+            }
+            seen.push(getEventListeners(controller.signal, "abort").length);
+            controller.abort();
+            seen.push(getEventListeners(controller.signal, "abort").length);
+            return seen;
+        });
+        expect(counts).toEqual([1, 2, 3, 4, 4, 0]);
+    });
+
+    it("a caller's listener that stops propagation before the call keeps the body from being aborted, as before", async () => {
+        const outcome = await same(async (side) => {
+            handlers = [stalls];
+            const controller = new AbortController();
+            controller.signal.addEventListener("abort", (event) => event.stopImmediatePropagation());
+            const reader = (await side({ abortSignal: controller.signal })).getReader();
+            await reader.read();
+            const next = reader.read().then(
+                () => "data",
+                (error: unknown) => kind(error).split(":")[0]!,
+            );
+            controller.abort();
+            const state = await Promise.race([next, sleep(200).then(() => "pending")]);
+            await reader.cancel();
+            return state;
+        });
+        expect(outcome).toBe("pending");
+    });
+
+    it("a synthetic abort event on the caller's signal aborts the signal fetch was given, as before", async () => {
+        let given: AbortSignal | undefined;
+        vi.stubGlobal(
+            "fetch",
+            vi.fn(async (_url: unknown, init?: RequestInit) => {
+                given = init?.signal ?? undefined;
+                return new Response(new ReadableStream({ start: (c) => c.enqueue(Uint8Array.of(1)) }), { status: 200 });
+            }),
+        );
+        try {
+            expect(
+                await same(async (side) => {
+                    const controller = new AbortController();
+                    await side({ abortSignal: controller.signal });
+                    controller.signal.dispatchEvent(new Event("abort"));
+                    return [controller.signal.aborted, given?.aborted];
+                }),
+            ).toEqual([false, true]);
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it("an abort that races a last chunk: the read rejects with the abort's reason, as before", async () => {
+        const reason = new Error("stop");
+        vi.stubGlobal(
+            "fetch",
+            vi.fn(async (_url: unknown, init?: RequestInit) => {
+                let source!: ReadableStreamDefaultController<Uint8Array>;
+                const body = new ReadableStream<Uint8Array>({ start: (c) => void (source = c) }, { highWaterMark: 0 });
+                init?.signal?.addEventListener("abort", () => source.error(init.signal!.reason));
+                (globalThis as { lastSource?: unknown }).lastSource = source;
+                return new Response(body, { status: 200 });
+            }),
+        );
+        try {
+            expect(
+                await same(async (side) => {
+                    const controller = new AbortController();
+                    const reader = (await side({ abortSignal: controller.signal })).getReader();
+                    const source = (globalThis as { lastSource?: ReadableStreamDefaultController<Uint8Array> }).lastSource!;
+                    controller.signal.addEventListener("abort", () => {
+                        try {
+                            source.enqueue(Uint8Array.of(9));
+                        } catch {
+                            // already errored
+                        }
+                    });
+                    const next = reader.read().then(
+                        ({ value }) => `data ${value?.[0]}`,
+                        (error: unknown) => (error === reason ? "the abort's reason" : kind(error)),
+                    );
+                    controller.abort(reason);
+                    return next;
+                }),
+            ).toBe("the abort's reason");
+        } finally {
+            vi.unstubAllGlobals();
+            delete (globalThis as { lastSource?: unknown }).lastSource;
+        }
+    });
+
+    it("works with a caller signal where AbortSignal.any does not exist (Node 20.0 to 20.2)", async () => {
+        const any = AbortSignal.any;
+        // Stands in for Node 20.0.0, whose AbortSignal has no `any`.
+        (AbortSignal as { any?: unknown }).any = undefined;
+        try {
+            expect(
+                await same(async (side) => (await drain(await side({ abortSignal: new AbortController().signal }))).bytes.toString("latin1")),
+            ).toBe(Buffer.concat(CHUNKS).toString("latin1"));
+        } finally {
+            AbortSignal.any = any;
+        }
     });
 
     it("pooled Node Buffer chunks from a custom fetch read as they are", async () => {

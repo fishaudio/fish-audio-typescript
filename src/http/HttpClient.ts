@@ -48,9 +48,9 @@ export class HttpClient {
 
     /**
      * Resolves when the response headers arrive, with the response body itself
-     * as the stream. The timeout ends with the headers, and no listener or timer
-     * of the SDK is left; after them, only `abortSignal` (and the runtime's own
-     * limit) stops the stream, and cancelling it frees the connection. An error
+     * as the stream. The timeout ends with the headers, and its timer is cleared;
+     * the listener on `abortSignal` stays until it fires, as in 0.13.x, so only
+     * `abortSignal` (and the runtime's own limit) stops the stream, and cancelling it frees the connection. An error
      * while it is read is the runtime's own, as from `fetch`.
      * `data` is `undefined` for a response without a body, such as a 204.
      */
@@ -246,9 +246,12 @@ export class HttpClient {
         let sending = false;
         /** The response, once its headers have arrived. */
         let received: Response | undefined;
+        /** Whether the caller's abortSignal stays linked to the request after this returns. */
+        let linked = false;
         throwIfAborted(caller);
         const onAbort = () => controller.abort(caller?.reason);
-        caller?.addEventListener("abort", onAbort);
+        // Removed once it has fired, as the link of 0.13.x was.
+        caller?.addEventListener("abort", onAbort, { once: true });
         const timer = setTimeout(
             () => {
                 timedOut = true;
@@ -262,10 +265,7 @@ export class HttpClient {
             const response = await fetch(url, {
                 method: operation.method,
                 headers,
-                // A stream's body is the caller's from the headers on, so the caller's
-                // signal aborts it directly, as the native fetch does, with no listener
-                // or timer of the SDK left once this returns.
-                signal: call.stream && caller !== undefined ? AbortSignal.any([caller, signal]) : signal,
+                signal,
                 // Following one would turn a POST into a GET (301, 302) or send it twice (307, 308).
                 redirect: "manual",
                 ...(call.body !== undefined ? { body: call.body as BodyInit } : {}),
@@ -275,7 +275,9 @@ export class HttpClient {
             if (call.stream && response.ok) {
                 // A stream can be long, so the timeout ends with the headers, as it always
                 // has for audio. The body is handed over as it is: an error while it is
-                // read is the runtime's own, as it was in 0.13.x.
+                // read is the runtime's own, as it was in 0.13.x. As there, the listener
+                // on the caller's abortSignal stays, so an abort still stops the body.
+                linked = true;
                 return { response, body: new ArrayBuffer(0), stream: response.body ?? undefined };
             }
             try {
@@ -343,7 +345,9 @@ export class HttpClient {
             throw withCause(new FishAudioError({ message, rawResponse: unknownRawResponse }), cause);
         } finally {
             clearTimeout(timer);
-            caller?.removeEventListener("abort", onAbort);
+            if (!linked) {
+                caller?.removeEventListener("abort", onAbort);
+            }
         }
     }
 
