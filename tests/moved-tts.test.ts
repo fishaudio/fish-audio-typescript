@@ -517,6 +517,32 @@ describe("textToSpeech.convert on the shared core", () => {
         expect(seen).toHaveLength(1);
     });
 
+    it("a connect timeout is a lost connection, not a timeout: FishAudioConnectionError, sent once, without the note", async () => {
+        const connect = Object.assign(new Error("Connect Timeout Error"), { code: "UND_ERR_CONNECT_TIMEOUT" });
+        const fetchMock = vi.fn(async () => Promise.reject(new TypeError("fetch failed", { cause: connect })));
+        vi.stubGlobal("fetch", fetchMock);
+        try {
+            const error = await tts(client()).catch((e: unknown) => e);
+            expect(error).toBeInstanceOf(FishAudioConnectionError);
+            expect(error).not.toBeInstanceOf(FishAudioTimeoutError);
+            expect((error as Error).message).toBe("Connection failed on POST /v1/tts: fetch failed (Connect Timeout Error).");
+            expect(fetchMock).toHaveBeenCalledTimes(1);
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it("a connection that never opened (refused) gives no note that the API may have processed it", async () => {
+        const closed = createServer();
+        await new Promise<void>((resolve) => closed.listen(0, "127.0.0.1", resolve));
+        const port = (closed.address() as AddressInfo).port;
+        await new Promise<void>((resolve) => closed.close(() => resolve()));
+        const error = await tts(client({ baseUrl: `http://127.0.0.1:${port}` })).catch((e: unknown) => e);
+        expect(error).toBeInstanceOf(FishAudioConnectionError);
+        expect((error as Error).message).toMatch(/^Connection failed on POST \/v1\/tts: fetch failed \(.*ECONNREFUSED.*\)\.$/);
+        expect((error as Error).message).not.toContain("may have processed");
+    });
+
     it("takes the client's maxRetries and timeoutInSeconds (D2)", async () => {
         handlers = [empty(503)];
         await expect(tts(client({ maxRetries: 0 }))).rejects.toMatchObject({ statusCode: 503 });
