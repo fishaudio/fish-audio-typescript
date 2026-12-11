@@ -1,13 +1,15 @@
 import * as environments from "../../../environments.js";
 import * as core from "../../../core/index.js";
-import { authorizationHeader, handleRejectionsLater, mergeHeaders, mergeOnlyDefinedHeaders } from "../../../core/headers.js";
+import { handleRejectionsLater, mergeHeaders } from "../../../core/headers.js";
+import { EndpointSupplier } from "../../../core/fetcher/EndpointSupplier.js";
 import * as errors from "../../../errors/index.js";
 import * as apiErrors from "../../../api/errors/index.js";
 import { STTRequest } from "./requests/STTRequest.js";
 import { checkingModel } from "../deprecatedModels.js";
 import { STTResponse } from "./types/STTResponse.js";
-import { jsonObject, toFishAudioError } from "../../errors/toFishAudioError.js";
-import { checkBodyFieldOptions } from "../../../http/extraFields.js";
+import { HttpClient } from "../../../http/HttpClient.js";
+import type { HttpClientOptions, UploadPart } from "../../../http/types.js";
+import { sendWrite } from "../sendWrite.js";
 
 export declare namespace SpeechToText {
     export interface Options {
@@ -44,20 +46,24 @@ export declare namespace SpeechToText {
 
 export class SpeechToText {
     protected readonly _options: SpeechToText.Options;
+    private readonly _http: HttpClient;
 
     constructor(_options: SpeechToText.Options = {}) {
         this._options = _options;
         handleRejectionsLater(_options.headers, _options.apiKey);
+        // The client passes all its options, so its timeoutInSeconds and maxRetries apply here.
+        this._http = new HttpClient(_options as HttpClientOptions);
     }
 
     /**
-     * Transcribe an audio or video file.
+     * Transcribe an audio or video file. Sent again after 408, 429 or 5xx, but not after a lost connection or a
+     * timeout. Audio given as a stream is read whole before the request is sent.
      *
      * @param {STTRequest} request
      * @param {SpeechToText.RequestOptions} requestOptions - Request-specific configuration.
      *
      * @throws {@link errors.FishAudioError} or a subclass: one per HTTP status (such as {@link apiErrors.NotFoundError}),
-     * {@link errors.FishAudioTimeoutError} on a timeout.
+     * {@link errors.FishAudioConnectionError} when the connection fails, {@link errors.FishAudioTimeoutError} on a timeout.
      *
      * @example
      *     import { createReadStream } from "fs";
@@ -79,89 +85,67 @@ export class SpeechToText {
         request: STTRequest,
         requestOptions?: SpeechToText.RequestOptions,
     ): core.HttpResponsePromise<STTResponse> {
-        return core.HttpResponsePromise.fromPromise(this.__convert(request, requestOptions));
+        return core.HttpResponsePromise.fromPromise(
+            sendWrite<STTResponse>(this._http, requestOptions, true, () => {
+                const upload: UploadPart[] = [{ name: "audio", file: request.audio }];
+                if (request.language != null) {
+                    upload.push({ name: "language", text: request.language });
+                }
+
+                // The API's own default is true, which returns no segments.
+                upload.push({ name: "ignore_timestamps", text: String(request.ignore_timestamps ?? false) });
+
+                for (const field of [
+                    "tag_audio_events",
+                    "diarize",
+                    "num_speakers",
+                    "min_speakers",
+                    "max_speakers",
+                    "text_format",
+                    "verbatim",
+                ] as const) {
+                    const value = request[field];
+                    if (value != null) {
+                        upload.push({ name: field, text: String(value) });
+                    }
+                }
+
+                // One form field per term: the API reads a comma-joined string as a
+                // single term and refuses it. A string from untyped code would be
+                // iterated character by character, so it is refused here.
+                if (request.keyterms != null && !Array.isArray(request.keyterms)) {
+                    throw new TypeError("keyterms must be an array of strings, such as [\"Acme\"].");
+                }
+                for (const term of request.keyterms ?? []) {
+                    upload.push({ name: "keyterms", text: term });
+                }
+
+                return {
+                    method: "POST",
+                    path: "/v1/asr",
+                    upload,
+                    // Last, so that it replaces a model header of the call in any spelling.
+                    headers: { model: this.modelHeader(request.model, requestOptions?.headers) },
+                };
+            }),
+        );
     }
 
-    private async __convert(
-        request: STTRequest,
-        requestOptions?: SpeechToText.RequestOptions,
-    ): Promise<core.WithRawResponse<STTResponse>> {
-        handleRejectionsLater(requestOptions?.headers);
-        checkBodyFieldOptions(requestOptions, true);
-        const _request = await core.newFormData();
-        await _request.appendFile("audio", request.audio);
-
-        if (request.language != null) {
-            _request.append("language", request.language);
+    /**
+     * The `model` header: the request's model, else one set in the call's or the
+     * client's headers, read when the request is sent. A deprecated model, or none,
+     * gets its notice then, as before.
+     */
+    private modelHeader(
+        model: string | undefined,
+        callHeaders: SpeechToText.RequestOptions["headers"],
+    ): () => Promise<string | null | undefined> {
+        let headers: core.Fetcher.Args["headers"] = mergeHeaders(this._options.headers, callHeaders);
+        if (model != null) {
+            headers = withModelHeader(headers, model);
         }
-
-        // The API's own default is true, which returns no segments.
-        _request.append("ignore_timestamps", String(request.ignore_timestamps ?? false));
-
-        for (const field of [
-            "tag_audio_events",
-            "diarize",
-            "num_speakers",
-            "min_speakers",
-            "max_speakers",
-            "text_format",
-            "verbatim",
-        ] as const) {
-            const value = request[field];
-            if (value != null) {
-                _request.append(field, String(value));
-            }
-        }
-
-        // One form field per term: the API reads a comma-joined string as a
-        // single term and refuses it. A string from untyped code would be
-        // iterated character by character, so it is refused here.
-        if (request.keyterms != null && !Array.isArray(request.keyterms)) {
-            throw new TypeError("keyterms must be an array of strings, such as [\"Acme\"].");
-        }
-        for (const term of request.keyterms ?? []) {
-            _request.append("keyterms", term);
-        }
-
-        if (requestOptions?.additionalBodyParameters != null) {
-            _request.setFields(requestOptions.additionalBodyParameters);
-        }
-        const _maybeEncodedRequest = await _request.getRequest();
-        const _authHeader = authorizationHeader(requestOptions?.apiKey, this._options?.apiKey);
-
-        let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
-            this._options?.headers,
-            mergeOnlyDefinedHeaders({
-                Authorization: _authHeader,
-            }),
-            requestOptions?.headers,
-        );
-        if (request.model != null) {
-            _headers = withModelHeader(_headers, request.model);
-        }
-        _headers = checkingModel("asr", _headers);
-        const _response = await core.fetcher({
-            url: core.url.join(
-                (await core.Supplier.get(this._options.baseUrl)) ??
-                    (await core.Supplier.get(this._options.environment)) ??
-                    environments.FishAudioEnvironment.Production,
-                "v1/asr",
-            ),
-            method: "POST",
-            headers: _headers,
-            queryParameters: { ...requestOptions?.queryParams },
-            requestType: "file",
-            duplex: _maybeEncodedRequest.duplex ?? "half",
-            body: _maybeEncodedRequest.body,
-            timeoutMs: requestOptions?.timeoutInSeconds != null ? requestOptions.timeoutInSeconds * 1000 : 240000,
-            ...(requestOptions?.maxRetries != null ? { maxRetries: requestOptions.maxRetries } : {}),
-            ...(requestOptions?.abortSignal != null ? { abortSignal: requestOptions.abortSignal } : {}),
-        });
-        if (_response.ok) {
-            return { data: jsonObject<STTResponse>(_response.body, _response.rawResponse, "POST /v1/asr"), rawResponse: _response.rawResponse };
-        }
-
-        throw toFishAudioError(_response.error, _response.rawResponse, "POST /v1/asr");
+        const checked = checkingModel("asr", headers).model;
+        return async () => (await EndpointSupplier.get(checked, { endpointMetadata: {} })) as string | null | undefined;
     }
 }
 

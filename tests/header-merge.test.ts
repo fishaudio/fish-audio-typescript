@@ -10,12 +10,13 @@
  * replaced and not run, and null or undefined removes it, exactly as for the
  * same spelling; a supplier with side effects therefore no longer runs.
  *
- * In the calls still on the older fetcher, every other header is merged exactly
- * as before, including a header a caller sets in two spellings, which is still
- * sent with both values joined. Calls on the shared core (`client.user` since
- * block E stage 2, `voices.get` and `voices.search` since stage 3,
- * `client.agents`, `client.request()`) send one value per name: the last
- * source wins.
+ * In `textToSpeech.convert()`, the one HTTP call still on the older fetcher,
+ * every other header is merged exactly as before, including a header a caller
+ * sets in two spellings, which is still sent with both values joined. Calls on
+ * the shared core (`client.user` since block E stage 2, `voices.get` and
+ * `voices.search` since stage 3, `voices.update`, `voices.delete`,
+ * `voices.ivc.create` and `speechToText.convert` since stage 4, `client.agents`,
+ * `client.request()`) send one value per name: the last source wins.
  */
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -130,16 +131,16 @@ describe("a header the SDK sets, named by the caller in another spelling", () =>
     });
 });
 
-describe("unchanged from main, in the calls not yet on the shared core", () => {
+describe("unchanged from main, in textToSpeech.convert, the one HTTP call not yet on the shared core", () => {
     it("another header in two spellings from two sources is sent with both values", async () => {
         const client = new FishAudioClient({ apiKey: "key", baseUrl, headers: { Accept: "text/plain" } });
-        await client.voices.delete("v", { headers: { accept: "application/json" } });
+        await client.textToSpeech.convert({ text: "hi" }, "s3-pro", { headers: { accept: "application/json" } });
         expect(last().accept).toBe("text/plain, application/json");
     });
 
     it("two spellings in one source, after the same header from an earlier source", async () => {
         const client = new FishAudioClient({ apiKey: "key", baseUrl, headers: { Accept: "a" } });
-        await client.voices.delete("v", { headers: { Accept: "b", accept: "c" } });
+        await client.textToSpeech.convert({ text: "hi" }, "s3-pro", { headers: { Accept: "b", accept: "c" } });
         expect(last().accept).toBe("b, c");
     });
 
@@ -150,7 +151,7 @@ describe("unchanged from main, in the calls not yet on the shared core", () => {
             baseUrl,
             headers: { "X-Token": "old", "X-Copy": () => token },
         });
-        await client.voices.delete("v", {
+        await client.textToSpeech.convert({ text: "hi" }, "s3-pro", {
             headers: {
                 "x-token": "sibling",
                 "X-Token": () => {
@@ -164,16 +165,8 @@ describe("unchanged from main, in the calls not yet on the shared core", () => {
 
     it.each([null, undefined])("%s in another spelling leaves another header in place", async (value) => {
         const client = new FishAudioClient({ apiKey: "key", baseUrl, headers: { "X-Tenant": "a" } });
-        await client.voices.delete("v", { headers: { "x-tenant": value } });
+        await client.textToSpeech.convert({ text: "hi" }, "s3-pro", { headers: { "x-tenant": value } });
         expect(last()["x-tenant"]).toBe("a");
-    });
-
-    it("a caller's Content-Type in two spellings without a body is sent with both values", async () => {
-        const client = new FishAudioClient({ apiKey: "key", baseUrl });
-        await client.voices.delete("v", { headers: { "Content-Type": "a", "content-type": "b" } });
-        expect(last()["content-type"]).toBe("a, b");
-        await client.voices.delete("v", { headers: { "content-type": "b", "Content-Type": "a" } });
-        expect(last()["content-type"]).toBe("b, a");
     });
 
     it("User-Agent: the last caller value in any spelling is appended to the SDK's", async () => {
@@ -182,14 +175,22 @@ describe("unchanged from main, in the calls not yet on the shared core", () => {
             baseUrl,
             headers: { "User-Agent": "a", "user-agent": "b" },
         });
-        await client.voices.delete("v");
+        await client.textToSpeech.convert({ text: "hi" }, "s3-pro");
         expect(last()["user-agent"]).toBe(`${SDK_USER_AGENT} b`);
-        await client.voices.delete("v", { headers: { "User-Agent": "c" } });
+        await client.textToSpeech.convert({ text: "hi" }, "s3-pro", { headers: { "User-Agent": "c" } });
         expect(last()["user-agent"]).toBe(`${SDK_USER_AGENT} b`);
     });
 });
 
-describe("calls on the shared core (client.user, voices.get, voices.search): one value per header name, the last source wins", () => {
+describe("calls on the shared core (client.user, voices.*, speechToText.convert): one value per header name, the last source wins", () => {
+    it("a caller's Content-Type in two spellings without a body is sent once, the later one", async () => {
+        const client = new FishAudioClient({ apiKey: "key", baseUrl });
+        await client.voices.delete("v", { headers: { "Content-Type": "a", "content-type": "b" } });
+        expect(last()["content-type"]).toBe("b");
+        await client.voices.delete("v", { headers: { "content-type": "b", "Content-Type": "a" } });
+        expect(last()["content-type"]).toBe("a");
+    });
+
     it("another header in two spellings from two sources is sent once, with the caller's value", async () => {
         const client = new FishAudioClient({ apiKey: "key", baseUrl, headers: { Accept: "text/plain" } });
         await client.user.get_api_credit({ headers: { accept: "application/json" } });
