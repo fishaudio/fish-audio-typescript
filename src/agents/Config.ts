@@ -22,7 +22,7 @@ export class Config {
                 path: "/v1/agent/agents/{agent_id}/config",
                 pathParams: { agent_id: agentId },
                 retry: "read",
-                sensitive: [["conversation", "transfer_destinations", "*", "headers"], ["llm", "custom", "headers"], ["llm", "fallback", "models", "*", "custom", "headers"]],
+                sensitive: [["conversation", "transfer_destinations", "*", "headers", "*"], ["llm", "custom", "headers", "*"], ["llm", "fallback", "models", "*", "custom", "headers", "*"]],
             },
             options,
         );
@@ -138,7 +138,7 @@ export class Config {
                 pathParams: { agent_id: agentId },
                 body: request,
                 retry: "never",
-                sensitive: [["conversation", "transfer_destinations", "*", "headers"], ["llm", "custom", "headers"], ["llm", "fallback", "models", "*", "custom", "headers"]],
+                sensitive: [["conversation", "transfer_destinations", "*", "headers", "*"], ["llm", "custom", "headers", "*"], ["llm", "fallback", "models", "*", "custom", "headers", "*"]],
             },
             options,
         );

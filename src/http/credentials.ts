@@ -26,6 +26,15 @@ function mark(node: unknown, [key, ...rest]: readonly string[]): void {
         return;
     }
     if (key === "*") {
+        if (rest.length === 0) {
+            // The path ends at a map of header values: each value is hidden.
+            if (!Array.isArray(node)) {
+                for (const name of Object.keys(node)) {
+                    hide(node, name);
+                }
+            }
+            return;
+        }
         for (const value of Object.values(node)) {
             mark(value, rest);
         }
@@ -35,9 +44,12 @@ function mark(node: unknown, [key, ...rest]: readonly string[]): void {
         mark((node as Record<string, unknown>)[key], rest);
         return;
     }
-    if (Array.isArray(node)) {
-        return;
+    if (!Array.isArray(node)) {
+        hide(node, key);
     }
+}
+
+function hide(node: object, key: string): void {
     let keys = hiddenKeys.get(node);
     if (!keys) {
         const own = new Set<string>();
@@ -49,7 +61,9 @@ function mark(node: unknown, [key, ...rest]: readonly string[]): void {
             value(this: Record<string, unknown>): Record<string, unknown> {
                 const shown = { ...this };
                 for (const key of own) {
-                    shown[key] = masked(shown[key]);
+                    if (shown[key] !== undefined && shown[key] !== null) {
+                        shown[key] = HIDDEN;
+                    }
                 }
                 return shown;
             },
@@ -58,14 +72,4 @@ function mark(node: unknown, [key, ...rest]: readonly string[]): void {
         });
     }
     keys.add(key);
-}
-
-function masked(value: unknown): unknown {
-    if (value === undefined || value === null) {
-        return value;
-    }
-    if (typeof value === "object" && !Array.isArray(value)) {
-        return Object.fromEntries(Object.keys(value).map((name) => [name, HIDDEN]));
-    }
-    return HIDDEN;
 }

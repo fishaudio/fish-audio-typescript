@@ -172,7 +172,7 @@ export class Tools {
                 body: request,
                 retry: "never",
                 timeoutInSeconds: 330,
-                sensitive: [["response_headers"]],
+                sensitive: [["response_headers", "*"]],
             },
             options,
         );

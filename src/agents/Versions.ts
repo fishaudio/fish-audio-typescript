@@ -53,7 +53,7 @@ export class Versions {
                 path: "/v1/agent/agents/{agent_id}/versions/{version_number}",
                 pathParams: { agent_id: agentId, version_number: versionNumber },
                 retry: "read",
-                sensitive: [["config", "conversation", "transfer_destinations", "*", "headers"], ["config", "llm", "custom", "headers"], ["config", "llm", "fallback", "models", "*", "custom", "headers"]],
+                sensitive: [["config", "conversation", "transfer_destinations", "*", "headers", "*"], ["config", "llm", "custom", "headers", "*"], ["config", "llm", "fallback", "models", "*", "custom", "headers", "*"]],
             },
             options,
         );

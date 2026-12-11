@@ -31,7 +31,7 @@ export class PhoneNumbers {
                 path: "/v1/agent/phone-numbers",
                 query: request,
                 retry: "read",
-                sensitive: [["phone_numbers", "*", "termination_headers"]],
+                sensitive: [["phone_numbers", "*", "termination_headers", "*"]],
             },
             "phone_numbers",
             options,
@@ -67,7 +67,7 @@ export class PhoneNumbers {
                 path: "/v1/agent/phone-numbers",
                 body: request,
                 retry: "never",
-                sensitive: [["termination_headers"]],
+                sensitive: [["termination_headers", "*"]],
             },
             options,
         );
@@ -87,7 +87,7 @@ export class PhoneNumbers {
                 path: "/v1/agent/phone-numbers/{phone_number_id}",
                 pathParams: { phone_number_id: phoneNumberId },
                 retry: "read",
-                sensitive: [["termination_headers"]],
+                sensitive: [["termination_headers", "*"]],
             },
             options,
         );
@@ -136,7 +136,7 @@ export class PhoneNumbers {
                 pathParams: { phone_number_id: phoneNumberId },
                 body: request,
                 retry: "never",
-                sensitive: [["termination_headers"]],
+                sensitive: [["termination_headers", "*"]],
             },
             options,
         );
@@ -182,7 +182,7 @@ export class PhoneNumbers {
                 pathParams: { phone_number_id: phoneNumberId },
                 body: request,
                 retry: "never",
-                sensitive: [["termination_headers"]],
+                sensitive: [["termination_headers", "*"]],
             },
             options,
         );

@@ -94,3 +94,12 @@ it("hides the readable value of a webhook tool header and a tool test's response
     expect(tool.headers?.[0]?.value).toBe("tenant-secret7");
     expect(result.response_headers).toEqual({ "set-cookie": "sid=secret8" });
 });
+
+it("hides a token that comes as an object whole, and adds no field that is absent", async () => {
+    const odd = await answer({ session_id: "s", token: { "secret9": 1 } }).agents.sessions.listen("s");
+    const empty = await answer({ tool_id: "t" }).agents.tools.get("t");
+
+    expect(inspect(odd)).not.toContain("secret9");
+    expect(inspect(odd)).toContain("token: '**********'");
+    expect(inspect(empty)).not.toContain("headers");
+});
