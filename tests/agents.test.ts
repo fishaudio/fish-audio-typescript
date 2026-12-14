@@ -231,6 +231,21 @@ describe("client.agents: responses", () => {
         expect([preview.url, preview.expires_at]).toEqual([body.url, body.expires_at]);
     });
 
+    it("lists the team's disclosure clips", async () => {
+        const clip = {
+            _id: "clip_1",
+            name: "disclosure.mp3",
+            duration_seconds: 4.2,
+            size_bytes: 67200,
+            created_at: "2026-12-11T06:00:00Z",
+        };
+        answer(json(200, { disclosure_clips: [clip], total: 1 }));
+        const clips: agents.AgentDisclosureClip[] = [];
+        for await (const c of client.agents.disclosureClips.list()) clips.push(c);
+        expect(clips).toEqual([clip]);
+        expect(sent(0).url.href).toBe("https://api.test/v1/agent/disclosure-clips");
+    });
+
     it("gives the API's reason, field errors and wait", async () => {
         const errors = [{ field: "voice.speed", in: "body", code: "invalid_type", message: "Must be a number" }];
         answer(
