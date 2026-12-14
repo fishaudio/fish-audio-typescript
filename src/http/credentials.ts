@@ -112,7 +112,7 @@ const SETTINGS = ["environment", "baseUrl", "timeoutInSeconds", "maxRetries"] as
  * What a subclass sees as `_options`: reads and writes of the client's settings go to the
  * options the SDK holds, as before; `apiKey` reads as a function that gives the key (a valid
  * `Supplier`, shown as `**********`); `headers` reads as the held header names other than
- * `Authorization`, each read from and written to the held headers. No getter of the
+ * `Authorization`, each read from the held headers; additions, changes and deletions reach them. No getter of the
  * options is read when it is made.
  */
 export function shownOptions<T extends object>(options: T): T {
@@ -136,24 +136,30 @@ export function shownOptions<T extends object>(options: T): T {
         return key == null ? key : masked(typeof key === "function" ? () => (key as () => unknown)() : () => key);
     });
     field("headers", () => {
-        const headers = source.headers;
+        const headers = source.headers as Record<string | symbol, unknown> | null | undefined;
         if (headers == null || typeof headers !== "object") {
             return headers;
         }
+        // The header names other than Authorization, each read from the held headers; adding,
+        // changing or deleting a header here does it there.
         const view: Record<string, unknown> = {};
-        for (const name of Object.keys(headers)) {
-            if (name.toLowerCase() !== "authorization") {
-                Object.defineProperty(view, name, {
-                    get: () => (headers as Record<string, unknown>)[name],
-                    set: (value: unknown) => {
-                        (headers as Record<string, unknown>)[name] = value;
-                    },
-                    enumerable: true,
-                    configurable: true,
-                });
+        const show = (name: string | symbol): void => {
+            if (typeof name === "string" && name.toLowerCase() !== "authorization") {
+                Object.defineProperty(view, name, { get: () => headers[name], enumerable: true, configurable: true });
             }
-        }
-        return view;
+        };
+        Object.keys(headers).forEach(show);
+        return new Proxy(view, {
+            set: (_view, name, value) => {
+                headers[name] = value;
+                show(name);
+                return true;
+            },
+            deleteProperty: (_view, name) => {
+                delete headers[name];
+                return Reflect.deleteProperty(view, name);
+            },
+        });
     });
     return shown as T;
 }

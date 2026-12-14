@@ -169,7 +169,7 @@ describe("a Proxy around the client", () => {
     it("lets a subclass change the options it holds, as before, without showing the key", async () => {
         const seen: string[] = [];
         const server = createServer((request, response) => {
-            seen.push(`${request.headers.authorization} ${request.headers["x-tenant"]}`);
+            seen.push(`${request.headers.authorization} ${request.headers["x-tenant"]} ${request.headers["x-new"]} ${request.headers["x-old"]}`);
             response.writeHead(200, { "Content-Type": "application/json" }).end("{}");
         });
         await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -178,13 +178,15 @@ describe("a Proxy around the client", () => {
             rotate(key: string, tenant: string): void {
                 this._options.apiKey = key;
                 this._options.headers!["X-Tenant"] = tenant;
+                this._options.headers!["X-New"] = "added";
+                delete this._options.headers!["X-Old"];
             }
         }
         try {
-            const client = new Rotating({ apiKey: "first", baseUrl: `http://127.0.0.1:${port}`, headers: { "X-Tenant": "a" } });
+            const client = new Rotating({ apiKey: "first", baseUrl: `http://127.0.0.1:${port}`, headers: { "X-Tenant": "a", "X-Old": "gone" } });
             client.rotate(KEY, "b");
             await client.user.get_api_credit();
-            expect(seen).toEqual([`Bearer ${KEY} b`]);
+            expect(seen).toEqual([`Bearer ${KEY} b added undefined`]);
             expect(printed(client).some((text) => text.includes(KEY))).toBe(false);
         } finally {
             await new Promise<void>((resolve) => server.close(() => resolve()));
