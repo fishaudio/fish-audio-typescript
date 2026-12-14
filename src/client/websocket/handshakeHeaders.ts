@@ -6,7 +6,8 @@ type Headers = Record<string, string | core.Supplier<string | null | undefined> 
 /**
  * Headers for a WebSocket handshake: the client's headers, then the call's,
  * each supplier that is still there after the merge called once for this
- * connection, then `Authorization` and `model`.
+ * connection, then `Authorization` and `model` (none when `own.model` is
+ * left out).
  *
  * As on an HTTP request, an `Authorization` passed with the call replaces the
  * SDK's, and `null` removes it; one in the client's headers does not. `model`
@@ -17,7 +18,7 @@ type Headers = Record<string, string | core.Supplier<string | null | undefined> 
 export async function handshakeHeaders(
     clientHeaders: Headers | undefined,
     requestHeaders: Headers | undefined,
-    own: { Authorization: string; model: string },
+    own: { Authorization: string; model?: string | undefined },
 ): Promise<Record<string, string>> {
     const callAuthorization: Headers = {};
     for (const [name, value] of Object.entries(requestHeaders ?? {})) {
@@ -41,6 +42,6 @@ export async function handshakeHeaders(
     return {
         ...headers,
         ...(authorization != null ? { Authorization: authorization } : {}),
-        model: own.model,
+        ...(own.model !== undefined ? { model: own.model } : {}),
     };
 }
