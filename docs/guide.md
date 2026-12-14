@@ -25,6 +25,8 @@ import { FishAudioClient } from "fish-audio";
 const fishAudio = new FishAudioClient();
 ```
 
+Printing the client, a resource such as `fishAudio.voices`, a realtime connection or stream does not show the key or an `Authorization` header: `console.log`, `util.inspect` with its default options or any `depth`, `JSON.stringify`, `String()`, template strings, and loggers that walk `Object.keys` or spread the object. `util.inspect` with `showHidden: true`, a debugger, and reading the options yourself still show them, and so does printing the options object you passed in.
+
 Sometimes, you may need to change our endpoint to another address. You can use
 
 ```typescript

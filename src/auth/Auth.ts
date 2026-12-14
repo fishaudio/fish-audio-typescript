@@ -2,6 +2,7 @@ import type { FishAudioClient } from "../client/FishAudioClient.js";
 import { HttpClient } from "../http/HttpClient.js";
 import type { ResponsePromise } from "../http/response.js";
 import type { RequestOptions } from "../http/types.js";
+import { unlisted } from "../http/credentials.js";
 
 /** What to mint: the fields of `POST /v1/auth/tokens`. */
 export interface CreateEphemeralTokenParams {
@@ -39,11 +40,12 @@ export interface EphemeralToken {
 }
 
 export class Tokens {
-    // An ES private field: util.inspect and console.log do not show it, nor the API key in it.
-    readonly #client: HttpClient;
+    private readonly _http: HttpClient;
 
     constructor(options: FishAudioClient.Options = {}) {
-        this.#client = new HttpClient(options);
+        this._http = new HttpClient(options);
+        // Not listed, so loggers skip it; an ordinary field, so a Proxy around this works.
+        unlisted(this, "_http");
     }
 
     /**
@@ -64,7 +66,7 @@ export class Tokens {
      *     // Hand `token` to the browser.
      */
     create(request: CreateEphemeralTokenParams, options?: RequestOptions): ResponsePromise<EphemeralToken> {
-        return this.#client.request(
+        return this._http.request(
             {
                 method: "POST",
                 path: "/v1/auth/tokens",

@@ -322,6 +322,7 @@ interface FieldError
 
 class FishAudioClient
   new(_options?: Options = {}): FishAudioClient
+  [Symbol.INSPECT](_depth: number, _options: unknown, inspect: (value: unknown) => string): string
   get auth: Auth
   get duplex: DuplexClient
   get speechToText: SpeechToTextWebSocket
@@ -329,6 +330,7 @@ class FishAudioClient
   get user: User
   get voices: Voices
   request<T = unknown>(method: string, path: string, request?: { query?: Record<string, unknown>; body?: object; form?: Record<string, unknown>; } = {}, options?: RetryableRequestOptions | undefined): ResponsePromise<T, WithBody<T>>
+  toJSON(): Record<string, string>
 interface FishAudioClient.Options
   apiKey?: Supplier<string | undefined>
   baseUrl?: Supplier<string>
@@ -854,8 +856,10 @@ class ServerError extends FishAudioError
 
 class SpeechToTextWebSocket extends SpeechToText
   new(options?: Options = {}): SpeechToTextWebSocket
+  [Symbol.INSPECT](_depth: number, _options: unknown, inspect: (value: unknown) => string): string
   convert(request: STTRequest, requestOptions?: RequestOptions | undefined): HttpResponsePromise<STTResponse>
   convertRealtime(request: RealtimeSTTRequest, audioStream: AsyncIterable<RealtimeSTTAudioInput> | Iterable<RealtimeSTTAudioInput>, requestOptions?: RealtimeSTTRequestOptions = {}): RealtimeSTTStream
+  toJSON(): Record<string, string>
 
 class StartEvent
   new(request: TTSRequest): StartEvent
@@ -893,8 +897,10 @@ class TextEvent
 
 class TextToSpeechWebSocket extends TextToSpeech
   new(options?: Options = {}): TextToSpeechWebSocket
+  [Symbol.INSPECT](_depth: number, _options: unknown, inspect: (value: unknown) => string): string
   convert(request: TTSRequest, backend?: Backends = "s3-pro", requestOptions?: RequestOptions | undefined): HttpResponsePromise<ReadableStream<Uint8Array<ArrayBufferLike>>>
   convertRealtime(request: TTSRequest, textStream: AsyncIterable<string | FlushEvent> | Iterable<string | FlushEvent>, backend?: Backends = "s3-pro", requestOptions?: Pick<RequestOptions, "abortSignal" | "headers" | "timeoutInSeconds"> & { autoFlush?: boolean; } = {}): Promise<RealtimeConnection>
+  toJSON(): Record<string, string>
 
 class TooEarlyError extends FishAudioError
   new(body?: unknown, rawResponse?: RawResponse | undefined): TooEarlyError
@@ -1124,7 +1130,9 @@ class HttpResponsePromise<T> extends Promise<T>
 
 class Ivc
   new(_options?: Options = {}): Ivc
+  [Symbol.INSPECT](_depth: number, _options: unknown, inspect: (value: unknown) => string): string
   create(request: ModelCreateRequest, requestOptions?: RequestOptions | undefined): HttpResponsePromise<ModelEntity>
+  toJSON(): Record<string, string>
 interface Ivc.Options
   apiKey?: Supplier<string | undefined>
   baseUrl?: Supplier<string>
@@ -1153,8 +1161,10 @@ class Tokens
 
 class User
   new(_options?: Options = {}): User
+  [Symbol.INSPECT](_depth: number, _options: unknown, inspect: (value: unknown) => string): string
   get_api_credit(requestOptions?: RequestOptions | undefined): HttpResponsePromise<APICreditResponse>
   get_package(requestOptions?: RequestOptions | undefined): HttpResponsePromise<PackageResponse>
+  toJSON(): Record<string, string>
 interface User.Options
   apiKey?: Supplier<string | undefined>
   baseUrl?: Supplier<string>
@@ -1171,10 +1181,12 @@ interface User.RequestOptions
 
 class Voices
   new(_options?: Options = {}): Voices
+  [Symbol.INSPECT](_depth: number, _options: unknown, inspect: (value: unknown) => string): string
   delete(voiceId: string, requestOptions?: RequestOptions | undefined): HttpResponsePromise<void>
   get ivc: Ivc
   get(voiceId: string, requestOptions?: RequestOptions | undefined): HttpResponsePromise<ModelEntity>
   search(request?: ModelListRequest = {}, requestOptions?: RequestOptions | undefined): HttpResponsePromise<ModelListResponse>
+  toJSON(): Record<string, string>
   update(voiceId: string, request: UpdateModelRequest, requestOptions?: RequestOptions | undefined): HttpResponsePromise<void>
 interface Voices.Options
   apiKey?: Supplier<string | undefined>
