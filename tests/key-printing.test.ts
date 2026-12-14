@@ -2,6 +2,7 @@ import net from "node:net";
 import { inspect } from "node:util";
 import { describe, expect, it } from "vitest";
 import { FishAudioClient, RealtimeEvents } from "../src/index.js";
+import { sockets } from "../src/client/websocket/sockets.js";
 
 const KEY = "sk-fake-printing-0123456789abcdef";
 
@@ -67,29 +68,28 @@ describe("printing the client", () => {
     });
 
     it("never shows the API key for a realtime connection, while it opens, while a refusal arrives, and after", async () => {
-        const body = '{"status":401,"message":"Invalid token"}';
-        let refusing!: () => void;
-        const headersSent = new Promise<void>((resolve) => (refusing = resolve));
-        // A refusal whose body arrives in two parts, so the connection holds the response for a while.
-        const server = net.createServer((socket) => {
-            socket.once("data", () => {
-                socket.write(`HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\n\r\n${body.slice(0, 10)}`, () => refusing());
-                setTimeout(() => socket.end(body.slice(10)), 100);
-            });
-            socket.on("error", () => {});
-        });
+        const server = net.createServer((socket) => socket.on("error", () => {}));
         await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
         const { port } = server.address() as net.AddressInfo;
+        const body = '{"status":401,"message":"Invalid token"}';
+        let peer!: net.Socket;
+        const requested = new Promise<void>((resolve) => {
+            server.once("connection", (socket) => socket.once("data", () => ((peer = socket), resolve())));
+        });
         try {
             const client = new FishAudioClient({ apiKey: KEY, baseUrl: `http://127.0.0.1:${port}` });
             const connection = await client.textToSpeech.convertRealtime({ text: "" }, ["Hi."]);
             const errors: Error[] = [];
             const closed = new Promise<void>((resolve) => connection.on(RealtimeEvents.CLOSE, () => resolve()));
             connection.on(RealtimeEvents.ERROR, (error) => errors.push(error));
+            await requested;
             const shown = printed(connection); // opening: the socket holds its handshake request
-            await headersSent;
-            await new Promise((resolve) => setTimeout(resolve, 30));
-            shown.push(...printed(connection)); // the refusal's body is still arriving
+            const refused = new Promise((resolve) => sockets.get(connection)!.once("unexpected-response", resolve));
+            // The refusal's headers and the start of its body; the rest only once it is printed.
+            peer.write(`HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\n\r\n${body.slice(0, 10)}`);
+            await refused;
+            shown.push(...printed(connection)); // the connection holds the refusal while its body arrives
+            peer.end(body.slice(10));
             await closed;
             expect(errors).toHaveLength(1);
             shown.push(...printed(connection), ...printed(errors[0]!));
