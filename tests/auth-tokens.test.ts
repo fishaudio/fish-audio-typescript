@@ -125,6 +125,22 @@ describe("client.auth.tokens.create", () => {
         }
     });
 
+    it.each(["anyJson", "noContent"])("checks the token also with %s on Object.prototype", async (mode) => {
+        const proto = Object.prototype as Record<string, unknown>;
+        proto[mode] = true;
+        try {
+            fetchMock.mockResolvedValueOnce(json(201, {}));
+            const error = await client.auth.tokens.create({ scopes: ["stt:write"] }).catch((e: unknown) => e);
+            expect((error as FishAudioError).message).toBe('POST /v1/auth/tokens answered 201 with no "token".');
+            fetchMock.mockResolvedValueOnce(json(201, MINTED));
+            const minted = await client.auth.tokens.create({ scopes: ["stt:write"] });
+            expect(minted.token).toBe(SECRET);
+            expect(inspect(minted).includes(SECRET)).toBe(false);
+        } finally {
+            delete proto[mode];
+        }
+    });
+
     const { token: _omitted, ...withoutToken } = MINTED;
     it.each([
         ["a null token", () => json(201, { ...MINTED, token: null }), 'no "token"'],
@@ -163,6 +179,7 @@ describe.runIf(process.env.FISH_MINT_API_KEY)("client.auth.tokens.create against
         expect(minted.scopes).toEqual(["stt:write"]);
         expect(minted.single_use).toBe(true);
         expect(minted.max_session_duration_seconds).toBe(3600);
-        expect(inspect(minted)).not.toContain(minted.token);
+        // A boolean: a failed toContain would print the token.
+        expect(inspect(minted).includes(minted.token)).toBe(false);
     });
 });

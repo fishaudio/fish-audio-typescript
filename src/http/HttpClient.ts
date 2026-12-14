@@ -119,13 +119,14 @@ export class HttpClient {
         }
         const text = decode(body);
         const data = parseJson(text);
-        if (operation.anyJson) {
+        // A credential is checked whatever the operation's other modes say.
+        if (operation.anyJson && credential === undefined) {
             if (text !== "" && data === undefined) {
                 throw unexpected(operation, "a body that is not JSON", rawResponse, text);
             }
             return { data: data as T, rawResponse };
         }
-        if (operation.noContent && (text === "" || data !== undefined)) {
+        if (operation.noContent && credential === undefined && (text === "" || data !== undefined)) {
             return { data: undefined as T, rawResponse };
         }
         if (typeof data !== "object" || data === null || Array.isArray(data)) {
