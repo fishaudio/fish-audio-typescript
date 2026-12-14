@@ -52,6 +52,7 @@ function printed(value: object): string[] {
         inspect(value),
         inspect(value, { depth: null, showHidden: true }),
         inspect(value, { depth: null, showHidden: true, getters: true }),
+        inspect(value, { depth: null, showHidden: true, customInspect: false }),
         json,
         String(value),
         `${value as string}`,

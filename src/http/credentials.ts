@@ -74,6 +74,8 @@ function hide(node: object, key: string): void {
     keys.add(key);
 }
 
+const hiddenReaders = new WeakSet<object>();
+
 /**
  * `value` kept in a function's closure, for an object the SDK owns that a developer may print or
  * wrap in a `Proxy` (the client, its resources, a realtime connection): `console.log`,
@@ -81,38 +83,63 @@ function hide(node: object, key: string): void {
  * `value` (`util.inspect` shows `**********`), and reading it needs no `this`.
  */
 export function hidden<T>(value: T): () => T {
-    const read = () => value;
+    return reader(() => value);
+}
+
+function reader<T>(read: () => T): () => T {
     Object.defineProperty(read, INSPECT, { value: () => HIDDEN });
+    hiddenReaders.add(read);
     return read;
 }
 
 /**
- * The options with the API key and an `Authorization` header behind {@link hidden}, as
- * suppliers that give the same values. The same object when there is nothing to hide (a key
- * given as a function is already one); otherwise a copy, so the caller's object is left as it is.
+ * A supplier that reads `holder[name]` when it is called and gives what that gives as a supplier
+ * would (calling a function), behind {@link hidden}: the key or header is read when a request
+ * is built, as before, and neither it nor the holder can be printed.
+ */
+function hiddenSupplier(holder: object, name: string | symbol): () => unknown {
+    return reader(() => {
+        const value = (holder as Record<string | symbol, unknown>)[name];
+        return typeof value === "function" ? (value as () => unknown)() : value;
+    });
+}
+
+function needsHiding(holder: object, name: string): boolean {
+    if (!(name in holder)) {
+        return false;
+    }
+    const own = Object.getOwnPropertyDescriptor(holder, name);
+    // A getter or an inherited value is not read here: it is read where the request is built.
+    return own === undefined || own.get !== undefined || (own.value != null && !hiddenReaders.has(own.value));
+}
+
+/**
+ * The options with the API key and an `Authorization` header (a string, promise or function, given
+ * directly or by a getter) behind {@link hidden}, as suppliers read when a request is built. The
+ * same object when there is nothing to hide; otherwise a copy, so the caller's object is left as it is.
  */
 export function withHiddenKey<T extends { apiKey?: unknown; headers?: Record<string, unknown> | null | undefined }>(
     options: T,
 ): T {
-    const shown = (value: unknown) => value != null && typeof value !== "function";
     const headers = options.headers ?? {};
-    const names = Object.keys(headers).filter(
-        // Only a plain value: a getter is left to be read where the request is built.
-        (name) => name.toLowerCase() === "authorization" && shown(Object.getOwnPropertyDescriptor(headers, name)?.value),
-    );
-    if (!shown(options.apiKey) && names.length === 0) {
+    const names = Object.keys(headers).filter((name) => name.toLowerCase() === "authorization" && needsHiding(headers, name));
+    const key = needsHiding(options, "apiKey");
+    if (!key && names.length === 0) {
         return options;
     }
-    const copy = { ...options };
-    if (shown(options.apiKey)) {
-        copy.apiKey = hidden(options.apiKey);
+    const field = (value: unknown): PropertyDescriptor => ({ value, enumerable: true, writable: true, configurable: true });
+    // Copied by descriptor, with the same prototype: no getter is read here, and an option that
+    // is a getter or inherited is read when it is used, as before.
+    const copied = Object.getOwnPropertyDescriptors(options) as PropertyDescriptorMap;
+    if (key) {
+        copied.apiKey = field(hiddenSupplier(options, "apiKey"));
     }
     if (names.length > 0) {
-        const kept = Object.defineProperties({}, Object.getOwnPropertyDescriptors(headers)) as Record<string, unknown>;
+        const kept = Object.getOwnPropertyDescriptors(headers) as PropertyDescriptorMap;
         for (const name of names) {
-            Object.defineProperty(kept, name, { value: hidden(headers[name]), enumerable: true, writable: true, configurable: true });
+            kept[name] = field(hiddenSupplier(headers, name));
         }
-        copy.headers = kept;
+        copied.headers = field(Object.create(Object.getPrototypeOf(headers), kept));
     }
-    return copy;
+    return Object.create(Object.getPrototypeOf(options), copied) as T;
 }
