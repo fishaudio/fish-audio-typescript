@@ -69,11 +69,8 @@ export async function main(): Promise<void> {
                     console.log(wireType, event.raw);
                     break;
                 }
-                default: {
-                    // @ts-expect-error Only the remaining known types reach here, not any string.
-                    const other: "turn.something_new" = event.type;
-                    console.log(other);
-                }
+                default:
+                    console.log(event.type);
             }
         }
     } catch (error) {

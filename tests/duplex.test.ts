@@ -1453,10 +1453,19 @@ describe("duplex silence fill", () => {
         // mulaw at 8 kHz: 8 bytes per ms, and silence is 0xFF.
         const mulaw = converse(server, new Source(), { audio: { encoding: "mulaw", sample_rate: 8000 } });
         await mulaw.next();
-        await until(() => recorded[1]!.length >= 1);
+        const mulawStartedAt = sentStartedAt;
+        block(400);
+        await until(() => recorded[1]!.length >= 3);
+        const mulawFrames = recorded[1]!.slice();
         await mulaw.close();
-        expect(recorded[1]![0]!.data.byteLength % (20 * 8)).toBe(0);
-        expect(recorded[1]![0]!.data.every((byte) => byte === 0xff)).toBe(true);
+        expect(mulawFrames[0]!.data.byteLength).toBe(100 * 8);
+        let mulawMs = 0;
+        for (const { at, data } of mulawFrames) {
+            expect(data.byteLength % (20 * 8)).toBe(0);
+            expect(data.every((byte) => byte === 0xff)).toBe(true);
+            mulawMs += data.byteLength / 8;
+            expect(mulawMs).toBeLessThanOrEqual(at - mulawStartedAt - 180);
+        }
 
         // The negotiated rate: 16 kHz, not the 8 kHz asked for.
         const negotiated = converse(server, new Source(), { audio: { encoding: "pcm_s16le", sample_rate: 8000 } });
