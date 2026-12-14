@@ -64,6 +64,7 @@ describe("printing the client", () => {
         const client = new FishAudioClient({ apiKey: KEY });
         const objects = reachable(client);
         expect(objects.size).toBeGreaterThan(20); // the walk reached the resources and client.agents
+        expect([...objects.values()]).toEqual(expect.arrayContaining(["client.auth.tokens", "client.duplex"]));
 
         const leaks = [...objects].filter(([object]) => printed(object).some((text) => text.includes(KEY))).map(([, path]) => path);
         expect(leaks).toEqual([]);
@@ -122,6 +123,7 @@ describe("a Proxy around the client", () => {
             const proxied = wrap(client);
             const missed: string[] = [];
             let resources = 0;
+            const reached: string[] = [];
             // Each resource as a caller reaches it: through the proxied client, itself wrapped again.
             for (const [object, path] of reachable(proxied)) {
                 const methods = ["list", "get", "search", "get_api_credit", "create", "request"].filter(
@@ -129,6 +131,7 @@ describe("a Proxy around the client", () => {
                 );
                 if (methods.length === 0 || object.constructor.name === "HttpClient") continue;
                 resources++;
+                reached.push(path);
                 const resource = wrap(object) as Record<string, (...args: unknown[]) => Promise<unknown>>;
                 const before = seen.length;
                 for (const args of [[], ["x"], ["x", "x"], [{ title: "x", voices: [new Blob(["x"])] }], ["GET", "/x"]]) {
@@ -149,10 +152,16 @@ describe("a Proxy around the client", () => {
                     // refused
                 }
             }).rejects.toThrow("401");
+            await expect(async () => {
+                for await (const _event of wrap(proxied.duplex).converse({ audio: { encoding: "pcm", sample_rate: 16000 } } as never, [new Uint8Array(640)])) {
+                    // refused
+                }
+            }).rejects.toThrow("401");
 
             expect(missed).toEqual([]);
             expect(resources).toBeGreaterThan(25); // the walk reached client.agents and its resources
-            expect(seen.length).toBe(resources + 2); // one request each, and the two handshakes
+            expect(reached).toEqual(expect.arrayContaining(["client.auth.tokens"]));
+            expect(seen.length).toBe(resources + 3); // one request each, and the three handshakes
             expect(new Set(seen)).toEqual(new Set([`Bearer ${KEY}`]));
         } finally {
             server.closeAllConnections();

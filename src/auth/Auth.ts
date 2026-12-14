@@ -39,11 +39,11 @@ export interface EphemeralToken {
 }
 
 export class Tokens {
-    // An ES private field: util.inspect and console.log do not show it, nor the API key in it.
-    readonly #client: HttpClient;
+    // HttpClient keeps the key hidden, so printing this does not show it; an ordinary field, so a Proxy works.
+    private readonly client: HttpClient;
 
     constructor(options: FishAudioClient.Options = {}) {
-        this.#client = new HttpClient(options);
+        this.client = new HttpClient(options);
     }
 
     /**
@@ -64,7 +64,7 @@ export class Tokens {
      *     // Hand `token` to the browser.
      */
     create(request: CreateEphemeralTokenParams, options?: RequestOptions): ResponsePromise<EphemeralToken> {
-        return this.#client.request(
+        return this.client.request(
             {
                 method: "POST",
                 path: "/v1/auth/tokens",
