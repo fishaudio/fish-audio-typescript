@@ -103,6 +103,8 @@ describe("client.auth.tokens.create", () => {
         expect(inspect(minted)).toContain("etk_4c9f8b2e");
         expect(minted.token).toBe(SECRET);
         expect(JSON.parse(JSON.stringify(minted)).token).toBe(SECRET);
+        // Nor the client's API key, when the call's object is printed.
+        expect(inspect(client.auth, { depth: 10, showHidden: true })).not.toContain("sk-fish-parent");
     });
 });
 

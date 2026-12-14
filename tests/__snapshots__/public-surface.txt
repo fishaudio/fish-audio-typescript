@@ -56,8 +56,8 @@ class ConflictError extends FishAudioError
   readonly statusCode?: number | undefined
 
 interface CreateEphemeralTokenParams
-  allowed_origins?: string[]
-  end_user_id?: string
+  allowed_origins?: string[] | null
+  end_user_id?: string | null
   max_session_duration_seconds?: number
   scopes: string[]
   ttl_seconds?: number

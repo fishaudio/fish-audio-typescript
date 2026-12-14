@@ -15,9 +15,9 @@ export interface CreateEphemeralTokenParams {
      * Browser origins the token works from, such as `https://app.example.com`. Leave it
      * out for a client that sends no `Origin` header, such as a mobile app.
      */
-    allowed_origins?: string[];
+    allowed_origins?: string[] | null;
     /** Your identifier for the end user, for audit. */
-    end_user_id?: string;
+    end_user_id?: string | null;
 }
 
 /** A one-time `ek-fish-` token, for a browser, mobile or desktop client to connect to Fish Audio directly. */
@@ -39,10 +39,11 @@ export interface EphemeralToken {
 }
 
 export class Tokens {
-    private readonly _client: HttpClient;
+    // An ES private field: util.inspect and console.log do not show it, nor the API key in it.
+    readonly #client: HttpClient;
 
     constructor(options: FishAudioClient.Options = {}) {
-        this._client = new HttpClient(options);
+        this.#client = new HttpClient(options);
     }
 
     /**
@@ -63,7 +64,7 @@ export class Tokens {
      *     // Hand `token` to the browser.
      */
     create(request: CreateEphemeralTokenParams, options?: RequestOptions): ResponsePromise<EphemeralToken> {
-        return this._client.request(
+        return this.#client.request(
             {
                 method: "POST",
                 path: "/v1/auth/tokens",
