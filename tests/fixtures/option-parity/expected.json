@@ -1,0 +1,189 @@
+{
+  "plain": [
+    {
+      "method": "GET",
+      "url": "https://parity.example/wallet/self/api-credit",
+      "authorization": "Bearer sk-fake-parity-0000",
+      "custom": {}
+    }
+  ],
+  "custom headers": [
+    {
+      "method": "GET",
+      "url": "https://parity.example/wallet/self/api-credit",
+      "authorization": "Bearer sk-fake-parity-0000",
+      "custom": {
+        "x-fn": "f",
+        "x-tenant": "a"
+      }
+    }
+  ],
+  "Authorization in headers": [
+    {
+      "method": "GET",
+      "url": "https://parity.example/wallet/self/api-credit",
+      "authorization": "Bearer sk-fake-parity-0000",
+      "custom": {}
+    }
+  ],
+  "env only": [
+    {
+      "method": "GET",
+      "url": "https://parity.example/wallet/self/api-credit",
+      "authorization": "Bearer sk-fake-parity-0000",
+      "custom": {}
+    }
+  ],
+  "env changed after construction": [
+    {
+      "method": "GET",
+      "url": "https://parity.example/wallet/self/api-credit",
+      "authorization": "Bearer sk-fake-parity-0000",
+      "custom": {}
+    },
+    {
+      "method": "GET",
+      "url": "https://parity.example/wallet/self/api-credit",
+      "authorization": "Bearer sk-fake-parity-0000",
+      "custom": {}
+    }
+  ],
+  "getter apiKey": [
+    {
+      "error": "TypeError"
+    }
+  ],
+  "function apiKey": [
+    {
+      "method": "GET",
+      "url": "https://parity.example/wallet/self/api-credit",
+      "authorization": "Bearer sk-fake-parity-0000-1",
+      "custom": {}
+    },
+    {
+      "method": "GET",
+      "url": "https://parity.example/wallet/self/api-credit",
+      "authorization": "Bearer sk-fake-parity-0000-2",
+      "custom": {}
+    }
+  ],
+  "frozen options": [
+    {
+      "error": "TypeError"
+    }
+  ],
+  "inherited options": [
+    {
+      "method": "GET",
+      "url": "https://api.fish.audio/wallet/self/api-credit",
+      "authorization": "Bearer sk-fake-parity-0000",
+      "custom": {
+        "x-tenant": "a"
+      }
+    }
+  ],
+  "options mutated after construction": [
+    {
+      "method": "GET",
+      "url": "https://parity.example/wallet/self/api-credit",
+      "authorization": "Bearer sk-fake-parity-0000",
+      "custom": {
+        "x-tenant": "a"
+      }
+    }
+  ],
+  "per-call apiKey and headers": [
+    {
+      "method": "GET",
+      "url": "https://parity.example/wallet/self/api-credit",
+      "authorization": "Bearer sk-fake-parity-call",
+      "custom": {
+        "x-tenant": "call"
+      }
+    }
+  ],
+  "retry after 503": [
+    {
+      "method": "GET",
+      "url": "https://parity.example/wallet/self/api-credit",
+      "authorization": "Bearer sk-fake-parity-0000",
+      "custom": {}
+    },
+    {
+      "method": "GET",
+      "url": "https://parity.example/wallet/self/api-credit",
+      "authorization": "Bearer sk-fake-parity-0000",
+      "custom": {}
+    }
+  ],
+  "client.request": [
+    {
+      "method": "GET",
+      "url": "https://parity.example/v1/x",
+      "authorization": "Bearer sk-fake-parity-0000",
+      "custom": {
+        "x-tenant": "a"
+      }
+    }
+  ],
+  "auth.tokens.create": [
+    {
+      "method": "POST",
+      "url": "https://parity.example/v1/auth/tokens",
+      "authorization": "Bearer sk-fake-parity-0000",
+      "custom": {}
+    }
+  ],
+  "voices.search": [
+    {
+      "method": "GET",
+      "url": "https://parity.example/model",
+      "authorization": "Bearer sk-fake-parity-0000",
+      "custom": {}
+    }
+  ],
+  "subclass resolving _options": [
+    {
+      "method": "GET",
+      "url": "https://parity.example/ping",
+      "authorization": "Bearer sk-fake-parity-0000",
+      "custom": {
+        "x-tenant": "a"
+      }
+    }
+  ],
+  "subclass writing _options": [
+    {
+      "method": "GET",
+      "url": "https://rotated.example/wallet/self/api-credit",
+      "authorization": "Bearer sk-fake-parity-rotated",
+      "custom": {
+        "x-added": "c",
+        "x-tenant": "b"
+      }
+    }
+  ],
+  "subclass passing _options to a resource": [
+    {
+      "method": "GET",
+      "url": "https://parity.example/wallet/self/api-credit",
+      "authorization": "Bearer sk-fake-parity-0000",
+      "custom": {
+        "x-tenant": "a"
+      }
+    }
+  ],
+  "Proxy-wrapped client and resource": [
+    {
+      "method": "GET",
+      "url": "https://parity.example/wallet/self/api-credit",
+      "authorization": "Bearer sk-fake-parity-0000",
+      "custom": {
+        "x-tenant": "a"
+      }
+    },
+    {
+      "error": "TypeError"
+    }
+  ]
+}
