@@ -269,8 +269,17 @@ class DuplexSession extends RealtimeSession<DuplexEvent> {
 
     // ----- the session -----------------------------------------------------
 
-    protected failure({ message, cause, lost }: RealtimeFailure): Error {
-        return this.#error(message, cause, lost ? 1006 : undefined);
+    protected failure({ message, cause, lost, timedOut }: RealtimeFailure): Error {
+        const reason = cause ?? (timedOut ? new DOMException(message, "TimeoutError") : undefined);
+        return this.#error(message, reason, lost ? 1006 : undefined);
+    }
+
+    /** What lies behind a connection lost without a close frame. */
+    #lostCause(code: number | undefined): Error | undefined {
+        if (code !== 1006) {
+            return undefined;
+        }
+        return this.transportError ?? new Error("The connection closed without a close frame.");
     }
 
     protected firstFrameSent(): void {
@@ -361,6 +370,7 @@ class DuplexSession extends RealtimeSession<DuplexEvent> {
                     closeCode,
                     sessionId: this.#sessionId,
                     rawResponse: this.rawResponse,
+                    cause: this.#lostCause(closeCode),
                 }),
             );
             return;
@@ -379,6 +389,7 @@ class DuplexSession extends RealtimeSession<DuplexEvent> {
                 closeCode: code,
                 sessionId: this.#sessionId,
                 rawResponse: this.rawResponse,
+                cause: this.#lostCause(code),
             }),
         );
     }

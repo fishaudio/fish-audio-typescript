@@ -1,6 +1,7 @@
 import WebSocket from "ws";
 import type { ClientRequest, IncomingMessage } from "node:http";
 import type { RawResponse } from "../../core/fetcher/RawResponse.js";
+import { onAbort } from "./abortListener.js";
 import { startConnectTimer } from "./connectTimer.js";
 import { handshakeError, readRefusalBody, upgradeResponse, type RefusalBody } from "./handshakeResponse.js";
 
@@ -34,6 +35,8 @@ export interface RealtimeFailure {
     cause?: unknown;
     /** The connection had opened and was then lost. */
     lost?: boolean;
+    /** The connection was not open within the connect timeout. */
+    timedOut?: boolean;
 }
 
 /** An audio item: bytes in any typed array or `ArrayBuffer`, or a message the subclass knows. */
@@ -57,6 +60,11 @@ export abstract class RealtimeSession<E> {
     #openTimer: ReturnType<typeof setTimeout> | undefined;
     #droppedByClient = false;
     #sendingStopped = false;
+    /** The connection is being closed: reading must go on until the server's close frame. */
+    #closing = false;
+    /** The error of the connection's socket, which the WebSocket library does not pass on. */
+    #transportError: Error | undefined;
+    #removeAbortListener: (() => void) | undefined;
 
     readonly #firstFrameSent = deferred();
     readonly #started = deferred();
@@ -129,7 +137,10 @@ export abstract class RealtimeSession<E> {
             this.end(error);
             return;
         }
-        this.#abortSignal?.addEventListener("abort", this.#onAbort, { once: true });
+        // Also when an earlier listener of the signal stops its propagation.
+        if (this.#abortSignal !== undefined) {
+            this.#removeAbortListener = onAbort(this.#abortSignal, this.#onAbort);
+        }
         void this.#open(connect, frame);
         void this.#sendAudio(audio);
     }
@@ -188,6 +199,11 @@ export abstract class RealtimeSession<E> {
 
     // ----- for the subclass ------------------------------------------------
 
+    /** The socket error behind a connection that closed without a close frame, when there was one. */
+    protected get transportError(): Error | undefined {
+        return this.#transportError;
+    }
+
     /** Whether the session has ended. */
     protected get isEnded(): boolean {
         return this.#ended;
@@ -225,7 +241,7 @@ export abstract class RealtimeSession<E> {
             return;
         }
         this.#events.push(event);
-        if (!this.#paused && this.#events.length >= EVENT_BUFFER_SIZE) {
+        if (!this.#paused && !this.#closing && this.#events.length >= EVENT_BUFFER_SIZE) {
             this.#paused = true;
             this.#websocket?.pause();
         }
@@ -236,6 +252,7 @@ export abstract class RealtimeSession<E> {
      * keep reading until it does, for at most the close timeout.
      */
     protected waitForServerClose(): void {
+        this.#closing = true;
         this.#resumeReading();
         this.#dropAfterTimeout();
     }
@@ -254,7 +271,7 @@ export abstract class RealtimeSession<E> {
             this.#error = args[0];
             this.#hasError = true;
         }
-        this.#abortSignal?.removeEventListener("abort", this.#onAbort);
+        this.#removeAbortListener?.();
         clearTimeout(this.#openTimer);
         this.#firstFrameSent.reject();
         this.#started.reject();
@@ -288,11 +305,15 @@ export abstract class RealtimeSession<E> {
         if (websocket === undefined) {
             return;
         }
+        this.#closing = true;
         this.#resumeReading();
         if (websocket.readyState === WebSocket.CONNECTING) {
             websocket.terminate();
         } else if (websocket.readyState === WebSocket.OPEN) {
             websocket.close(1000);
+            this.#dropAfterTimeout();
+        } else if (websocket.readyState === WebSocket.CLOSING && this.#closeTimer === undefined) {
+            // The server began the close: the closing handshake gets the same bound.
             this.#dropAfterTimeout();
         }
     }
@@ -322,7 +343,7 @@ export abstract class RealtimeSession<E> {
         // parameters (a supplier may never resolve), connecting, and the
         // WebSocket handshake.
         this.#openTimer = startConnectTimer(this.#connectTimeoutMs, (message) => {
-            this.end(this.failure({ message }));
+            this.end(this.failure({ message, timedOut: true }));
         });
 
         let params: RealtimeConnect;
@@ -366,7 +387,7 @@ export abstract class RealtimeSession<E> {
                                     lost: true,
                                 }),
                             );
-                        } else {
+                        } else if (!this.#ended) {
                             this.#firstFrameSent.resolve();
                             this.firstFrameSent();
                         }
@@ -390,6 +411,9 @@ export abstract class RealtimeSession<E> {
             "upgrade",
             this.#guarded((response: IncomingMessage) => {
                 this.#rawResponse = upgradeResponse(params.url, response);
+                response.socket.once("error", (error) => {
+                    this.#transportError ??= error;
+                });
             }),
         );
         websocket.on(
@@ -490,7 +514,8 @@ export abstract class RealtimeSession<E> {
                 // Creating the iterator ended the session: do not read from it.
                 return;
             }
-            for (;;) {
+            // Checked before each read too: a source told to stop is not read again.
+            while (!this.#ended && !this.#sendingStopped) {
                 const result = await iterator.next();
                 if (result.done) {
                     // The source finished by itself: nothing left to stop.
@@ -504,6 +529,10 @@ export abstract class RealtimeSession<E> {
                 const frame = this.audioFrame(item);
                 if (frame !== undefined) {
                     await this.sendFrame(frame);
+                } else {
+                    // A skipped item writes nothing, so nothing else would let timers
+                    // and socket events run between the reads of a synchronous source.
+                    await new Promise<void>((resolve) => setImmediate(resolve));
                 }
             }
             if (!this.#ended && !this.#sendingStopped) {

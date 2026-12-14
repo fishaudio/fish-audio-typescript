@@ -95,11 +95,14 @@ const call = fishAudio.duplex.converse(
 
 for await (const event of call) {
     if (event.type === "audio") {
-        phoneLine.play(event.data); // 16-bit PCM at 8 kHz
-    } else if (event.type === "turn.committed") {
+        phoneLine.play(event.data); // 16-bit PCM at 8 kHz, a steady stream with silence included
+    } else if (event.type === "reply.interrupted") {
+        phoneLine.stopPlayback(); // the caller talked over the agent: drop the audio still queued
+    } else if (event.type === "turn.committed" && event.kind === "turn") {
+        // A turn for the agent; an "aside" is the caller talking to someone else.
         history.push({ role: "user", content: event.text });
         // Not awaited: the loop keeps reading the agent's audio while your LLM writes.
-        answer(call, `r${event.seq}`).catch(() => {}); // the call ended meanwhile
+        answer(call, `r${event.seq}`).catch(console.error);
     } else if (event.type === "reply.done") {
         // What the caller heard. A reply the caller talked over was cut short: never store unheard_text.
         history.push({ role: "assistant", content: event.heard_text });

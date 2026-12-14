@@ -757,13 +757,23 @@ describe("duplex errors", () => {
                 connection.send({ type: "error", code: "internal", message: "boom", recoverable: false });
             }
             await sleep(20);
-            connection.socket.terminate();
+            if (server.connections.indexOf(connection) === 2) {
+                // A reset, as when the peer's host goes away.
+                (connection.socket as unknown as { _socket: { resetAndDestroy(): void } })._socket.resetAndDestroy();
+            } else {
+                connection.socket.terminate();
+            }
         });
         const lost = await run(converse(server, new Source()));
         expect(lost.error).toBeInstanceOf(DuplexError);
         expect(lost.error).toMatchObject({ closeCode: 1006, code: undefined });
+        expect((lost.error as Error).cause).toBeInstanceOf(Error);
         const afterFatal = await run(converse(server, new Source()));
         expect(afterFatal.error).toMatchObject({ code: "internal", closeCode: 1006 });
+        expect((afterFatal.error as Error).cause).toBeInstanceOf(Error);
+        const reset = await run(converse(server, new Source()));
+        expect(reset.error).toMatchObject({ closeCode: 1006 });
+        expect((reset.error as Error).cause).toMatchObject({ code: "ECONNRESET" });
     });
 
     it("cannot connect gives a DuplexError with the cause and no close code", async () => {
@@ -775,6 +785,21 @@ describe("duplex errors", () => {
         expect(error).toBeInstanceOf(DuplexError);
         expect(error).toMatchObject({ closeCode: undefined });
         expect((error as Error).cause).toBeInstanceOf(Error);
+
+        // The connect timeout runs out: a server that accepts the connection and never answers.
+        const accepted: Array<{ destroy(): void }> = [];
+        const mute = createServer((socket) => void accepted.push(socket));
+        rawServers.push(mute);
+        await new Promise<void>((resolve) => mute.listen(0, "127.0.0.1", resolve));
+        const timedOut = await run(
+            converse({ url: `http://127.0.0.1:${(mute.address() as AddressInfo).port}` }, new Source(), PCM16, {
+                timeoutInSeconds: 0.2,
+            }),
+        );
+        for (const socket of accepted) socket.destroy();
+        expect(timedOut.error).toBeInstanceOf(DuplexError);
+        expect(timedOut.error).toMatchObject({ closeCode: undefined });
+        expect((timedOut.error as Error).cause).toMatchObject({ name: "TimeoutError" });
     });
 
     it("refused handshake uses status classes", async () => {
@@ -827,6 +852,30 @@ describe("duplex ending", () => {
         const startedAt = performance.now();
         expect((await run(converse(silent, quiet))).error).toBeUndefined();
         expect(performance.now() - startedAt).toBeLessThan(3000);
+    });
+
+    it("end of source with a full event buffer keeps the server's close code", async () => {
+        const source = new Source();
+        const server = await serve(async (connection) => {
+            await accept(connection);
+            await connection.until("audio");
+            // More events than the buffer takes, while the consumer is not reading;
+            // large enough to span many reads of the socket.
+            const pad = "x".repeat(20_000);
+            for (let i = 0; i < 300; i++) connection.send({ type: "session.ending", in_s: i, pad });
+            connection.socket.close(4413);
+        });
+        source.push(new Uint8Array(640));
+        const stream = converse(server, source, PCM16, { silenceFill: false });
+        await stream.next();
+        await sleep(300);
+        source.end();
+        // Still not reading, past the SDK's one-second bound on the closing handshake.
+        await sleep(1500);
+        const { events, error } = await run(stream);
+        expect(events).toHaveLength(300);
+        expect(error).toBeInstanceOf(DuplexError);
+        expect(error).toMatchObject({ closeCode: 4413 });
     });
 
     it("close drops unread events", async () => {
@@ -935,6 +984,56 @@ describe("duplex ending", () => {
         startedAt = performance.now();
         expect((await run(converse(deaf, [new Uint8Array(640)]))).error).toBeUndefined();
         expect(performance.now() - startedAt).toBeLessThan(2500);
+
+        // On the server's own close: it sends its close frame and never reads the answer.
+        const closes = await serve(async (connection) => {
+            await accept(connection);
+            connection.socket.close(1012);
+            connection.socket.pause();
+        });
+        const closing = converse(closes, new Source());
+        await closing.next();
+        await sleep(50);
+        startedAt = performance.now();
+        await closing.close();
+        expect(performance.now() - startedAt).toBeLessThan(2500);
+    });
+
+    it("close stops the source, which is not read again", async () => {
+        // The server stops reading, so a write of the source's audio is pending when
+        // close() is called, and reads again after it, so that write then completes.
+        let resumeReading!: () => void;
+        const resumed = new Promise<void>((resolve) => (resumeReading = resolve));
+        const server = await serve(async (connection) => {
+            await accept(connection, { limits: { max_message_bytes: 2_000_000 } });
+            connection.socket.pause();
+            await resumed;
+            connection.socket.resume();
+        });
+        const calls: string[] = [];
+        const source = {
+            [Symbol.asyncIterator]: () => ({
+                next: async () => {
+                    calls.push("next");
+                    return { done: false as const, value: new Uint8Array(1_000_000) };
+                },
+                return: async () => {
+                    calls.push("return");
+                    return { done: true as const, value: undefined };
+                },
+            }),
+        };
+        const stream = converse(server, source, PCM16, { silenceFill: false });
+        await stream.next();
+        await until(() => calls.length >= 1);
+        await sleep(200);
+        const closed = stream.close();
+        await sleep(20);
+        resumeReading();
+        await closed;
+        await sleep(100);
+        expect(calls.at(-1)).toBe("return");
+        expect(calls.filter((call) => call === "return")).toHaveLength(1);
     });
 
     it("cancel at each stage", async () => {
@@ -1004,6 +1103,20 @@ describe("duplex ending", () => {
         expect(error).toBe(reason);
         expect(events.map((e) => e.type)).toEqual(["session.started", "session.ending"]);
 
+        // An earlier listener of the signal stops its propagation.
+        const stopped = new AbortController();
+        stopped.signal.addEventListener("abort", (event) => event.stopImmediatePropagation());
+        const shielded = await serve(async (connection) => {
+            await accept(connection);
+        });
+        const shieldedSource = new Source();
+        const pendingShielded = run(converse(shielded, shieldedSource, PCM16, { abortSignal: stopped.signal }));
+        await until(() => shielded.connections[0]?.received.length === 1);
+        await sleep(50);
+        stopped.abort(reason);
+        expect((await pendingShielded).error).toBe(reason);
+        expect(shieldedSource.returns).toBe(1);
+
         // After a normal end: nothing changes.
         const after = new AbortController();
         const ends = await serve(async (connection) => {
@@ -1023,6 +1136,36 @@ describe("duplex ending", () => {
         mute.close();
         await Promise.all(servers.splice(0).map((s) => s.close()));
         await settlesTo(baseline);
+    });
+
+    it("source of empty chunks does not block the session", async () => {
+        let frames = 0;
+        const server = await serve(async (connection) => {
+            connection.socket.on("message", () => frames++);
+            await accept(connection);
+        });
+        // A line that polls a buffer and gets nothing yet.
+        let polls = 0;
+        const polling = {
+            [Symbol.iterator]: () => ({
+                next: () => {
+                    polls++;
+                    return { done: false as const, value: new Uint8Array(0) };
+                },
+            }),
+        };
+        const controller = new AbortController();
+        const reason = new Error("stop");
+        const stream = converse(server, polling, PCM16, { abortSignal: controller.signal });
+        await stream.next();
+        const abortAt = performance.now();
+        setTimeout(() => controller.abort(reason), 300);
+        const { error } = await run(stream);
+        expect(error).toBe(reason);
+        expect(performance.now() - abortAt).toBeLessThan(500);
+        expect(polls).toBeGreaterThan(10);
+        // Silence fill went on meanwhile.
+        expect(frames).toBeGreaterThan(1);
     });
 
     it("source that fails never ends or blocks", async () => {
