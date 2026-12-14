@@ -49,8 +49,8 @@ export class DisclosureClips {
 
     /**
      * Deletes the clip. An agent still naming it in
-     * `prompt.disclosure.audio_asset_id` says the disclosure's `text` in its
-     * own voice from its next session on, rather than failing the call.
+     * `prompt.disclosure.audio_asset_id` says no disclosure from its next
+     * session on, rather than failing the call.
      */
     delete(assetId: string, options?: RequestOptions): ResponsePromise<void> {
         return this._client.request(
