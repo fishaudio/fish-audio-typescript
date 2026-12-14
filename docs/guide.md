@@ -531,7 +531,7 @@ fishAudio.user.get_package()
 | What you want to do | `fishAudio.agents` |
 | --- | --- |
 | Create, rename, copy or delete an agent | `create`, `update`, `clone`, `delete`; `templates` to start from a ready one |
-| Change its prompt, voice, model or other settings | `config.update` (the draft), `llmModels.list`, `backgroundSounds` |
+| Change its prompt, voice, model or other settings | `config.update` (the draft), `llmModels.list`, `backgroundSounds`, `disclosureClips` |
 | Put the draft live, see what is live, go back | `publish`, `versions`, `deployments.list` |
 | Give it documents to answer from | `knowledge.sources`, `knowledge.folders` |
 | Let it call your server or another service | `tools`, `integrations` |
@@ -825,7 +825,7 @@ Each kind of request has its own URL and signing secret:
 
 | Request | Where you set its URL | Where its secret comes from | Read it with |
 |---|---|---|---|
-| Webhooks: `call.ended`, `call.analyzed`, `phone_call.dial_finished` | `webhooks.post_call` in the agent's config | You choose it and set it as `secret` next to the URL | `unwrap()` |
+| Webhooks: `call.ended`, `call.analyzed`, `phone_call.dial_finished`, `call.llm_fallback` | `webhooks.post_call` in the agent's config | You choose it and set it as `secret` next to the URL | `unwrap()` |
 | Inbound call: `call.inbound` | `webhooks.conversation_init` in the agent's config | You choose it and set it as `secret` next to the URL | `unwrap()` |
 | Webhook tool | `url` of the tool | `client.agents.tools.rotateSigningSecret()` turns signing on and returns the secret, only this once | `verify()` |
 
@@ -923,7 +923,7 @@ app.use("/fish", onError);
 app.listen(3000);
 ```
 
-- `unwrap()` returns an event: `kind` is its name, `payload.event`, and `payload` the body as it was sent. `isKnownEvent(event)` is true for `call.ended`, `call.analyzed`, `phone_call.dial_finished` and `call.inbound`; after it, checking `kind` narrows `payload` to `CallEndedEvent`, `CallAnalyzedEvent`, `PhoneCallDialFinishedEvent` or `CallInboundEvent`, which `fish-audio/webhooks` also exports. An event that is newer than your SDK version arrives too, with an untyped `payload`. Answer 2xx to events you do not handle.
+- `unwrap()` returns an event: `kind` is its name, `payload.event`, and `payload` the body as it was sent. `isKnownEvent(event)` is true for `call.ended`, `call.analyzed`, `phone_call.dial_finished`, `call.llm_fallback` and `call.inbound`; after it, checking `kind` narrows `payload` to `CallEndedEvent`, `CallAnalyzedEvent`, `PhoneCallDialFinishedEvent`, `CallLlmFallbackEvent` or `CallInboundEvent`, which `fish-audio/webhooks` also exports. An event that is newer than your SDK version arrives too, with an untyped `payload`. Answer 2xx to events you do not handle.
 - `verify()` returns the body of a webhook-tool request: the parsed JSON, `null` when it is empty, or the text when its content type is not JSON. A request without a content type is read as JSON. The signature covers the body only. Do not rely on a value in the URL of a tool, and prefer POST to GET.
 - `WebhookSignatureError` means that the request is not proven to come from Fish Audio, or is older than 5 minutes. `WebhookPayloadError` means that the signature is right and the body is not what the function reads. Both are a `WebhookError`.
 
