@@ -106,60 +106,87 @@ export function held<T>(owner: object): T {
     return (owner as { [HELD]: () => T })[HELD]();
 }
 
-const SETTINGS = ["environment", "baseUrl", "timeoutInSeconds", "maxRetries"] as const;
+const OPTIONS = ["environment", "baseUrl", "timeoutInSeconds", "maxRetries", "apiKey", "headers"];
 
 /**
- * What a subclass sees as `_options`: reads and writes of the client's settings go to the
- * options the SDK holds, as before; `apiKey` reads as a function that gives the key (a valid
- * `Supplier`, shown as `**********`); `headers` reads as the held header names other than
- * `Authorization`, each read from the held headers; additions, changes and deletions reach them. No getter of the
- * options is read when it is made.
+ * What a subclass sees as `_options`: a view of the options the SDK holds. Setting, defining or
+ * deleting an option through it does that to the held options, as before; it lists the options
+ * the held object has. `apiKey` reads as a function that gives the key (a valid `Supplier`, shown
+ * as `**********`); `headers` reads as a view of the held headers without `Authorization`, through
+ * which a header is set, defined or deleted in the held headers (`Authorization` too). No getter of
+ * the options is read when the view is made.
  */
 export function shownOptions<T extends object>(options: T): T {
     const source = options as Record<string, unknown>;
-    const shown: Record<string, unknown> = {};
-    const field = (name: string, get: () => unknown): void => {
-        Object.defineProperty(shown, name, {
-            get,
-            set: (value: unknown) => {
-                source[name] = value;
-            },
-            enumerable: true,
-            configurable: true,
-        });
-    };
-    for (const name of SETTINGS) {
-        field(name, () => source[name]);
-    }
-    field("apiKey", () => {
-        const key = source.apiKey;
-        return key == null ? key : masked(typeof key === "function" ? () => (key as () => unknown)() : () => key);
-    });
-    field("headers", () => {
-        const headers = source.headers as Record<string | symbol, unknown> | null | undefined;
-        if (headers == null || typeof headers !== "object") {
-            return headers;
-        }
-        // The header names other than Authorization, each read from the held headers; adding,
-        // changing or deleting a header here does it there.
-        const view: Record<string, unknown> = {};
-        const show = (name: string | symbol): void => {
-            if (typeof name === "string" && name.toLowerCase() !== "authorization") {
-                Object.defineProperty(view, name, { get: () => headers[name], enumerable: true, configurable: true });
+    return forwarding(
+        source,
+        OPTIONS.filter((name) => name in source),
+        (name) => OPTIONS.includes(name),
+        (name) => OPTIONS.includes(name),
+        (name) => {
+            const value = source[name];
+            if (name === "apiKey") {
+                return value == null ? value : masked(typeof value === "function" ? () => (value as () => unknown)() : () => value);
             }
-        };
-        Object.keys(headers).forEach(show);
-        return new Proxy(view, {
-            set: (_view, name, value) => {
-                headers[name] = value;
-                show(name);
-                return true;
-            },
-            deleteProperty: (_view, name) => {
-                delete headers[name];
-                return Reflect.deleteProperty(view, name);
-            },
-        });
+            if (name === "headers" && value != null && typeof value === "object") {
+                const headers = value as Record<string, unknown>;
+                const isAuthorization = (header: string): boolean => header.toLowerCase() === "authorization";
+                return forwarding(
+                    headers,
+                    Object.keys(headers).filter((header) => !isAuthorization(header)),
+                    () => true,
+                    (header) => !isAuthorization(header),
+                    (header) => headers[header],
+                );
+            }
+            return value;
+        },
+    ) as T;
+}
+
+/**
+ * An object that shows `names` of `source`, each read with `read` when read, and passes setting,
+ * defining and deleting the properties `passes` names to `source`; `shown` says which it then shows.
+ */
+function forwarding(
+    source: Record<string, unknown>,
+    names: string[],
+    passes: (name: string) => boolean,
+    shown: (name: string) => boolean,
+    read: (name: string) => unknown,
+): object {
+    const view: Record<string, unknown> = {};
+    const show = (name: string): void => {
+        if (shown(name)) {
+            Object.defineProperty(view, name, { get: () => read(name), enumerable: true, configurable: true });
+        }
+    };
+    names.forEach(show);
+    const passed = (name: string | symbol): name is string => typeof name === "string" && passes(name);
+    return new Proxy(view, {
+        set: (target, name, value) => {
+            if (!passed(name)) {
+                return Reflect.set(target, name, value);
+            }
+            source[name] = value;
+            Reflect.deleteProperty(target, name);
+            show(name);
+            return true;
+        },
+        defineProperty: (target, name, descriptor) => {
+            if (!passed(name) || descriptor.configurable === false) {
+                return Reflect.defineProperty(target, name, descriptor);
+            }
+            Object.defineProperty(source, name, descriptor);
+            Reflect.deleteProperty(target, name);
+            show(name);
+            return true;
+        },
+        deleteProperty: (target, name) => {
+            if (passed(name)) {
+                delete source[name];
+            }
+            return Reflect.deleteProperty(target, name);
+        },
     });
-    return shown as T;
 }

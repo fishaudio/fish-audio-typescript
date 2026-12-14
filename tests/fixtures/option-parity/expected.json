@@ -163,6 +163,73 @@
       }
     }
   ],
+  "subclass deleting _options": [
+    {
+      "method": "GET",
+      "url": "https://api.fish.audio/v1/x",
+      "authorization": null,
+      "custom": {}
+    },
+    {
+      "method": "GET",
+      "url": "https://api.fish.audio/v1/x",
+      "authorization": null,
+      "custom": {}
+    },
+    {
+      "method": "GET",
+      "url": "https://api.fish.audio/v1/x",
+      "authorization": null,
+      "custom": {}
+    },
+    {
+      "error": "ServerError"
+    }
+  ],
+  "subclass deleting then setting, or defining, the key": [
+    {
+      "method": "GET",
+      "url": "https://parity.example/wallet/self/api-credit",
+      "authorization": "Bearer sk-fake-parity-replaced",
+      "custom": {
+        "x-tenant": "a"
+      }
+    },
+    {
+      "method": "GET",
+      "url": "https://parity.example/wallet/self/api-credit",
+      "authorization": "Bearer sk-fake-parity-defined",
+      "custom": {
+        "x-tenant": "defined"
+      }
+    }
+  ],
+  "subclass rotating only a string key": [
+    {
+      "method": "GET",
+      "url": "https://parity.example/wallet/self/api-credit",
+      "authorization": "Bearer sk-fake-parity-rotated",
+      "custom": {}
+    }
+  ],
+  "new client from a spread of _options": [
+    {
+      "method": "GET",
+      "url": "https://parity.example/wallet/self/api-credit",
+      "authorization": "Bearer sk-fake-parity-0000",
+      "custom": {}
+    }
+  ],
+  "call headers from a spread of _options.headers": [
+    {
+      "method": "GET",
+      "url": "https://parity.example/v1/x",
+      "authorization": "Custom x",
+      "custom": {
+        "x-tenant": "a"
+      }
+    }
+  ],
   "subclass passing _options to a resource": [
     {
       "method": "GET",

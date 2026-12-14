@@ -28,7 +28,7 @@ async function capture(use, statuses = []) {
         });
         const status = statuses.shift() ?? 200;
         const body = String(url).endsWith("/v1/auth/tokens") ? TOKEN : "{}";
-        return new Response(body, { status, headers: { "content-type": "application/json" } });
+        return new Response(body, { status, headers: { "content-type": "application/json", "retry-after": "0" } });
     };
     try {
         await use();
@@ -150,6 +150,71 @@ export function cases(sdk) {
                 const client = new Rotating({ apiKey: KEY, baseUrl: BASE, headers: { "X-Tenant": "a", "X-Old": "o" } });
                 client.rotate();
                 await client.user.get_api_credit();
+            }),
+        "subclass deleting _options": () =>
+            capture(async () => {
+                class Clearing extends FishAudioClient {
+                    clear() {
+                        delete this._options.apiKey;
+                        delete this._options.headers;
+                        delete this._options.baseUrl;
+                        delete this._options.maxRetries;
+                    }
+                }
+                const client = new Clearing({ apiKey: KEY, baseUrl: BASE, maxRetries: 0, headers: { "X-Tenant": "a" } });
+                client.clear();
+                await client.request("GET", "/v1/x");
+            }, [503, 503, 503]),
+        "subclass deleting then setting, or defining, the key": () =>
+            capture(async () => {
+                class Rotating extends FishAudioClient {
+                    replace() {
+                        delete this._options.apiKey;
+                        this._options.apiKey = "sk-fake-parity-replaced";
+                    }
+                    define() {
+                        Object.defineProperty(this._options, "apiKey", { value: "sk-fake-parity-defined", writable: true, enumerable: true, configurable: true });
+                        Object.defineProperty(this._options.headers, "X-Tenant", { value: "defined", writable: true, enumerable: true, configurable: true });
+                    }
+                }
+                const options = { apiKey: KEY, baseUrl: BASE, headers: { "X-Tenant": "a" } };
+                const first = new Rotating(options);
+                first.replace();
+                await first.user.get_api_credit();
+                const second = new Rotating(options);
+                second.define();
+                await second.user.get_api_credit();
+            }),
+        "subclass rotating only a string key": () =>
+            capture(async () => {
+                class Rotating extends FishAudioClient {
+                    rotate() {
+                        if (typeof this._options.apiKey === "string") this._options.apiKey = "sk-fake-parity-rotated";
+                    }
+                }
+                const client = new Rotating({ apiKey: KEY, baseUrl: BASE });
+                client.rotate();
+                await client.user.get_api_credit();
+            }),
+        "new client from a spread of _options": () =>
+            capture(async () => {
+                class Exposing extends FishAudioClient {
+                    options() {
+                        return this._options;
+                    }
+                }
+                const options = new Exposing({ apiKey: KEY }).options();
+                await new FishAudioClient({ baseUrl: BASE, maxRetries: 0, ...options }).user.get_api_credit();
+            }),
+        "call headers from a spread of _options.headers": () =>
+            capture(async () => {
+                class Exposing extends FishAudioClient {
+                    headers() {
+                        return this._options.headers;
+                    }
+                }
+                const client = new Exposing({ apiKey: KEY, baseUrl: BASE, headers: { Authorization: "Custom x", "X-Tenant": "a" } });
+                await client.request("GET", "/v1/x", {}, { headers: { ...client.headers() } });
             }),
         "subclass passing _options to a resource": () =>
             capture(async () => {
