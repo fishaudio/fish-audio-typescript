@@ -31,9 +31,9 @@ export interface DuplexAudioConfig {
     /** The sample rate of the caller's audio. */
     sample_rate: DuplexSampleRate;
     /** The sample rate of the agent's audio (always `pcm_s16le` mono). The server's default: `sample_rate`. */
-    output_sample_rate?: DuplexSampleRate;
+    output_sample_rate?: DuplexSampleRate | undefined;
     /** Denoise the caller's audio for listening. The server's default: `false`. */
-    noise_cancellation?: boolean;
+    noise_cancellation?: boolean | undefined;
 }
 
 export interface DuplexVoice {
@@ -44,23 +44,23 @@ export interface DuplexVoice {
 /** Which turn events the server sends. Each defaults to `false` on the server. */
 export interface DuplexTurns {
     /** `turn.eager` and `turn.resumed`: start your LLM while the caller pauses. Recommended. */
-    eager?: boolean;
+    eager?: boolean | undefined;
     /** `turn.backchannel`: the caller's short acknowledgements while the agent speaks. */
-    backchannel?: boolean;
+    backchannel?: boolean | undefined;
     /** `turn.interim`: live partial transcripts, for captions. */
-    interim?: boolean;
+    interim?: boolean | undefined;
     /** `turn.speech_started` and `turn.speech_ended`: any sound the server tracks, not only turns. */
-    speech_started?: boolean;
+    speech_started?: boolean | undefined;
 }
 
 export interface DuplexBackchannel {
     /** How readily the agent backchannels, 1 to 10. Left out: the server's default. */
-    strength?: number;
+    strength?: number | undefined;
 }
 
 export interface DuplexPlayback {
     /** Your playback buffer's delay, 0 to 2000 ms, so that `heard_text` matches what the caller heard. Server default: 0. */
-    delay_ms?: number;
+    delay_ms?: number | undefined;
 }
 
 /**
@@ -71,16 +71,16 @@ export interface DuplexRequest {
     /** The caller's audio format. `encoding` and `sample_rate` are required. */
     audio: DuplexAudioConfig;
     /** The agent's voice. Left out: the server's default voice. */
-    voice?: DuplexVoice;
+    voice?: DuplexVoice | undefined;
     /** The language the agent speaks. Server default: `en`. */
-    language?: DuplexLanguage;
-    turns?: DuplexTurns;
+    language?: DuplexLanguage | undefined;
+    turns?: DuplexTurns | undefined;
     /** Server default: `natural`. */
-    own_speech?: DuplexOwnSpeech;
-    backchannel?: DuplexBackchannel;
-    playback?: DuplexPlayback;
+    own_speech?: DuplexOwnSpeech | undefined;
+    backchannel?: DuplexBackchannel | undefined;
+    playback?: DuplexPlayback | undefined;
     /** `session.ending` warnings 120 s and 30 s before the session limit. Server default: `false`. */
-    session_ending?: boolean;
+    session_ending?: boolean | undefined;
 }
 
 export interface DuplexRequestOptions extends RealtimeSTTRequestOptions {
@@ -96,7 +96,7 @@ export interface DuplexRequestOptions extends RealtimeSTTRequestOptions {
      * source in real time; turn the fill off for a bursty or faster-than-real-time
      * source, such as a file read without pacing. Defaults to `true`.
      */
-    silenceFill?: boolean;
+    silenceFill?: boolean | undefined;
 }
 
 export interface DuplexReplyTextOptions {
@@ -107,11 +107,11 @@ export interface DuplexReplyTextOptions {
      * `DuplexError` and nothing is sent. An `eager_id` makes the server prepare the
      * speech and hold it until `turn.committed` approves it.
      */
-    for?: string;
+    for?: string | undefined;
     /** Speak the text received so far now, without ending the reply. */
-    flush?: boolean;
+    flush?: boolean | undefined;
     /** The end of this reply's text. */
-    last?: boolean;
+    last?: boolean | undefined;
 }
 
 // ---------------------------------------------------------------------------

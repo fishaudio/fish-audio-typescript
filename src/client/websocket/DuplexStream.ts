@@ -348,6 +348,8 @@ class DuplexSession extends RealtimeSession<DuplexEvent> {
                     // The server closes next, and its close code completes the
                     // error: stop sending and wait for it.
                     this.#fatal = event;
+                    // The fatal error decides now; the wait for session.started is over.
+                    clearTimeout(this.#startTimer);
                     this.#stopFill();
                     this.stopSending();
                     this.waitForServerClose(SERVER_CLOSE_TIMEOUT_MS);

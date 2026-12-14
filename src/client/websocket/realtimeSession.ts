@@ -253,6 +253,10 @@ export abstract class RealtimeSession<E> {
      * keep reading until it does, for at most `timeoutMs`.
      */
     protected waitForServerClose(timeoutMs = CLOSE_TIMEOUT_MS): void {
+        if (this.#ended) {
+            // Already closing on the end's own bound.
+            return;
+        }
         this.#closing = true;
         this.#resumeReading();
         this.#dropAfterTimeout(timeoutMs);
@@ -313,10 +317,7 @@ export abstract class RealtimeSession<E> {
         } else if (websocket.readyState === WebSocket.OPEN) {
             websocket.close(1000);
             this.#dropAfterTimeout(timeoutMs);
-        } else if (
-            websocket.readyState === WebSocket.CLOSING &&
-            (this.#closeDeadline === undefined || performance.now() + timeoutMs < this.#closeDeadline)
-        ) {
+        } else if (websocket.readyState === WebSocket.CLOSING) {
             // A close already under way (the server's, or ours with a longer bound) gets this bound too.
             this.#dropAfterTimeout(timeoutMs);
         }
@@ -487,10 +488,14 @@ export abstract class RealtimeSession<E> {
         }
     }
 
-    /** Drops the connection if the closing handshake does not finish in time. */
+    /** Drops the connection after `timeoutMs`, unless an earlier drop is already set: a bound only ever shortens. */
     #dropAfterTimeout(timeoutMs: number): void {
+        const deadline = performance.now() + timeoutMs;
+        if (this.#closeDeadline !== undefined && this.#closeDeadline <= deadline) {
+            return;
+        }
         clearTimeout(this.#closeTimer);
-        this.#closeDeadline = performance.now() + timeoutMs;
+        this.#closeDeadline = deadline;
         this.#closeTimer = setTimeout(() => {
             this.#droppedByClient = true;
             this.#websocket?.terminate();

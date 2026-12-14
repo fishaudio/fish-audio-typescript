@@ -72,8 +72,8 @@ interface DuplexAgentSpeechEvent
 
 interface DuplexAudioConfig
   encoding: DuplexEncoding
-  noise_cancellation?: boolean
-  output_sample_rate?: DuplexSampleRate
+  noise_cancellation?: boolean | undefined
+  output_sample_rate?: DuplexSampleRate | undefined
   sample_rate: DuplexSampleRate
 
 interface DuplexAudioEvent
@@ -82,7 +82,7 @@ interface DuplexAudioEvent
   type: "audio"
 
 interface DuplexBackchannel
-  strength?: number
+  strength?: number | undefined
 
 class DuplexClient
   new(options?: Options = {}): DuplexClient
@@ -131,7 +131,7 @@ interface DuplexNoiseCancellation
 type DuplexOwnSpeech = "natural" | "quiet"
 
 interface DuplexPlayback
-  delay_ms?: number
+  delay_ms?: number | undefined
 
 interface DuplexReplyDoneEvent
   audio_end_ms?: number | null
@@ -169,24 +169,24 @@ interface DuplexReplyStartedEvent
   type: "reply.started"
 
 interface DuplexReplyTextOptions
-  flush?: boolean
-  for?: string
-  last?: boolean
+  flush?: boolean | undefined
+  for?: string | undefined
+  last?: boolean | undefined
 
 interface DuplexRequest
   audio: DuplexAudioConfig
-  backchannel?: DuplexBackchannel
-  language?: DuplexLanguage
-  own_speech?: DuplexOwnSpeech
-  playback?: DuplexPlayback
-  session_ending?: boolean
-  turns?: DuplexTurns
-  voice?: DuplexVoice
+  backchannel?: DuplexBackchannel | undefined
+  language?: DuplexLanguage | undefined
+  own_speech?: DuplexOwnSpeech | undefined
+  playback?: DuplexPlayback | undefined
+  session_ending?: boolean | undefined
+  turns?: DuplexTurns | undefined
+  voice?: DuplexVoice | undefined
 
 interface DuplexRequestOptions
   abortSignal?: AbortSignal
   headers?: Record<string, Supplier<string | null | undefined>>
-  silenceFill?: boolean
+  silenceFill?: boolean | undefined
   timeoutInSeconds?: number
 
 type DuplexSampleRate = 8000 | 16000 | 24000 | 44100 | 48000
@@ -284,10 +284,10 @@ interface DuplexTurnSpeechStartedEvent
   type: "turn.speech_started"
 
 interface DuplexTurns
-  backchannel?: boolean
-  eager?: boolean
-  interim?: boolean
-  speech_started?: boolean
+  backchannel?: boolean | undefined
+  eager?: boolean | undefined
+  interim?: boolean | undefined
+  speech_started?: boolean | undefined
 
 interface DuplexUnknownEvent
   raw: Record<string, unknown>

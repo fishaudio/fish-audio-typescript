@@ -394,6 +394,23 @@ describe("duplex session start", () => {
         await stream.close();
     });
 
+    it("a fatal error before session started is not replaced by the start timeout", async () => {
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        const server = await serve(async (connection) => {
+            await connection.next();
+        });
+        const result = run(converse(server, new Source()));
+        const connection = await server.connection();
+        await until(() => connection.received.length === 1);
+        await vi.advanceTimersByTimeAsync(27_500);
+        connection.send({ type: "error", code: "invalid_session_start", message: "bad", recoverable: false });
+        await until(() => false, 100).catch(() => {});
+        await vi.advanceTimersByTimeAsync(3000);
+        connection.socket.close(4400);
+        const { error } = await result;
+        expect(error).toMatchObject({ code: "invalid_session_start", closeCode: 4400 });
+    });
+
     it("session started timeout", async () => {
         vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
         const server = await serve(async (connection) => {
@@ -836,6 +853,59 @@ describe("duplex errors", () => {
         }
 
     });
+
+    it("a fatal error during shutdown does not extend the bounds", async () => {
+        // The source ends, then a fatal error event arrives and the server never closes:
+        // dropped 5 s after the source ended, not 5 s after the event.
+        const source = new Source();
+        const late = await serve(async (connection) => {
+            await accept(connection);
+            await connection.until("audio");
+            connection.socket.pause();
+            source.end();
+            await sleep(1500);
+            connection.send({ type: "error", code: "internal", message: "boom", recoverable: false });
+        });
+        source.push(new Uint8Array(640));
+        const startedAt = performance.now();
+        const { error } = await run(converse(late, source, PCM16, { silenceFill: false }));
+        expect(error).toMatchObject({ code: "internal" });
+        expect(performance.now() - startedAt).toBeLessThan(6000);
+
+        // close() called by the source's own cleanup after a fatal error: 1 s, not 5 s.
+        const unanswered = await serve(async (connection) => {
+            await accept(connection);
+            await connection.until("audio");
+            connection.socket.pause();
+            connection.send({ type: "error", code: "internal", message: "boom", recoverable: false });
+        });
+        let closedIn = 0;
+        let stream!: DuplexStream;
+        const cleanup = {
+            [Symbol.asyncIterator]: () => {
+                let sent = false;
+                return {
+                    next: async () => {
+                        if (!sent) {
+                            sent = true;
+                            return { done: false as const, value: new Uint8Array(640) };
+                        }
+                        return new Promise<IteratorResult<Uint8Array>>(() => {});
+                    },
+                    return: async () => {
+                        const at = performance.now();
+                        await stream.close();
+                        closedIn = performance.now() - at;
+                        return { done: true as const, value: undefined };
+                    },
+                };
+            },
+        };
+        stream = converse(unanswered, cleanup, PCM16, { silenceFill: false });
+        await run(stream);
+        await until(() => closedIn > 0, 8000);
+        expect(closedIn).toBeLessThan(1500);
+    }, 20_000);
 
     it("recoverable error before close is not the cause", async () => {
         const server = await serve(async (connection) => {
@@ -1353,10 +1423,11 @@ describe("duplex silence fill", () => {
             recorded.push(recordAudio(connection));
             const start = await connection.next();
             sentStartedAt = performance.now();
-            // The third session asks for 8 kHz and is served at 16 kHz.
+            // mulaw is served at 8 kHz, its only rate; the pcm_s16le session that asks for 8 kHz is served at 16 kHz.
+            const rate = start!.audio.encoding === "mulaw" ? 8000 : 16000;
             connection.send({
                 ...STARTED,
-                audio: { encoding: start!.audio.encoding, sample_rate: 16000, output_sample_rate: 16000 },
+                audio: { encoding: start!.audio.encoding, sample_rate: rate, output_sample_rate: rate },
             });
         });
 
@@ -1379,12 +1450,12 @@ describe("duplex silence fill", () => {
             expect(sum).toBeLessThanOrEqual(at - sentStartedAt - 180);
         }
 
-        // mulaw: silence is 0xFF.
-        const mulaw = converse(server, new Source(), { audio: { encoding: "mulaw", sample_rate: 16000 } });
+        // mulaw at 8 kHz: 8 bytes per ms, and silence is 0xFF.
+        const mulaw = converse(server, new Source(), { audio: { encoding: "mulaw", sample_rate: 8000 } });
         await mulaw.next();
         await until(() => recorded[1]!.length >= 1);
         await mulaw.close();
-        expect(recorded[1]![0]!.data.byteLength % (20 * 16)).toBe(0);
+        expect(recorded[1]![0]!.data.byteLength % (20 * 8)).toBe(0);
         expect(recorded[1]![0]!.data.every((byte) => byte === 0xff)).toBe(true);
 
         // The negotiated rate: 16 kHz, not the 8 kHz asked for.
