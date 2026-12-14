@@ -144,6 +144,8 @@ export interface AgentConfig {
     agent_id: string;
     /** Opaque content hash of this configuration as stored. On a draft it is the config_hash the next publish gives the version, so it equals the live version's config_hash when nothing is unpublished. Pass it to Publish Agent as expected_config_hash. */
     config_hash: string;
+    /** What runs the agent's voice calls. pipeline, the default, chains the agent's speech recognition (asr), language model (llm) and speech model (voice.engine). realtime (preview) puts Fish Audio's realtime voice model, realtime-1-mini, on the call. One model listens, takes turns, writes the replies and speaks them in the agent's voice (voice.voice_id), with the agent's prompt and tools. Under realtime the agent keeps its llm, asr, voice.engine, voice.tts_model and turn-taking settings. They do not act on a realtime call and run the agent's text conversations, its tests and the calls the realtime model does not take. It runs English sessions, so a session in another language, and a call it cannot take, runs as pipeline with the agent's text-to-speech model. Knowledge base documents are not used on realtime calls. realtime is only available to teams it has been enabled for, other teams get a 403 when they set it. */
+    mode?: OpenEnum<"pipeline" | "realtime"> | undefined;
     prompt: AgentPromptConfigView;
     voice: AgentVoiceConfig;
     asr: AgentAsrConfig;
@@ -160,6 +162,8 @@ export interface AgentConfig {
 }
 
 export interface AgentConfigPatch {
+    /** What runs the agent's voice calls. pipeline, the default, chains the agent's speech recognition (asr), language model (llm) and speech model (voice.engine). realtime (preview) puts Fish Audio's realtime voice model, realtime-1-mini, on the call. One model listens, takes turns, writes the replies and speaks them in the agent's voice (voice.voice_id), with the agent's prompt and tools. Under realtime the agent keeps its llm, asr, voice.engine, voice.tts_model and turn-taking settings. They do not act on a realtime call and run the agent's text conversations, its tests and the calls the realtime model does not take. It runs English sessions, so a session in another language, and a call it cannot take, runs as pipeline with the agent's text-to-speech model. Knowledge base documents are not used on realtime calls. realtime is only available to teams it has been enabled for, other teams get a 403 when they set it. */
+    mode?: OpenEnum<"pipeline" | "realtime"> | null | undefined;
     prompt?: AgentPromptPatch | null | undefined;
     voice?: AgentVoicePatch | null | undefined;
     asr?: AgentAsrPatch | null | undefined;
@@ -319,6 +323,40 @@ export interface AgentDeployment {
     /** The `reason` given on a rollback; null otherwise. */
     reason?: string | null | undefined;
     created_at: string;
+}
+
+export interface AgentDisclosureClip {
+    _id: string;
+    name: string;
+    duration_seconds: number;
+    size_bytes: number;
+    created_at: string;
+}
+
+export interface AgentDisclosureConfig {
+    /** `off` (default): no notice. `text`: the agent says `text`. `audio`: the clip named by `audio_asset_id` is played. */
+    mode?: OpenEnum<"off" | "text" | "audio"> | undefined;
+    /** With `mode` `text`, the words the agent says. With `mode` `audio`, what the clip says: it is what the transcript shows, and what the agent says in its own voice when the clip cannot be played. Takes `{{variables}}` like `first_message`. Required when `mode` is `text` or `audio`. Up to 2,000 characters. */
+    text?: string | undefined;
+    /** `text` mode: the Voice Library voice or clone the notice is said in. `null` (default): the agent's voice. */
+    voice_id?: string | null | undefined;
+    /** `text` mode: speaking rate of the notice, 0.5 to 2.0. It takes the place of `voice.speed` for the notice, it does not multiply it. `null` (default): `voice.speed`. */
+    speed?: number | null | undefined;
+    /** `audio` mode: the id of a clip uploaded through `POST /v1/agent/disclosure-clips`. Required when `mode` is `audio`. */
+    audio_asset_id?: string | null | undefined;
+}
+
+export interface AgentDisclosurePatch {
+    /** `off` (default): no notice. `text`: the agent says `text`. `audio`: the clip named by `audio_asset_id` is played. */
+    mode?: OpenEnum<"off" | "text" | "audio"> | null | undefined;
+    /** With `mode` `text`, the words the agent says. With `mode` `audio`, what the clip says: it is what the transcript shows, and what the agent says in its own voice when the clip cannot be played. Takes `{{variables}}` like `first_message`. Required when `mode` is `text` or `audio`. Up to 2,000 characters. */
+    text?: string | null | undefined;
+    /** `text` mode: the Voice Library voice or clone the notice is said in. `null` (default): the agent's voice. */
+    voice_id?: string | null | undefined;
+    /** `text` mode: speaking rate of the notice, 0.5 to 2.0. It takes the place of `voice.speed` for the notice, it does not multiply it. `null` (default): `voice.speed`. */
+    speed?: number | null | undefined;
+    /** `audio` mode: the id of a clip uploaded through `POST /v1/agent/disclosure-clips`. Required when `mode` is `audio`. */
+    audio_asset_id?: string | null | undefined;
 }
 
 /** Echo guard per call channel: true on, false off, null uses the default. */
@@ -488,7 +526,7 @@ export interface AgentKnowledgeSourceSnapshot {
 }
 
 export interface AgentLLMConfigRedacted {
-    model?: OpenEnum<"google/gemini-3.5-flash-lite" | "google/gemini-3.6-flash" | "google/gemini-3.8-flash" | "google/gemini-3.6-flash-priority" | "google/gemini-3.8-flash-priority" | "google/gemini-3.5-flash-lite-priority" | "google/gemini-4-hydrogen" | "google/gemini-4-neon" | "google/gemini-4-hydrogen-priority" | "google/gemini-4-neon-priority" | "google/gemini-2.5-flash" | "google/gemma-4-26b-a4b-it" | "anthropic/claude-haiku-4.5" | "anthropic/claude-sonnet-4.6" | "anthropic/claude-sonnet-5.5" | "anthropic/claude-opus-5.5" | "anthropic/claude-fable-5.1" | "anthropic/claude-fable-5.2" | "openai/gpt-5.6-luna" | "openai/gpt-6-luna" | "openai/gpt-5" | "openai/gpt-6.1-sol" | "openai/gpt-6.1-terra" | "openai/gpt-6-astra" | "openai/gpt-6.2-sol" | "openai/gpt-4o" | "openai/gpt-4.1" | "openai/gpt-5.6-luna-fast" | "openai/gpt-6-luna-fast" | "openai/gpt-6.1-terra-fast" | "openai/gpt-6.1-sol-fast" | "openai/gpt-6-astra-fast" | "openai/gpt-6.2-sol-fast" | "openai/gpt-4o-fast" | "openai/gpt-4.1-fast"> | undefined;
+    model?: OpenEnum<"google/gemini-3.5-flash-lite" | "google/gemini-3.6-flash" | "google/gemini-3.8-flash" | "google/gemini-3.6-flash-priority" | "google/gemini-3.8-flash-priority" | "google/gemini-3.5-flash-lite-priority" | "google/gemini-4-hydrogen" | "google/gemini-4-neon" | "google/gemini-4-hydrogen-priority" | "google/gemini-4-neon-priority" | "google/gemini-2.5-flash" | "google/gemma-4-26b-a4b-it" | "anthropic/claude-haiku-5.5" | "anthropic/claude-haiku-4.5" | "anthropic/claude-sonnet-4.6" | "anthropic/claude-sonnet-5.5" | "anthropic/claude-opus-5.5" | "anthropic/claude-fable-5.1" | "anthropic/claude-fable-5.2" | "openai/gpt-5.6-luna" | "openai/gpt-6-luna" | "openai/gpt-5" | "openai/gpt-6.1-sol" | "openai/gpt-6.1-terra" | "openai/gpt-6-astra" | "openai/gpt-6.2-sol" | "openai/gpt-4o" | "openai/gpt-4.1" | "openai/gpt-5.6-luna-fast" | "openai/gpt-6-luna-fast" | "openai/gpt-6.1-terra-fast" | "openai/gpt-6.1-sol-fast" | "openai/gpt-6-astra-fast" | "openai/gpt-6.2-sol-fast" | "openai/gpt-4o-fast" | "openai/gpt-4.1-fast"> | undefined;
     custom?: AgentLLMCustomConfigRedacted | null | undefined;
     fallback?: AgentLLMFallbackRedacted | undefined;
 }
@@ -532,7 +570,7 @@ export interface AgentLLMFallback {
 }
 
 export interface AgentLLMFallbackModel {
-    model?: OpenEnum<"google/gemini-3.5-flash-lite" | "google/gemini-3.6-flash" | "google/gemini-3.8-flash" | "google/gemini-3.6-flash-priority" | "google/gemini-3.8-flash-priority" | "google/gemini-3.5-flash-lite-priority" | "google/gemini-4-hydrogen" | "google/gemini-4-neon" | "google/gemini-4-hydrogen-priority" | "google/gemini-4-neon-priority" | "google/gemini-2.5-flash" | "google/gemma-4-26b-a4b-it" | "anthropic/claude-haiku-4.5" | "anthropic/claude-sonnet-4.6" | "anthropic/claude-sonnet-5.5" | "anthropic/claude-opus-5.5" | "anthropic/claude-fable-5.1" | "anthropic/claude-fable-5.2" | "openai/gpt-5.6-luna" | "openai/gpt-6-luna" | "openai/gpt-5" | "openai/gpt-6.1-sol" | "openai/gpt-6.1-terra" | "openai/gpt-6-astra" | "openai/gpt-6.2-sol" | "openai/gpt-4o" | "openai/gpt-4.1" | "openai/gpt-5.6-luna-fast" | "openai/gpt-6-luna-fast" | "openai/gpt-6.1-terra-fast" | "openai/gpt-6.1-sol-fast" | "openai/gpt-6-astra-fast" | "openai/gpt-6.2-sol-fast" | "openai/gpt-4o-fast" | "openai/gpt-4.1-fast"> | null | undefined;
+    model?: OpenEnum<"google/gemini-3.5-flash-lite" | "google/gemini-3.6-flash" | "google/gemini-3.8-flash" | "google/gemini-3.6-flash-priority" | "google/gemini-3.8-flash-priority" | "google/gemini-3.5-flash-lite-priority" | "google/gemini-4-hydrogen" | "google/gemini-4-neon" | "google/gemini-4-hydrogen-priority" | "google/gemini-4-neon-priority" | "google/gemini-2.5-flash" | "google/gemma-4-26b-a4b-it" | "anthropic/claude-haiku-5.5" | "anthropic/claude-haiku-4.5" | "anthropic/claude-sonnet-4.6" | "anthropic/claude-sonnet-5.5" | "anthropic/claude-opus-5.5" | "anthropic/claude-fable-5.1" | "anthropic/claude-fable-5.2" | "openai/gpt-5.6-luna" | "openai/gpt-6-luna" | "openai/gpt-5" | "openai/gpt-6.1-sol" | "openai/gpt-6.1-terra" | "openai/gpt-6-astra" | "openai/gpt-6.2-sol" | "openai/gpt-4o" | "openai/gpt-4.1" | "openai/gpt-5.6-luna-fast" | "openai/gpt-6-luna-fast" | "openai/gpt-6.1-terra-fast" | "openai/gpt-6.1-sol-fast" | "openai/gpt-6-astra-fast" | "openai/gpt-6.2-sol-fast" | "openai/gpt-4o-fast" | "openai/gpt-4.1-fast"> | null | undefined;
     /** A customer endpoint, with the same rules as `llm.custom`. Omit `api_key` to keep the stored key of the fallback with the same `base_url` and `model`. */
     custom?: AgentLLMCustomConfig | null | undefined;
     /** Milliseconds the model gets to start its reply (first text or tool call). Past it, the reply moves to the next fallback model. Not set: defaults to 5000 ms (5 seconds). */
@@ -548,7 +586,7 @@ export interface AgentLLMFallbackModel {
  * llm.model / llm.custom.
  */
 export interface AgentLLMFallbackModelPayload {
-    model?: OpenEnum<"google/gemini-3.5-flash-lite" | "google/gemini-3.6-flash" | "google/gemini-3.8-flash" | "google/gemini-3.6-flash-priority" | "google/gemini-3.8-flash-priority" | "google/gemini-3.5-flash-lite-priority" | "google/gemini-4-hydrogen" | "google/gemini-4-neon" | "google/gemini-4-hydrogen-priority" | "google/gemini-4-neon-priority" | "google/gemini-2.5-flash" | "google/gemma-4-26b-a4b-it" | "anthropic/claude-haiku-4.5" | "anthropic/claude-sonnet-4.6" | "anthropic/claude-sonnet-5.5" | "anthropic/claude-opus-5.5" | "anthropic/claude-fable-5.1" | "anthropic/claude-fable-5.2" | "openai/gpt-5.6-luna" | "openai/gpt-6-luna" | "openai/gpt-5" | "openai/gpt-6.1-sol" | "openai/gpt-6.1-terra" | "openai/gpt-6-astra" | "openai/gpt-6.2-sol" | "openai/gpt-4o" | "openai/gpt-4.1" | "openai/gpt-5.6-luna-fast" | "openai/gpt-6-luna-fast" | "openai/gpt-6.1-terra-fast" | "openai/gpt-6.1-sol-fast" | "openai/gpt-6-astra-fast" | "openai/gpt-6.2-sol-fast" | "openai/gpt-4o-fast" | "openai/gpt-4.1-fast"> | null | undefined;
+    model?: OpenEnum<"google/gemini-3.5-flash-lite" | "google/gemini-3.6-flash" | "google/gemini-3.8-flash" | "google/gemini-3.6-flash-priority" | "google/gemini-3.8-flash-priority" | "google/gemini-3.5-flash-lite-priority" | "google/gemini-4-hydrogen" | "google/gemini-4-neon" | "google/gemini-4-hydrogen-priority" | "google/gemini-4-neon-priority" | "google/gemini-2.5-flash" | "google/gemma-4-26b-a4b-it" | "anthropic/claude-haiku-5.5" | "anthropic/claude-haiku-4.5" | "anthropic/claude-sonnet-4.6" | "anthropic/claude-sonnet-5.5" | "anthropic/claude-opus-5.5" | "anthropic/claude-fable-5.1" | "anthropic/claude-fable-5.2" | "openai/gpt-5.6-luna" | "openai/gpt-6-luna" | "openai/gpt-5" | "openai/gpt-6.1-sol" | "openai/gpt-6.1-terra" | "openai/gpt-6-astra" | "openai/gpt-6.2-sol" | "openai/gpt-4o" | "openai/gpt-4.1" | "openai/gpt-5.6-luna-fast" | "openai/gpt-6-luna-fast" | "openai/gpt-6.1-terra-fast" | "openai/gpt-6.1-sol-fast" | "openai/gpt-6-astra-fast" | "openai/gpt-6.2-sol-fast" | "openai/gpt-4o-fast" | "openai/gpt-4.1-fast"> | null | undefined;
     /** A customer endpoint, with the same rules as `llm.custom`. Omit `api_key` to keep the stored key of the fallback with the same `base_url` and `model`. */
     custom?: AgentLLMCustomPayload | null | undefined;
     /** Milliseconds the model gets to start its reply (first text or tool call). Past it, the reply moves to the next fallback model. Not set: defaults to 5000 ms (5 seconds). */
@@ -560,7 +598,7 @@ export interface AgentLLMFallbackModelPayload {
 }
 
 export interface AgentLLMFallbackModelRedacted {
-    model?: OpenEnum<"google/gemini-3.5-flash-lite" | "google/gemini-3.6-flash" | "google/gemini-3.8-flash" | "google/gemini-3.6-flash-priority" | "google/gemini-3.8-flash-priority" | "google/gemini-3.5-flash-lite-priority" | "google/gemini-4-hydrogen" | "google/gemini-4-neon" | "google/gemini-4-hydrogen-priority" | "google/gemini-4-neon-priority" | "google/gemini-2.5-flash" | "google/gemma-4-26b-a4b-it" | "anthropic/claude-haiku-4.5" | "anthropic/claude-sonnet-4.6" | "anthropic/claude-sonnet-5.5" | "anthropic/claude-opus-5.5" | "anthropic/claude-fable-5.1" | "anthropic/claude-fable-5.2" | "openai/gpt-5.6-luna" | "openai/gpt-6-luna" | "openai/gpt-5" | "openai/gpt-6.1-sol" | "openai/gpt-6.1-terra" | "openai/gpt-6-astra" | "openai/gpt-6.2-sol" | "openai/gpt-4o" | "openai/gpt-4.1" | "openai/gpt-5.6-luna-fast" | "openai/gpt-6-luna-fast" | "openai/gpt-6.1-terra-fast" | "openai/gpt-6.1-sol-fast" | "openai/gpt-6-astra-fast" | "openai/gpt-6.2-sol-fast" | "openai/gpt-4o-fast" | "openai/gpt-4.1-fast"> | null | undefined;
+    model?: OpenEnum<"google/gemini-3.5-flash-lite" | "google/gemini-3.6-flash" | "google/gemini-3.8-flash" | "google/gemini-3.6-flash-priority" | "google/gemini-3.8-flash-priority" | "google/gemini-3.5-flash-lite-priority" | "google/gemini-4-hydrogen" | "google/gemini-4-neon" | "google/gemini-4-hydrogen-priority" | "google/gemini-4-neon-priority" | "google/gemini-2.5-flash" | "google/gemma-4-26b-a4b-it" | "anthropic/claude-haiku-5.5" | "anthropic/claude-haiku-4.5" | "anthropic/claude-sonnet-4.6" | "anthropic/claude-sonnet-5.5" | "anthropic/claude-opus-5.5" | "anthropic/claude-fable-5.1" | "anthropic/claude-fable-5.2" | "openai/gpt-5.6-luna" | "openai/gpt-6-luna" | "openai/gpt-5" | "openai/gpt-6.1-sol" | "openai/gpt-6.1-terra" | "openai/gpt-6-astra" | "openai/gpt-6.2-sol" | "openai/gpt-4o" | "openai/gpt-4.1" | "openai/gpt-5.6-luna-fast" | "openai/gpt-6-luna-fast" | "openai/gpt-6.1-terra-fast" | "openai/gpt-6.1-sol-fast" | "openai/gpt-6-astra-fast" | "openai/gpt-6.2-sol-fast" | "openai/gpt-4o-fast" | "openai/gpt-4.1-fast"> | null | undefined;
     custom?: AgentLLMCustomConfigRedacted | null | undefined;
     ttft_timeout_ms?: number | null | undefined;
     total_timeout_ms?: number | null | undefined;
@@ -592,8 +630,8 @@ export interface AgentLLMParallelPayload {
 }
 
 export interface AgentLLMPatch {
-    model?: OpenEnum<"google/gemini-3.5-flash-lite" | "google/gemini-3.6-flash" | "google/gemini-3.8-flash" | "google/gemini-3.6-flash-priority" | "google/gemini-3.8-flash-priority" | "google/gemini-3.5-flash-lite-priority" | "google/gemini-4-hydrogen" | "google/gemini-4-neon" | "google/gemini-4-hydrogen-priority" | "google/gemini-4-neon-priority" | "google/gemini-2.5-flash" | "google/gemma-4-26b-a4b-it" | "anthropic/claude-haiku-4.5" | "anthropic/claude-sonnet-4.6" | "anthropic/claude-sonnet-5.5" | "anthropic/claude-opus-5.5" | "anthropic/claude-fable-5.1" | "anthropic/claude-fable-5.2" | "openai/gpt-5.6-luna" | "openai/gpt-6-luna" | "openai/gpt-5" | "openai/gpt-6.1-sol" | "openai/gpt-6.1-terra" | "openai/gpt-6-astra" | "openai/gpt-6.2-sol" | "openai/gpt-4o" | "openai/gpt-4.1" | "openai/gpt-5.6-luna-fast" | "openai/gpt-6-luna-fast" | "openai/gpt-6.1-terra-fast" | "openai/gpt-6.1-sol-fast" | "openai/gpt-6-astra-fast" | "openai/gpt-6.2-sol-fast" | "openai/gpt-4o-fast" | "openai/gpt-4.1-fast"> | null | undefined;
-    /** Your own OpenAI-compatible endpoint; mutually exclusive with `model`, explicit null reverts to the platform model. */
+    model?: OpenEnum<"google/gemini-3.5-flash-lite" | "google/gemini-3.6-flash" | "google/gemini-3.8-flash" | "google/gemini-3.6-flash-priority" | "google/gemini-3.8-flash-priority" | "google/gemini-3.5-flash-lite-priority" | "google/gemini-4-hydrogen" | "google/gemini-4-neon" | "google/gemini-4-hydrogen-priority" | "google/gemini-4-neon-priority" | "google/gemini-2.5-flash" | "google/gemma-4-26b-a4b-it" | "anthropic/claude-haiku-5.5" | "anthropic/claude-haiku-4.5" | "anthropic/claude-sonnet-4.6" | "anthropic/claude-sonnet-5.5" | "anthropic/claude-opus-5.5" | "anthropic/claude-fable-5.1" | "anthropic/claude-fable-5.2" | "openai/gpt-5.6-luna" | "openai/gpt-6-luna" | "openai/gpt-5" | "openai/gpt-6.1-sol" | "openai/gpt-6.1-terra" | "openai/gpt-6-astra" | "openai/gpt-6.2-sol" | "openai/gpt-4o" | "openai/gpt-4.1" | "openai/gpt-5.6-luna-fast" | "openai/gpt-6-luna-fast" | "openai/gpt-6.1-terra-fast" | "openai/gpt-6.1-sol-fast" | "openai/gpt-6-astra-fast" | "openai/gpt-6.2-sol-fast" | "openai/gpt-4o-fast" | "openai/gpt-4.1-fast"> | null | undefined;
+    /** Your own OpenAI-compatible endpoint; mutually exclusive with `model`, explicit null reverts to the platform model. It has no fallback by default: if it keeps failing, the call ends. To have other models answer, set `fallback` to mode `manual` with `models`. */
     custom?: AgentLLMCustomConfig | null | undefined;
     /** What the agent tries after its model fails. `platform` (default): the platform's built-in fallback for platform models, none for `custom`. `manual`: `models` in order. `off`: no other model. Replaces the whole fallback; null means `platform`. */
     fallback?: AgentLLMFallback | null | undefined;
@@ -682,6 +720,8 @@ export interface AgentPromptConfigView {
     first_message_max_wait_ms?: number | undefined;
     /** Whether the caller can cut the opener off. `true`: interruptible. `false`: protected, the opener always plays to the end and what the caller says meanwhile is dropped, not answered afterwards. `null` or omitted (default): interruptible, the same as `true`. It does not follow `conversation.interruptible`. Reads always return `true` or `false`. */
     first_message_interruptible?: boolean | undefined;
+    /** A notice the agent says before its opening line on voice conversations, for example that the call is recorded or that the caller is talking to an AI. It is said word for word and cannot be interrupted: what the caller says over it is dropped and not answered afterwards. With `first_message_start` `wait_for_caller` it is said right before the opening line, once the wait is over. Text conversations do not send it. Patched field by field: a field left out keeps its value, and every field stays stored when `mode` changes. */
+    disclosure?: AgentDisclosureConfig | undefined;
 }
 
 export interface AgentPromptPatch {
@@ -696,6 +736,8 @@ export interface AgentPromptPatch {
     first_message_max_wait_ms?: number | null | undefined;
     /** Whether the caller can cut the opener off. `true`: interruptible. `false`: protected, the opener always plays to the end and what the caller says meanwhile is dropped, not answered afterwards. `null` or omitted (default): interruptible, the same as `true`. It does not follow `conversation.interruptible`. Reads always return `true` or `false`. */
     first_message_interruptible?: boolean | null | undefined;
+    /** A notice the agent says before its opening line on voice conversations, for example that the call is recorded or that the caller is talking to an AI. It is said word for word and cannot be interrupted: what the caller says over it is dropped and not answered afterwards. With `first_message_start` `wait_for_caller` it is said right before the opening line, once the wait is over. Text conversations do not send it. Patched field by field: a field left out keeps its value, and every field stays stored when `mode` changes. */
+    disclosure?: AgentDisclosurePatch | null | undefined;
 }
 
 export interface AgentPublishResult {
@@ -799,7 +841,16 @@ export interface AgentSession {
     dial_sip_status?: number | null | undefined;
     /** The reason text the carrier or your SIP trunk sent with dial_sip_status, verbatim, for example `Busy here`. Null when it sent none. */
     dial_sip_reason?: string | null | undefined;
+    /** Who picked up an answered outbound call. `voicemail` when a voicemail was recognized during the call or read from the transcript after it. `human` when a person reacted to the agent in words. `unknown` until the call was read after it ended, and when nothing reacted to the agent: silence, a phone menu, call screening, a pickup followed by a hangup. The final value is the one in `call.analyzed`, or in a later read when `do_not_call_requested` is null there. */
     answered_by?: OpenEnum<"human" | "voicemail" | "unknown"> | null | undefined;
+    /** Answered outbound calls: whether the person asked not to be called again, read from the transcript after the call ended. Null until then, when the call could not be read, and on other sessions. */
+    do_not_call_requested?: boolean | null | undefined;
+    /** Answered outbound calls: whether the other side asked for the call to be made again at another time, read from the transcript after the call ended. Null until then, when the call could not be read, and on other sessions. */
+    callback_requested?: boolean | null | undefined;
+    /** When to call again, UTC, worked out from what was said and the callee's local time when the call ended. Null when no time was said and when `callback_requested` is not true. */
+    callback_at?: string | null | undefined;
+    /** Whether `callback_at` is a clock time or a delay that the person the call was for said themselves. False for a part of the day, a day with no time, a time someone else gave and a time the agent proposed. */
+    callback_time_stated?: boolean | null | undefined;
     caller_number?: string | null | undefined;
     caller_id_withheld?: boolean | null | undefined;
     dialed_number?: string | null | undefined;
@@ -855,6 +906,8 @@ export interface AgentSessionAnalysisResult {
     error?: string | null | undefined;
     /** True when the transcript still looked cut short after the analysis waited for it, so the summary, data and criteria may rest on an incomplete conversation. Can be true for completed and skipped. */
     transcript_incomplete?: boolean | undefined;
+    /** True when the analysis output reached its length limit before writing every configured item. Completed entries are kept, and unreached data fields or criteria return null or unknown. */
+    output_limit_reached?: boolean | undefined;
     /** When the analysis finished, as an RFC 3339 timestamp in UTC, for example `2026-07-20T06:05:07.250000Z`. Null while it has not finished. */
     finished_at?: string | null | undefined;
 }
@@ -903,7 +956,8 @@ export interface AgentSessionCreatePayload {
  *   agent's text-to-speech model. live3 speaks English, and in a Voice
  *   Library voice or a clone also Japanese, Chinese, Korean, Spanish,
  *   French, German and Portuguese. Its own voices speak English only.
- *   `detail` is the session's language.
+ *   realtime, the engine of an agent in `mode` realtime, runs English
+ *   sessions. `detail` is the session's language.
  * - invalid_config: the speech engine refused the agent's voice settings,
  *   so the whole session was spoken by the agent's text-to-speech model.
  *   `message` is what the engine said. A voice the engine cannot use is one
@@ -912,7 +966,9 @@ export interface AgentSessionCreatePayload {
  * - engine_unavailable: the speech engine was not available, when the
  *   session started or from `occurred_at` during it. Replies from
  *   `occurred_at` on were spoken by the agent's text-to-speech model, which
- *   is the whole session when the engine could not take it.
+ *   is the whole session when the engine could not take it. A realtime
+ *   session the engine could not take ran from its start on the agent's own
+ *   llm, asr and text-to-speech model.
  * - voice_unusable: on older sessions only. The speech engine could not
  *   use the agent's voice, so the session stayed on the engine and spoke in
  *   the voice `to` names. When the cause is the voice itself, `detail`
@@ -932,10 +988,10 @@ export interface AgentSessionEngineFallback {
 
 /**
  * What a session speaks with, in the terms of the agent's `voice`
- * settings.
+ * settings. The engine of an agent in `mode` realtime reads realtime.
  */
 export interface AgentSessionEngineRef {
-    engine: OpenEnum<"fish_tts" | "live3">;
+    engine: OpenEnum<"fish_tts" | "live3" | "realtime">;
     tts_model?: string | null | undefined;
     voice_id?: string | null | undefined;
 }
@@ -1161,7 +1217,16 @@ export interface AgentSessionSummary {
     dial_sip_status?: number | null | undefined;
     /** The reason text the carrier or your SIP trunk sent with dial_sip_status, verbatim, for example `Busy here`. Null when it sent none. */
     dial_sip_reason?: string | null | undefined;
+    /** Who picked up an answered outbound call. `voicemail` when a voicemail was recognized during the call or read from the transcript after it. `human` when a person reacted to the agent in words. `unknown` until the call was read after it ended, and when nothing reacted to the agent: silence, a phone menu, call screening, a pickup followed by a hangup. The final value is the one in `call.analyzed`, or in a later read when `do_not_call_requested` is null there. */
     answered_by?: OpenEnum<"human" | "voicemail" | "unknown"> | null | undefined;
+    /** Answered outbound calls: whether the person asked not to be called again, read from the transcript after the call ended. Null until then, when the call could not be read, and on other sessions. */
+    do_not_call_requested?: boolean | null | undefined;
+    /** Answered outbound calls: whether the other side asked for the call to be made again at another time, read from the transcript after the call ended. Null until then, when the call could not be read, and on other sessions. */
+    callback_requested?: boolean | null | undefined;
+    /** When to call again, UTC, worked out from what was said and the callee's local time when the call ended. Null when no time was said and when `callback_requested` is not true. */
+    callback_at?: string | null | undefined;
+    /** Whether `callback_at` is a clock time or a delay that the person the call was for said themselves. False for a part of the day, a day with no time, a time someone else gave and a time the agent proposed. */
+    callback_time_stated?: boolean | null | undefined;
     caller_number?: string | null | undefined;
     caller_id_withheld?: boolean | null | undefined;
     dialed_number?: string | null | undefined;
@@ -2449,11 +2514,23 @@ export interface CallEndedEvent {
     ended_reason: OpenEnum<"user_hangup" | "api_hangup" | "agent_hangup" | "escalated" | "conversation_timeout" | "heartbeat_timeout" | "agent_join_timeout" | "internal_error" | "llm_endpoint_failure" | "room_join_timeout" | "cancelled" | "dial_failed" | "call_rejected" | "out_of_credit"> | null;
     /** Failures of your custom LLM endpoint during the session. Empty on platform models, null when they could not be read. */
     llm_endpoint_errors: AgentSessionLlmEndpointError[] | null;
+    /** Each time the session did not speak with the speech engine or voice the agent is set up with, oldest first. Empty when it spoke as the agent is set up, null when they could not be read. */
+    engine_fallbacks: AgentSessionEngineFallback[] | null;
+    /** Every move of a reply to another model, oldest first, each already sent as `call.llm_fallback`. Empty when the session stayed on its own model, null when they could not be read. */
+    llm_fallbacks: AgentSessionLlmFallback[] | null;
 }
 
 export interface CallInboundEvent {
     event: "call.inbound";
     call: InboundCall;
+}
+
+export interface CallLlmFallbackEvent {
+    event: "call.llm_fallback";
+    /** The same on every endpoint and every retry of this event. Use it to drop duplicates. */
+    event_id: string;
+    session: WebhookSession;
+    fallback: AgentSessionLlmFallback;
 }
 
 export interface ConversationInitWebhook {
@@ -2486,6 +2563,10 @@ export interface DeploymentsListParams {
     page?: number | undefined;
     include_total?: boolean | undefined;
     page_size?: number | undefined;
+}
+
+export interface DisclosureClipsCreateParams {
+    file: File;
 }
 
 export interface InboundCall {
@@ -2742,7 +2823,7 @@ export interface LLMMessageUsage {
 
 export interface LLMModel {
     /** The model id, as set in `llm.model` on an agent's config. */
-    id: OpenEnum<"google/gemini-3.5-flash-lite" | "google/gemini-3.6-flash" | "google/gemini-3.8-flash" | "google/gemini-3.6-flash-priority" | "google/gemini-3.8-flash-priority" | "google/gemini-3.5-flash-lite-priority" | "google/gemini-4-hydrogen" | "google/gemini-4-neon" | "google/gemini-4-hydrogen-priority" | "google/gemini-4-neon-priority" | "google/gemini-2.5-flash" | "google/gemma-4-26b-a4b-it" | "anthropic/claude-haiku-4.5" | "anthropic/claude-sonnet-4.6" | "anthropic/claude-sonnet-5.5" | "anthropic/claude-opus-5.5" | "anthropic/claude-fable-5.1" | "anthropic/claude-fable-5.2" | "openai/gpt-5.6-luna" | "openai/gpt-6-luna" | "openai/gpt-5" | "openai/gpt-6.1-sol" | "openai/gpt-6.1-terra" | "openai/gpt-6-astra" | "openai/gpt-6.2-sol" | "openai/gpt-4o" | "openai/gpt-4.1" | "openai/gpt-5.6-luna-fast" | "openai/gpt-6-luna-fast" | "openai/gpt-6.1-terra-fast" | "openai/gpt-6.1-sol-fast" | "openai/gpt-6-astra-fast" | "openai/gpt-6.2-sol-fast" | "openai/gpt-4o-fast" | "openai/gpt-4.1-fast">;
+    id: OpenEnum<"google/gemini-3.5-flash-lite" | "google/gemini-3.6-flash" | "google/gemini-3.8-flash" | "google/gemini-3.6-flash-priority" | "google/gemini-3.8-flash-priority" | "google/gemini-3.5-flash-lite-priority" | "google/gemini-4-hydrogen" | "google/gemini-4-neon" | "google/gemini-4-hydrogen-priority" | "google/gemini-4-neon-priority" | "google/gemini-2.5-flash" | "google/gemma-4-26b-a4b-it" | "anthropic/claude-haiku-5.5" | "anthropic/claude-haiku-4.5" | "anthropic/claude-sonnet-4.6" | "anthropic/claude-sonnet-5.5" | "anthropic/claude-opus-5.5" | "anthropic/claude-fable-5.1" | "anthropic/claude-fable-5.2" | "openai/gpt-5.6-luna" | "openai/gpt-6-luna" | "openai/gpt-5" | "openai/gpt-6.1-sol" | "openai/gpt-6.1-terra" | "openai/gpt-6-astra" | "openai/gpt-6.2-sol" | "openai/gpt-4o" | "openai/gpt-4.1" | "openai/gpt-5.6-luna-fast" | "openai/gpt-6-luna-fast" | "openai/gpt-6.1-terra-fast" | "openai/gpt-6.1-sol-fast" | "openai/gpt-6-astra-fast" | "openai/gpt-6.2-sol-fast" | "openai/gpt-4o-fast" | "openai/gpt-4.1-fast">;
     /** Whether the conversation rate covers this model's tokens. When true, a conversation on the model has no LLM charge, and its rates apply where no conversation rate is charged, such as Simulation tests. */
     included_in_conversation_rate: boolean;
     /** What the model's tokens cost in USD per one million tokens, by token category, as decimal strings. */
@@ -2849,8 +2930,10 @@ export interface PhoneNumber {
     /** Why the last synchronization failed; empty otherwise. */
     caller_id_sync_error?: string | undefined;
     status: OpenEnum<"provisioning" | "active" | "error" | "released">;
-    /** Why the number is in `error`, `null` in every other status. `out_of_credit` means the API credit balance could not pay the number's daily fee, so the number is suspended and refuses calls. Top up API credit and it resumes by itself. A number left unpaid for 30 days is released. `provisioning_failed` means buying or importing the number did not finish and it cannot take calls. Release it, then buy or import the number again. `released_by_carrier` means the carrier took the number back, so it can no longer place or take calls, and its daily fee has stopped. Release it and buy another number. More values may be added, so treat an unknown one as a generic error. */
+    /** Why the number is in `error`, `null` in every other status. `out_of_credit` means the API credit balance could not pay the number's daily fee, so the number is suspended and refuses calls. Top up API credit and it resumes by itself. A number left unpaid for 30 days is released, see `unpaid_release_at`. The team's owner and admins get an email when the number is suspended, a week before its release, and once it was released. `provisioning_failed` means buying or importing the number did not finish and it cannot take calls. Release it, then buy or import the number again. `released_by_carrier` means the carrier took the number back, so it can no longer place or take calls, and its daily fee has stopped. Release it and buy another number. More values may be added, so treat an unknown one as a generic error. */
     status_reason?: OpenEnum<"out_of_credit" | "provisioning_failed" | "released_by_carrier"> | null | undefined;
+    /** When the number is released if its fee is still unpaid, set while `status_reason` is `out_of_credit`. The first daily check after this time releases it. `null` for every other number. */
+    unpaid_release_at?: string | null | undefined;
     /** What failed when status is `error`; empty otherwise. */
     status_detail?: string | undefined;
     /** Whether the number can place calls (outbound and warm-transfer consult legs): managed `twilio` always, imported `sip` only when a termination was configured. */
@@ -2905,8 +2988,10 @@ export interface PhoneNumberSummary {
     /** Why the last synchronization failed; empty otherwise. */
     caller_id_sync_error?: string | undefined;
     status: OpenEnum<"provisioning" | "active" | "error" | "released">;
-    /** Why the number is in `error`, `null` in every other status. `out_of_credit` means the API credit balance could not pay the number's daily fee, so the number is suspended and refuses calls. Top up API credit and it resumes by itself. A number left unpaid for 30 days is released. `provisioning_failed` means buying or importing the number did not finish and it cannot take calls. Release it, then buy or import the number again. `released_by_carrier` means the carrier took the number back, so it can no longer place or take calls, and its daily fee has stopped. Release it and buy another number. More values may be added, so treat an unknown one as a generic error. */
+    /** Why the number is in `error`, `null` in every other status. `out_of_credit` means the API credit balance could not pay the number's daily fee, so the number is suspended and refuses calls. Top up API credit and it resumes by itself. A number left unpaid for 30 days is released, see `unpaid_release_at`. The team's owner and admins get an email when the number is suspended, a week before its release, and once it was released. `provisioning_failed` means buying or importing the number did not finish and it cannot take calls. Release it, then buy or import the number again. `released_by_carrier` means the carrier took the number back, so it can no longer place or take calls, and its daily fee has stopped. Release it and buy another number. More values may be added, so treat an unknown one as a generic error. */
     status_reason?: OpenEnum<"out_of_credit" | "provisioning_failed" | "released_by_carrier"> | null | undefined;
+    /** When the number is released if its fee is still unpaid, set while `status_reason` is `out_of_credit`. The first daily check after this time releases it. `null` for every other number. */
+    unpaid_release_at?: string | null | undefined;
     /** What failed when status is `error`; empty otherwise. */
     status_detail?: string | undefined;
     /** Whether the number can place calls (outbound and warm-transfer consult legs): managed `twilio` always, imported `sip` only when a termination was configured. */
@@ -3085,6 +3170,8 @@ export interface SystemToolsPatch {
  * sets are present.
  */
 export interface TemplateConfig {
+    /** What runs the agent's voice calls. pipeline, the default, chains the agent's speech recognition (asr), language model (llm) and speech model (voice.engine). realtime (preview) puts Fish Audio's realtime voice model, realtime-1-mini, on the call. One model listens, takes turns, writes the replies and speaks them in the agent's voice (voice.voice_id), with the agent's prompt and tools. Under realtime the agent keeps its llm, asr, voice.engine, voice.tts_model and turn-taking settings. They do not act on a realtime call and run the agent's text conversations, its tests and the calls the realtime model does not take. It runs English sessions, so a session in another language, and a call it cannot take, runs as pipeline with the agent's text-to-speech model. Knowledge base documents are not used on realtime calls. realtime is only available to teams it has been enabled for, other teams get a 403 when they set it. */
+    mode?: OpenEnum<"pipeline" | "realtime"> | null | undefined;
     prompt?: AgentPromptPatch | null | undefined;
     voice?: AgentVoicePatch | null | undefined;
     asr?: AgentAsrPatch | null | undefined;
@@ -3253,6 +3340,7 @@ export type WebhookPayload =
     | CallEndedEvent
     | CallAnalyzedEvent
     | PhoneCallDialFinishedEvent
+    | CallLlmFallbackEvent
     | CallInboundEvent;
 
 export interface WebhookSession {
@@ -3370,7 +3458,7 @@ export interface WhatsAppSettings {
  * a key you omit (or send as `null`) keeps its value.
  */
 export interface WhatsAppSettingsPayload {
-    /** Turn calling on or off. Also applied at Meta, so it can fail with 502 or 503, and returns 409 while the WhatsApp account is not `active`. */
+    /** Turn calling on or off. Also applied at Meta, so it can fail with 502, and returns 409 while the WhatsApp account is not `active`. */
     calling_enabled?: boolean | null | undefined;
     /** Turn text-message replies on or off. */
     messaging_enabled?: boolean | null | undefined;

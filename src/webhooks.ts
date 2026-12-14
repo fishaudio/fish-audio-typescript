@@ -4,11 +4,12 @@ import type {
     CallAnalyzedEvent,
     CallEndedEvent,
     CallInboundEvent,
+    CallLlmFallbackEvent,
     PhoneCallDialFinishedEvent,
 } from "./agents/types.js";
 import { FishAudioError } from "./errors/FishAudioError.js";
 
-export type { CallAnalyzedEvent, CallEndedEvent, CallInboundEvent, PhoneCallDialFinishedEvent };
+export type { CallAnalyzedEvent, CallEndedEvent, CallInboundEvent, CallLlmFallbackEvent, PhoneCallDialFinishedEvent };
 
 const SIGNATURE_HEADER = "X-Fish-Webhook-Signature";
 const TOLERANCE_SECONDS = 300;
@@ -18,6 +19,7 @@ export type WebhookKind =
     | "call.ended"
     | "call.analyzed"
     | "phone_call.dial_finished"
+    | "call.llm_fallback"
     | "call.inbound"
     // Any other name. Not plain string, which would hide the names above from autocomplete.
     | (string & {});
@@ -35,6 +37,7 @@ export type KnownWebhookEvent =
     | { kind: "call.ended"; payload: CallEndedEvent }
     | { kind: "call.analyzed"; payload: CallAnalyzedEvent }
     | { kind: "phone_call.dial_finished"; payload: PhoneCallDialFinishedEvent }
+    | { kind: "call.llm_fallback"; payload: CallLlmFallbackEvent }
     | { kind: "call.inbound"; payload: CallInboundEvent };
 
 /** An event this version of the SDK has no type for, such as one added to the platform later. */
@@ -47,6 +50,7 @@ const KNOWN_EVENTS: ReadonlySet<string> = new Set<KnownWebhookEvent["kind"]>([
     "call.ended",
     "call.analyzed",
     "phone_call.dial_finished",
+    "call.llm_fallback",
     "call.inbound",
 ]);
 
