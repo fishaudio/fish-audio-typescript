@@ -3,16 +3,16 @@
 All notable changes to the `fish-audio` npm package are listed here.
 This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a minor version may contain breaking changes; they are listed under "Upgrade notes".
 
-## [Unreleased]
+## [0.15.0] - 2026-12-14
 
 ### Features
 
 - **`client.duplex.converse(request, audioStream, requestOptions?)` opens a Duplex API Converse call** (`wss://api.fish.audio/v1/duplex/converse`), the voice layer of a voice agent whose LLM and tools you run. The caller's audio goes in, turn events and the agent's speech come out, and `call.replyText(replyId, text, { last })` sends your LLM's reply on the same session. The SDK sends `session.start` first, reads your audio only after `session.started`, and by default fills gaps in your audio with silence (`silenceFill: false` turns it off). It is Node.js only, and a failed session throws `DuplexError`. ([#101](https://github.com/fishaudio/fish-audio-typescript/pull/101))
 - **`client.auth.tokens.create({ scopes, ... })` mints a one-time `ek-fish-` token** (`POST /v1/auth/tokens`), so a browser, mobile or desktop app connects to Fish Audio without your API key. It takes `CreateEphemeralTokenParams` and returns an `EphemeralToken`. Call it on your server with a Scoped key that has `tokens:mint`. It is sent once, and `console.log` of the result hides the token. ([#99](https://github.com/fishaudio/fish-audio-typescript/pull/99))
-- **`agents.disclosureClips` uploads, lists and deletes the clips an agent can play as its disclosure before the first message.** `create({ file, ... })` takes an mp3, wav, ogg or m4a file and returns `AgentDisclosureClip`; its `_id` is what `prompt.disclosure.audio_asset_id` names in the agent's config, which now has `prompt.disclosure` (`AgentDisclosureConfig`, `AgentDisclosurePatch`). `list()` is a read and is sent again like the other reads; `create()` and `delete()` are sent once.
-- **Webhooks know `call.llm_fallback`**, sent mid-call each time a reply moves to another model: `isKnownEvent()` is true for it and `payload` is a `CallLlmFallbackEvent` with the move in `fallback`. `call.ended` now has `llm_fallbacks`, every move of the session.
-- **Sessions have `do_not_call_requested`, `callback_requested`, `callback_at` and `callback_time_stated`**, read from an answered outbound call after it ended; `null` before that and on other sessions. A webhook's `session` has them too, usually set by `call.analyzed`; when `do_not_call_requested` is still `null` there, read the session again later.
-- **Agent types follow the API reference**: `mode` (`pipeline` or `realtime`) on an agent's config and templates, `realtime` as a session engine, `anthropic/claude-haiku-5.5` among the LLM models, `unpaid_release_at` on phone numbers, `output_limit_reached` on a session's analysis.
+- **`agents.disclosureClips` uploads, lists and deletes the clips an agent can play as its disclosure before the first message.** `create({ file, ... })` takes an mp3, wav, ogg or m4a file and returns `AgentDisclosureClip`; its `_id` is what `prompt.disclosure.audio_asset_id` names in the agent's config, which now has `prompt.disclosure` (`AgentDisclosureConfig`, `AgentDisclosurePatch`). `list()` is a read and is sent again like the other reads; `create()` and `delete()` are sent once. ([#100](https://github.com/fishaudio/fish-audio-typescript/pull/100))
+- **Webhooks know `call.llm_fallback`**, sent mid-call each time a reply moves to another model: `isKnownEvent()` is true for it and `payload` is a `CallLlmFallbackEvent` with the move in `fallback`. `call.ended` now has `llm_fallbacks`, every move of the session. ([#100](https://github.com/fishaudio/fish-audio-typescript/pull/100))
+- **Sessions have `do_not_call_requested`, `callback_requested`, `callback_at` and `callback_time_stated`**, read from an answered outbound call after it ended; `null` before that and on other sessions. A webhook's `session` has them too, usually set by `call.analyzed`; when `do_not_call_requested` is still `null` there, read the session again later. ([#100](https://github.com/fishaudio/fish-audio-typescript/pull/100))
+- **Agent types follow the API reference**: `mode` (`pipeline` or `realtime`) on an agent's config and templates, `realtime` as a session engine, `anthropic/claude-haiku-5.5` among the LLM models, `unpaid_release_at` on phone numbers, `output_limit_reached` on a session's analysis. ([#100](https://github.com/fishaudio/fish-audio-typescript/pull/100))
 
 ### Fixes
 
@@ -20,8 +20,8 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ### Upgrade notes
 
-- **`CallEndedEvent` has two more required fields, `engine_fallbacks` and `llm_fallbacks`** (each a list or `null`), as the API sends them. Code that builds a `CallEndedEvent` itself, such as a test fixture, now needs both.
-- **`KnownWebhookEvent` has a fifth member, `call.llm_fallback`.** A `switch` on `kind` that ends in a `never` check now needs a case for it.
+- **`CallEndedEvent` has two more required fields, `engine_fallbacks` and `llm_fallbacks`** (each a list or `null`), as the API sends them. Code that builds a `CallEndedEvent` itself, such as a test fixture, now needs both. ([#100](https://github.com/fishaudio/fish-audio-typescript/pull/100))
+- **`KnownWebhookEvent` has a fifth member, `call.llm_fallback`.** A `switch` on `kind` that ends in a `never` check now needs a case for it. ([#100](https://github.com/fishaudio/fish-audio-typescript/pull/100))
 - **The fields that hold the key are no longer enumerable**: `_options` of the client and of each resource, the options of the HTTP core, and those of `client.auth.tokens` and `client.duplex`. A copy of a whole client made from its own properties (`Object.assign(target, client)`, `{ ...client }`, `structuredClone(client)`) no longer carries them. `client._options` itself is the same object as before. The client and each resource also gain a `toJSON()` method. ([#103](https://github.com/fishaudio/fish-audio-typescript/pull/103))
 
 ## [0.14.0] - 2026-12-11
@@ -330,6 +330,7 @@ All for `user.get_package()`, `user.get_api_credit()`, `voices.get()` and `voice
 
 - Default TTS model `s2-pro` in the source; the package published to npm sends `s1`.
 
+[0.15.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.13.2...v0.14.0
 [0.13.2]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.13.1...v0.13.2
 [0.13.1]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.13.0...v0.13.1
