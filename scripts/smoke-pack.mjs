@@ -19,7 +19,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const dir = mkdtempSync(join(tmpdir(), "fish-audio-smoke-"));
 const run = (cmd, args, cwd = dir) => execFileSync(cmd, args, { cwd, encoding: "utf8", stdio: "pipe" });
 
-// What a consumer writes. Kept to the public surface: the client, TTS, realtime STT, and voices.
+// What a consumer writes. Kept to the public surface: the client, TTS, realtime STT, Duplex, and voices.
 const usage = `
 const client = new FishAudioClient({ apiKey: "key" });
 const request: TTSRequest = { text: "Hello", format: "mp3" };
@@ -48,6 +48,34 @@ export async function main(): Promise<void> {
         if (error instanceof RealtimeSTTError) console.log(error.closeCode);
     }
     console.log(requestId, stream.rawResponse?.headers.get("x-fish-trace-id"));
+
+    // Duplex: switch (event.type) narrows the known event types; an unknown one arrives as "unknown".
+    const call = client.duplex.converse({ audio: { encoding: "mulaw", sample_rate: 8000 } }, [new Uint8Array(160)], {
+        silenceFill: false,
+    });
+    try {
+        for await (const event of call) {
+            switch (event.type) {
+                case "audio": {
+                    const bytes: Uint8Array = event.data;
+                    console.log(bytes.length);
+                    break;
+                }
+                case "turn.committed":
+                    call.replyText(\`r\${event.seq}\`, event.text, { for: event.approved_eager_id ?? undefined, last: true }).catch(console.error);
+                    break;
+                case "unknown": {
+                    const wireType: string = event.wire_type;
+                    console.log(wireType, event.raw);
+                    break;
+                }
+                default:
+                    console.log(event.type);
+            }
+        }
+    } catch (error) {
+        if (error instanceof DuplexError) console.log(error.code, error.closeCode, error.sessionId);
+    }
 
     // Realtime listeners typed per event.
     const keyed = new FishAudioClient({ apiKey: async () => "key" });
@@ -152,11 +180,11 @@ try {
     // skipLibCheck is off so that a type the package needs but does not ship fails here.
     writeFileSync(
         join(dir, "types.cts"),
-        `import fishAudio = require("fish-audio");\nimport type { agents, APICreditResponse, ModelEntity, ModelSample, RealtimeSTTEvent, TTSRequest, voices } from "fish-audio";\nimport webhooks = require("fish-audio/webhooks");\nimport type { CallEndedEvent, InboundCallResponse } from "fish-audio/webhooks";\nimport type { IncomingMessage } from "node:http";\nconst { FishAudioClient, RealtimeEvents, RealtimeSTTError, play } = fishAudio;\nconst { isKnownEvent, unwrap, verify } = webhooks;\n${usage}`,
+        `import fishAudio = require("fish-audio");\nimport type { agents, APICreditResponse, ModelEntity, ModelSample, RealtimeSTTEvent, TTSRequest, voices } from "fish-audio";\nimport webhooks = require("fish-audio/webhooks");\nimport type { CallEndedEvent, InboundCallResponse } from "fish-audio/webhooks";\nimport type { IncomingMessage } from "node:http";\nconst { DuplexError, FishAudioClient, RealtimeEvents, RealtimeSTTError, play } = fishAudio;\nconst { isKnownEvent, unwrap, verify } = webhooks;\n${usage}`,
     );
     writeFileSync(
         join(dir, "types.mts"),
-        `import { FishAudioClient, RealtimeEvents, RealtimeSTTError, play } from "fish-audio";\nimport type { agents, APICreditResponse, ModelEntity, ModelSample, RealtimeSTTEvent, TTSRequest, voices } from "fish-audio";\nimport { isKnownEvent, unwrap, verify, type CallEndedEvent, type InboundCallResponse } from "fish-audio/webhooks";\nimport type { IncomingMessage } from "node:http";\n${usage}`,
+        `import { DuplexError, FishAudioClient, RealtimeEvents, RealtimeSTTError, play } from "fish-audio";\nimport type { agents, APICreditResponse, ModelEntity, ModelSample, RealtimeSTTEvent, TTSRequest, voices } from "fish-audio";\nimport { isKnownEvent, unwrap, verify, type CallEndedEvent, type InboundCallResponse } from "fish-audio/webhooks";\nimport type { IncomingMessage } from "node:http";\n${usage}`,
     );
     writeFileSync(
         join(dir, "tsconfig.json"),
