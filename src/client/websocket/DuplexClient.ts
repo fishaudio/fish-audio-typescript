@@ -8,6 +8,7 @@ import { DuplexStream } from "./DuplexStream.js";
 import type { DuplexRequest, DuplexRequestOptions } from "./duplexTypes.js";
 import { handshakeHeaders } from "./handshakeHeaders.js";
 import { realtimeUrl } from "./realtimeUrl.js";
+import { unlisted } from "../../http/credentials.js";
 
 /**
  * The Duplex API: the voice layer of a voice agent whose LLM and tools you run.
@@ -16,10 +17,12 @@ import { realtimeUrl } from "./realtimeUrl.js";
  * cannot set on a WebSocket. Keep your API key on your backend.
  */
 export class DuplexClient {
-    readonly #options: FishAudioClient.Options;
+    private readonly _options: FishAudioClient.Options;
 
     constructor(options: FishAudioClient.Options = {}) {
-        this.#options = options;
+        this._options = options;
+        // Not listed, so loggers skip it; an ordinary field, so a Proxy around this works.
+        unlisted(this, "_options");
     }
 
     /**
@@ -64,15 +67,15 @@ export class DuplexClient {
                 requestOptions.timeoutInSeconds != null ? requestOptions.timeoutInSeconds * 1000 : undefined,
             silenceFill: requestOptions.silenceFill,
             connect: async () => {
-                const apiKey = await core.Supplier.get(this.#options.apiKey);
+                const apiKey = await core.Supplier.get(this._options.apiKey);
                 if (!apiKey) {
                     throw new FishAudioError({ message: "API key is required" });
                 }
                 const baseUrl =
-                    (await core.Supplier.get(this.#options.baseUrl)) ??
-                    (await core.Supplier.get(this.#options.environment)) ??
+                    (await core.Supplier.get(this._options.baseUrl)) ??
+                    (await core.Supplier.get(this._options.environment)) ??
                     environments.FishAudioEnvironment.Production;
-                const headers = await handshakeHeaders(this.#options.headers, requestOptions.headers, {
+                const headers = await handshakeHeaders(this._options.headers, requestOptions.headers, {
                     Authorization: `Bearer ${apiKey}`,
                 });
                 return {

@@ -1,3 +1,4 @@
+import { unlisted } from "../../http/credentials.js";
 import { onAbort } from "./abortListener.js";
 import WebSocket from "ws";
 import type { ClientRequest, IncomingMessage } from "node:http";
@@ -132,6 +133,12 @@ export class RealtimeConnection {
     private rawResponse: RawResponse | undefined;
     /** A refusal of the handshake whose body is still being read. */
     private refusal: IncomingMessage | undefined;
+
+    constructor() {
+        // The socket holds its handshake request, with the Authorization header, and so does a
+        // refusal: not listed, so loggers skip them.
+        unlisted(this, "websocket", "refusal");
+    }
 
     /**
      * @internal

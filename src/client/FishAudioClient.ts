@@ -6,6 +6,7 @@ import { TextToSpeechWebSocket } from "./websocket/TextToSpeechWebSocketClient.j
 import { Voices } from "../api/resources/voices/Client.js";
 import { SpeechToTextWebSocket } from "./websocket/SpeechToTextWebSocketClient.js";
 import { Auth } from "../auth/Auth.js";
+import { INSPECT, inspected, printable, unlisted } from "../http/credentials.js";
 import { DuplexClient } from "./websocket/DuplexClient.js";
 import { User } from "../api/resources/user/Client.js";
 import { Agents } from "../agents/Agents.js";
@@ -85,6 +86,17 @@ export class FishAudioClient {
                 _options?.headers,
             ),
         };
+        unlisted(this, "_options");
+    }
+
+    /** Printed without the API key or headers: the class and where it sends. */
+    [INSPECT](_depth: number, _options: unknown, inspect: (value: unknown) => string): string {
+        return inspected(this, this._options, inspect);
+    }
+
+    /** What `JSON.stringify` gives: where it sends, without the API key or headers. */
+    toJSON(): Record<string, string> {
+        return printable(this._options);
     }
 
     public get textToSpeech(): TextToSpeechWebSocket {

@@ -9,7 +9,7 @@ import { hasBodyReason, retryAfterSeconds, withResponse } from "../errors/httpEr
 import { appendFormField, checkBodyFieldOptions, checkFormFields, setFormFields, type BodyFieldOptions } from "./extraFields.js";
 import { checkedHeader, fillPath } from "./guards.js";
 import { Page, PagePromise } from "./page.js";
-import { hideCredentials } from "./credentials.js";
+import { hideCredentials, INSPECT, inspected, printable, unlisted } from "./credentials.js";
 import { lostNote } from "./lostConnection.js";
 import { ResponsePromise, type RawResponse, type WithBody, type WithRawResponse } from "./response.js";
 import { encodeUpload } from "./upload.js";
@@ -30,7 +30,19 @@ const MAX_TIMER_MS = 2 ** 31 - 1;
 
 /** Sends the requests of every resource: builds them, retries, and maps errors. */
 export class HttpClient {
-    constructor(private readonly options: HttpClientOptions) {}
+    constructor(private readonly options: HttpClientOptions) {
+        unlisted(this, "options");
+    }
+
+    /** Printed without the API key or headers: the class and where it sends. */
+    [INSPECT](_depth: number, _options: unknown, inspect: (value: unknown) => string): string {
+        return inspected(this, this.options, inspect);
+    }
+
+    /** What `JSON.stringify` gives: where it sends, without the API key or headers. */
+    toJSON(): Record<string, string> {
+        return printable(this.options);
+    }
 
     request<T>(operation: Operation, options: IdempotentRequestOptions = {}): ResponsePromise<T> {
         return new ResponsePromise(this.sendObject<T>(operation, options, true), ({ data }) => data);

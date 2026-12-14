@@ -1,3 +1,4 @@
+import { INSPECT, inspected, printable, unlisted } from "../../../http/credentials.js";
 import * as environments from "../../../environments.js";
 import * as core from "../../../core/index.js";
 import { handleRejectionsLater, mergeHeaders, mergeOnlyDefinedHeaders } from "../../../core/headers.js";
@@ -77,6 +78,17 @@ export class TextToSpeech {
         handleRejectionsLater(_options.headers, _options.apiKey);
         // The client passes all its options, so its timeoutInSeconds and maxRetries apply here.
         this._http = new HttpClient(_options as HttpClientOptions);
+        unlisted(this, "_options");
+    }
+
+    /** Printed without the API key or headers: the class and where it sends. */
+    [INSPECT](_depth: number, _options: unknown, inspect: (value: unknown) => string): string {
+        return inspected(this, this._options, inspect);
+    }
+
+    /** What `JSON.stringify` gives: where it sends, without the API key or headers. */
+    toJSON(): Record<string, string> {
+        return printable(this._options);
     }
 
     /**
