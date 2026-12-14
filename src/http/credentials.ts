@@ -81,7 +81,10 @@ function hide(node: object, key: string): void {
  * `value` (`util.inspect` shows `**********`), and reading it needs no `this`.
  */
 export function hidden<T>(value: T): () => T {
-    const read = (): T => value;
+    return masked(() => value);
+}
+
+function masked<T>(read: () => T): () => T {
     Object.defineProperty(read, INSPECT, { value: () => HIDDEN });
     return read;
 }
@@ -106,36 +109,51 @@ export function held<T>(owner: object): T {
 const SETTINGS = ["environment", "baseUrl", "timeoutInSeconds", "maxRetries"] as const;
 
 /**
- * What a subclass sees as `_options`: the client's settings read from `options` when it reads
- * them, without `apiKey`, and `headers` without `Authorization`. No getter of `options` is read
- * when it is made.
+ * What a subclass sees as `_options`: reads and writes of the client's settings go to the
+ * options the SDK holds, as before; `apiKey` reads as a function that gives the key (a valid
+ * `Supplier`, shown as `**********`); `headers` reads as the held header names other than
+ * `Authorization`, each read from and written to the held headers. No getter of the
+ * options is read when it is made.
  */
 export function shownOptions<T extends object>(options: T): T {
-    const shown: Record<string, unknown> = {};
     const source = options as Record<string, unknown>;
-    for (const name of SETTINGS) {
-        if (name in options) {
-            Object.defineProperty(shown, name, { get: () => source[name], enumerable: true, configurable: true });
-        }
-    }
-    if ("headers" in options) {
-        Object.defineProperty(shown, "headers", {
-            get: () => {
-                const headers = source.headers;
-                if (headers == null || typeof headers !== "object") {
-                    return headers;
-                }
-                const kept = Object.getOwnPropertyDescriptors(headers) as PropertyDescriptorMap;
-                for (const name of Reflect.ownKeys(kept)) {
-                    if (typeof name === "string" && name.toLowerCase() === "authorization") {
-                        delete kept[name];
-                    }
-                }
-                return Object.defineProperties({}, kept);
+    const shown: Record<string, unknown> = {};
+    const field = (name: string, get: () => unknown): void => {
+        Object.defineProperty(shown, name, {
+            get,
+            set: (value: unknown) => {
+                source[name] = value;
             },
             enumerable: true,
             configurable: true,
         });
+    };
+    for (const name of SETTINGS) {
+        field(name, () => source[name]);
     }
+    field("apiKey", () => {
+        const key = source.apiKey;
+        return key == null ? key : masked(typeof key === "function" ? () => (key as () => unknown)() : () => key);
+    });
+    field("headers", () => {
+        const headers = source.headers;
+        if (headers == null || typeof headers !== "object") {
+            return headers;
+        }
+        const view: Record<string, unknown> = {};
+        for (const name of Object.keys(headers)) {
+            if (name.toLowerCase() !== "authorization") {
+                Object.defineProperty(view, name, {
+                    get: () => (headers as Record<string, unknown>)[name],
+                    set: (value: unknown) => {
+                        (headers as Record<string, unknown>)[name] = value;
+                    },
+                    enumerable: true,
+                    configurable: true,
+                });
+            }
+        }
+        return view;
+    });
     return shown as T;
 }

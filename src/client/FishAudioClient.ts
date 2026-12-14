@@ -69,8 +69,10 @@ export class FishAudioClient {
     protected _duplex: DuplexClient | undefined;
 
     constructor(_options: FishAudioClient.Options = {}) {
-        handleRejectionsLater(_options.headers, _options.apiKey);
-        const apiKey = _options.apiKey ?? process.env.FISH_API_KEY;
+        // Each option read once: the values kept are the values checked here.
+        const given: FishAudioClient.Options = { ..._options };
+        const apiKey = ("apiKey" in given ? given.apiKey : _options.apiKey) ?? process.env.FISH_API_KEY;
+        handleRejectionsLater(given.headers, apiKey);
         if (apiKey == null) {
             throw new errors.FishAudioError({
                 message: "Please pass in your FishAudio API Key or export FISH_API_KEY in your environment.",
@@ -79,11 +81,11 @@ export class FishAudioClient {
         // A copy: the caller's options do not get a key from the environment. Kept hidden, so
         // printing the client or a resource does not show the key; `_options` shows the rest.
         const options: FishAudioClient.Options = {
-            ..._options,
+            ...given,
             apiKey,
             // User-Agent is added to every request and handshake by withUserAgent();
             // a User-Agent in these headers is appended to it.
-            headers: mergeHeaders(typeof apiKey === "string" ? { Authorization: `Bearer ${apiKey}` } : {}, _options?.headers),
+            headers: mergeHeaders(typeof apiKey === "string" ? { Authorization: `Bearer ${apiKey}` } : {}, given.headers),
         };
         this._options = shownOptions(options);
         hold(this, options);

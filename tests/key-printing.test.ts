@@ -165,4 +165,29 @@ describe("a Proxy around the client", () => {
             await new Promise<void>((resolve) => server.close(() => resolve()));
         }
     });
+
+    it("lets a subclass change the options it holds, as before, without showing the key", async () => {
+        const seen: string[] = [];
+        const server = createServer((request, response) => {
+            seen.push(`${request.headers.authorization} ${request.headers["x-tenant"]}`);
+            response.writeHead(200, { "Content-Type": "application/json" }).end("{}");
+        });
+        await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+        const { port } = server.address() as net.AddressInfo;
+        class Rotating extends FishAudioClient {
+            rotate(key: string, tenant: string): void {
+                this._options.apiKey = key;
+                this._options.headers!["X-Tenant"] = tenant;
+            }
+        }
+        try {
+            const client = new Rotating({ apiKey: "first", baseUrl: `http://127.0.0.1:${port}`, headers: { "X-Tenant": "a" } });
+            client.rotate(KEY, "b");
+            await client.user.get_api_credit();
+            expect(seen).toEqual([`Bearer ${KEY} b`]);
+            expect(printed(client).some((text) => text.includes(KEY))).toBe(false);
+        } finally {
+            await new Promise<void>((resolve) => server.close(() => resolve()));
+        }
+    });
 });
