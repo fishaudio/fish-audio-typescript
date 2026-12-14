@@ -7,6 +7,7 @@ import { Voices } from "../api/resources/voices/Client.js";
 import { SpeechToTextWebSocket } from "./websocket/SpeechToTextWebSocketClient.js";
 import { User } from "../api/resources/user/Client.js";
 import { Agents } from "../agents/Agents.js";
+import { Auth } from "../auth/Auth.js";
 import { HttpClient } from "../http/HttpClient.js";
 import type { ResponsePromise, WithBody } from "../http/response.js";
 import type { RetryableRequestOptions } from "../http/types.js";
@@ -62,6 +63,7 @@ export class FishAudioClient {
     protected _user: User | undefined;
     protected _http: HttpClient | undefined;
     protected _agents: Agents | undefined;
+    protected _auth: Auth | undefined;
 
     constructor(_options: FishAudioClient.Options = {}) {
         handleRejectionsLater(_options.headers, _options.apiKey);
@@ -101,6 +103,11 @@ export class FishAudioClient {
 
     public get agents(): Agents {
         return (this._agents ??= new Agents(this.http));
+    }
+
+    /** One-time tokens for browser, mobile and desktop clients that must not hold your API key. */
+    public get auth(): Auth {
+        return (this._auth ??= new Auth(this._options));
     }
 
     /**

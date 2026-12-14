@@ -46,6 +46,42 @@ In an upload (`speechToText.convert()`, `voices.ivc.create()`, `voices.update()`
 
 Only `fishAudio.agents` and `fishAudio.request()` also take `bodyParams`, the SDK's own name for the same option; there `additionalBodyParameters` does what `bodyParams` does, except as in the ElevenLabs SDK: a call without a body and a GET or HEAD ignore it, and a JSON body that is not an object, such as an array, is sent unchanged. In a form, a `null` field leaves the form's field as it is, where `bodyParams` removes it, and a value that cannot be sent throws a `TypeError`. The other calls take only `additionalBodyParameters`. Passing both names to one call throws a `TypeError` before anything is sent.
 
+### Tokens for browsers and apps
+
+A browser, mobile or desktop app must not hold your API key. Your server mints a one-time `ek-fish-` token for it instead: the token works for one request or one WebSocket connection, and expires unused after `ttl_seconds`. Minting needs a Scoped API key with `tokens:mint` and the scopes the token gets; a Classic key gets a `ForbiddenError` (403).
+
+Your endpoint, after it has checked the user's session:
+
+<!-- example: skip needs a scoped API key with the tokens:mint scope; the test key is a classic key -->
+```typescript
+import { FishAudioClient } from "fish-audio";
+
+const fishAudio = new FishAudioClient(); // FISH_API_KEY: a Scoped key with tokens:mint and stt:write
+
+export async function fishToken(userId: string): Promise<{ token: string }> {
+    const minted = await fishAudio.auth.tokens.create({
+        scopes: ["stt:write"],
+        ttl_seconds: 60,
+        // A session on the token ends after this; the default, 3600, would end
+        // a realtime speech-to-text session after 1 hour of its 3.
+        max_session_duration_seconds: 14400,
+        allowed_origins: ["https://app.example.com"],
+        end_user_id: userId,
+    });
+    return { token: minted.token };
+}
+```
+
+The page then opens realtime speech-to-text with the token:
+
+<!-- example: skip runs in a browser and fetches a token from your own backend -->
+```javascript
+const { token } = await fetch("/api/fish-token", { method: "POST" }).then((r) => r.json());
+const ws = new WebSocket("wss://api.fish.audio/v1/asr/realtime?model=transcribe-stream-2", ["bearer", token]);
+```
+
+Mint a new token for every connection and every retry: the first request spends the token, also when it then fails with a 429 or 5xx. The browser side, the close codes and the errors are in [One-Time Tokens](https://docs.fish.audio/developer-guide/getting-started/ephemeral-tokens). `console.log` of the result hides the token; `minted.token` holds it, and `.withRawResponse()` also gives the response headers.
+
 ### Text to Speech
 
 `convert` takes an optional second argument for the model name. It defaults to `"s3-pro"`; pass any other supported name when you need it, for example `"s2.1-pro"` to keep the previous default.
