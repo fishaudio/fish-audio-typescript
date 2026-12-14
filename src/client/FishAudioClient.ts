@@ -5,6 +5,7 @@ import * as errors from "../errors/index.js";
 import { TextToSpeechWebSocket } from "./websocket/TextToSpeechWebSocketClient.js";
 import { Voices } from "../api/resources/voices/Client.js";
 import { SpeechToTextWebSocket } from "./websocket/SpeechToTextWebSocketClient.js";
+import { DuplexClient } from "./websocket/DuplexClient.js";
 import { User } from "../api/resources/user/Client.js";
 import { Agents } from "../agents/Agents.js";
 import { HttpClient } from "../http/HttpClient.js";
@@ -62,6 +63,7 @@ export class FishAudioClient {
     protected _user: User | undefined;
     protected _http: HttpClient | undefined;
     protected _agents: Agents | undefined;
+    protected _duplex: DuplexClient | undefined;
 
     constructor(_options: FishAudioClient.Options = {}) {
         handleRejectionsLater(_options.headers, _options.apiKey);
@@ -101,6 +103,11 @@ export class FishAudioClient {
 
     public get agents(): Agents {
         return (this._agents ??= new Agents(this.http));
+    }
+
+    /** The Duplex API: the voice layer of a voice agent whose LLM and tools you run. Node.js only. */
+    public get duplex(): DuplexClient {
+        return (this._duplex ??= new DuplexClient(this._options));
     }
 
     /**

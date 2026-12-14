@@ -1,0 +1,326 @@
+/**
+ * Types for the Duplex API Converse (`wss://api.fish.audio/v1/duplex/converse`).
+ *
+ * Field names match the wire protocol, so settings and events use snake_case.
+ * A string field's listed values are documentation only: another value the
+ * server sends passes through unchanged.
+ */
+
+import type { RealtimeSTTRequestOptions } from "./realtimeSTTTypes.js";
+import type { Supplier } from "../../core/index.js";
+
+// ---------------------------------------------------------------------------
+// Settings (`session.start`)
+// ---------------------------------------------------------------------------
+
+/** `pcm_s16le`: 16-bit signed little-endian mono PCM. `mulaw`: 8-bit G.711 μ-law. */
+export type DuplexEncoding = "pcm_s16le" | "mulaw";
+
+/** Sample rates the endpoint accepts, in Hz. */
+export type DuplexSampleRate = 8000 | 16000 | 24000 | 44100 | 48000;
+
+/** The language the agent speaks. Callers are transcribed in the language they speak. */
+export type DuplexLanguage = "en" | "zh" | "ja" | "es" | "pt" | "fr" | "de" | "ko";
+
+/** `natural`: conversational breaths and sounds. `quiet`: none of the agent's own sounds. */
+export type DuplexOwnSpeech = "natural" | "quiet";
+
+export interface DuplexAudioConfig {
+    /** The encoding of the caller's audio. */
+    encoding: DuplexEncoding;
+    /** The sample rate of the caller's audio. */
+    sample_rate: DuplexSampleRate;
+    /** The sample rate of the agent's audio (always `pcm_s16le` mono). The server's default: `sample_rate`. */
+    output_sample_rate?: DuplexSampleRate;
+    /** Denoise the caller's audio for listening. The server's default: `false`. */
+    noise_cancellation?: boolean;
+}
+
+export interface DuplexVoice {
+    /** A Fish Voice Library voice ID. */
+    reference_id: string;
+}
+
+/** Which turn events the server sends. Each defaults to `false` on the server. */
+export interface DuplexTurns {
+    /** `turn.eager` and `turn.resumed`: start your LLM while the caller pauses. Recommended. */
+    eager?: boolean;
+    /** `turn.backchannel`: the caller's short acknowledgements while the agent speaks. */
+    backchannel?: boolean;
+    /** `turn.interim`: live partial transcripts, for captions. */
+    interim?: boolean;
+    /** `turn.speech_started` and `turn.speech_ended`: any sound the server tracks, not only turns. */
+    speech_started?: boolean;
+}
+
+export interface DuplexBackchannel {
+    /** How readily the agent backchannels, 1 to 10. Left out: the server's default. */
+    strength?: number;
+}
+
+export interface DuplexPlayback {
+    /** Your playback buffer's delay, 0 to 2000 ms, so that `heard_text` matches what the caller heard. Server default: 0. */
+    delay_ms?: number;
+}
+
+/**
+ * The `session.start` settings. A field left out is not sent, so the server
+ * applies its default; the SDK adds no field of its own.
+ */
+export interface DuplexRequest {
+    /** The caller's audio format. `encoding` and `sample_rate` are required. */
+    audio: DuplexAudioConfig;
+    /** The agent's voice. Left out: the server's default voice. */
+    voice?: DuplexVoice;
+    /** The language the agent speaks. Server default: `en`. */
+    language?: DuplexLanguage;
+    turns?: DuplexTurns;
+    /** Server default: `natural`. */
+    own_speech?: DuplexOwnSpeech;
+    backchannel?: DuplexBackchannel;
+    playback?: DuplexPlayback;
+    /** `session.ending` warnings 120 s and 30 s before the session limit. Server default: `false`. */
+    session_ending?: boolean;
+}
+
+export interface DuplexRequestOptions extends RealtimeSTTRequestOptions {
+    /** Additional headers to include in the handshake. An `Authorization` here replaces the SDK's; a `model` is dropped. */
+    headers?: Record<string, string | Supplier<string | null | undefined> | null | undefined>;
+    /**
+     * Keeps the server's clock running when your audio source falls behind real
+     * time: after `session.started`, while the source has not ended and listening
+     * is not paused, the SDK sends silence whenever the audio sent lags real time by
+     * more than 200 ms. The server closes a session after 30 s without audio.
+     * Defaults to `true`.
+     */
+    silenceFill?: boolean;
+}
+
+export interface DuplexReplyTextOptions {
+    /**
+     * The `eager_id` (or `turn_id`) this reply answers. Sent only on the first frame of a
+     * `reply_id`, so passing it on every chunk is safe. An `eager_id` makes the server
+     * prepare the speech and hold it until `turn.committed` approves it.
+     */
+    for?: string;
+    /** Speak the text received so far now, without ending the reply. */
+    flush?: boolean;
+    /** The end of this reply's text. */
+    last?: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Server events
+// ---------------------------------------------------------------------------
+
+export interface DuplexLimits {
+    max_session_s?: number;
+    idle_s?: number;
+    /** The largest `reply.text` text, in UTF-8 bytes. */
+    max_text_bytes?: number;
+    max_held_bytes?: number;
+    max_held_s?: number;
+    /** The largest frame, in bytes. */
+    max_message_bytes?: number;
+}
+
+/** Rules for the text your LLM writes, to put into its prompt. */
+export interface DuplexTextRules {
+    numbers?: "spoken" | "written" | (string & {});
+    /** `false`: do not open replies with "Okay" or "Sure"; the voice adds its own. */
+    ack_in_t?: boolean;
+    /** Punctuation to avoid, such as `colon`, `semicolon`, `spaced_dash`. */
+    avoid?: string[];
+}
+
+/** The audio format the server uses. Play the agent's audio at `output_sample_rate`. */
+export interface DuplexStartedAudio {
+    encoding?: string;
+    sample_rate?: number;
+    output_sample_rate?: number;
+}
+
+export interface DuplexNoiseCancellation {
+    on?: boolean;
+    /** Added listening delay, in ms. */
+    delay_ms?: number;
+}
+
+export interface DuplexAgentSnapshot {
+    reply_id?: string | null;
+    state: "idle" | "pending" | "speaking" | "interrupted" | "completed" | "partial" | "failed" | (string & {});
+    heard_text: string;
+    basis: string;
+}
+
+/** The session is live: always the first event. */
+export interface DuplexSessionStartedEvent {
+    type: "session.started";
+    seq: number;
+    session_id: string;
+    limits: DuplexLimits;
+    text_rules: DuplexTextRules;
+    audio: DuplexStartedAudio;
+    noise_cancellation: DuplexNoiseCancellation;
+}
+
+/** The agent's audio: `pcm_s16le` mono at `output_sample_rate`, silence included. */
+export interface DuplexAudioEvent {
+    type: "audio";
+    seq: number;
+    data: Uint8Array;
+}
+
+/** The caller paused: start your LLM on `text`, and send the reply with `for: eager_id`. */
+export interface DuplexTurnEagerEvent {
+    type: "turn.eager";
+    seq: number;
+    eager_id: string;
+    turn_id: string;
+    text: string;
+    language?: string | null;
+    agent: DuplexAgentSnapshot;
+}
+
+/** The caller went on speaking after `turn.eager`. */
+export interface DuplexTurnResumedEvent {
+    type: "turn.resumed";
+    seq: number;
+    eager_id: string;
+}
+
+/** The caller's turn is final. */
+export interface DuplexTurnCommittedEvent {
+    type: "turn.committed";
+    seq: number;
+    turn_id: string;
+    text: string;
+    language?: string | null;
+    /** `aside`: speech directed away from the phone. */
+    kind: "turn" | "aside" | (string & {});
+    approved_eager_id?: string | null;
+    lead_ms?: number | null;
+    agent: DuplexAgentSnapshot;
+}
+
+/** A sound did not become a caller turn. */
+export interface DuplexTurnDroppedEvent {
+    type: "turn.dropped";
+    seq: number;
+    turn_id: string;
+    reason: "nonuser" | "filler" | "backchannel" | "echo" | "no_commit" | "asr_lost" | (string & {});
+    agent: DuplexAgentSnapshot;
+}
+
+export interface DuplexTurnBackchannelEvent {
+    type: "turn.backchannel";
+    seq: number;
+    text: string;
+    at_ms: number;
+}
+
+export interface DuplexTurnInterimEvent {
+    type: "turn.interim";
+    seq: number;
+    turn_id: string;
+    text: string;
+    language?: string | null;
+}
+
+export interface DuplexTurnSpeechStartedEvent {
+    type: "turn.speech_started";
+    seq: number;
+    turn_id: string;
+    at_ms: number;
+}
+
+export interface DuplexTurnSpeechEndedEvent {
+    type: "turn.speech_ended";
+    seq: number;
+    turn_id: string;
+}
+
+export interface DuplexReplyStartedEvent {
+    type: "reply.started";
+    seq: number;
+    reply_id: string;
+    at_ms: number;
+}
+
+export interface DuplexReplyProgressEvent {
+    type: "reply.progress";
+    seq: number;
+    reply_id: string;
+    spoken_chars: number;
+    basis: "aligned" | "estimated" | (string & {});
+}
+
+/** A reply was cut short; stop playing its queued audio. */
+export interface DuplexReplyInterruptedEvent {
+    type: "reply.interrupted";
+    seq: number;
+    reply_id: string;
+    by: "caller" | "client" | "replaced" | (string & {});
+    heard_text: string;
+    basis: string;
+    final: boolean;
+}
+
+/** The receipt of every reply. Put `heard_text`, never `unheard_text`, into your LLM history. */
+export interface DuplexReplyDoneEvent {
+    type: "reply.done";
+    seq: number;
+    reply_id: string;
+    status: "completed" | "interrupted" | "partial" | "replaced" | "rejected" | "failed" | (string & {});
+    reason?: string | null;
+    by?: string | null;
+    heard_text: string;
+    unheard_text: string;
+    heard_chars: number;
+    basis: string;
+    audio_end_ms?: number | null;
+}
+
+/** The agent's own sound outside a reply. */
+export interface DuplexAgentSpeechEvent {
+    type: "agent.speech";
+    seq: number;
+    kind: "backchannel" | "own" | (string & {});
+    start_ms: number;
+    end_ms: number;
+}
+
+export interface DuplexSessionEndingEvent {
+    type: "session.ending";
+    seq: number;
+    in_s: number;
+}
+
+/** A recoverable error: the session goes on. An unrecoverable one ends the session with `DuplexError`. */
+export interface DuplexErrorEvent {
+    type: "error";
+    seq: number;
+    code: string;
+    message: string;
+    recoverable: boolean;
+    lane?: string | null;
+}
+
+export type DuplexEvent =
+    | DuplexSessionStartedEvent
+    | DuplexAudioEvent
+    | DuplexTurnEagerEvent
+    | DuplexTurnResumedEvent
+    | DuplexTurnCommittedEvent
+    | DuplexTurnDroppedEvent
+    | DuplexTurnBackchannelEvent
+    | DuplexTurnInterimEvent
+    | DuplexTurnSpeechStartedEvent
+    | DuplexTurnSpeechEndedEvent
+    | DuplexReplyStartedEvent
+    | DuplexReplyProgressEvent
+    | DuplexReplyInterruptedEvent
+    | DuplexReplyDoneEvent
+    | DuplexAgentSpeechEvent
+    | DuplexSessionEndingEvent
+    | DuplexErrorEvent;
