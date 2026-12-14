@@ -109,14 +109,14 @@ export interface FakeServer {
 }
 
 /**
- * Starts a protocol-level fake of the realtime endpoints (`/v1/asr/realtime`
- * and `/v1/tts/live`) on a real TCP port.
+ * Starts a protocol-level fake of the realtime endpoints (`/v1/asr/realtime`,
+ * `/v1/tts/live` and `/v1/duplex/converse`) on a real TCP port.
  * `handler` plays the server's side of each connection; `refuse` answers the
  * WebSocket handshake with an HTTP error instead.
  */
 export async function startRealtimeServer(
     handler: (connection: FakeConnection) => void | Promise<void>,
-    options: { refuse?: { status: number; body?: string }; invalidUpgrade?: boolean } = {},
+    options: { refuse?: { status: number; body?: string; headers?: string[] }; invalidUpgrade?: boolean } = {},
 ): Promise<FakeServer> {
     const http: Server = createServer();
     const wss = new WebSocketServer({ noServer: true });
@@ -132,7 +132,7 @@ export async function startRealtimeServer(
 
     http.on("upgrade", (request, socket, head) => {
         const path = (request.url ?? "").split("?")[0]!;
-        if (!path.endsWith("/v1/asr/realtime") && !path.endsWith("/v1/tts/live")) {
+        if (!["/v1/asr/realtime", "/v1/tts/live", "/v1/duplex/converse"].some((endpoint) => path.endsWith(endpoint))) {
             socket.end("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
             return;
         }
@@ -144,6 +144,7 @@ export async function startRealtimeServer(
                     "x-fish-trace-id: trace-123\r\n" +
                     "x-fish-error-code: invalid_api_key\r\n" +
                     "Set-Cookie: a=1\r\nSet-Cookie: b=2\r\n" +
+                    (options.refuse.headers ?? []).map((header) => `${header}\r\n`).join("") +
                     `Content-Length: ${Buffer.byteLength(body)}\r\n` +
                     "Connection: close\r\n\r\n" +
                     body,

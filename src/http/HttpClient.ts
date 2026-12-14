@@ -116,22 +116,33 @@ export class HttpClient {
         notModified = false,
     ): Promise<WithRawResponse<T>> {
         const { rawResponse, body } = await this.send(operation, options);
-        if (notModified && rawResponse.status === 304) {
+        // Own properties only, here and below: a value on Object.prototype is not the operation's or the API's.
+        const credential = Object.prototype.hasOwnProperty.call(operation, "credential") ? operation.credential : undefined;
+        if (notModified && rawResponse.status === 304 && credential === undefined) {
             return { data: undefined as T, rawResponse };
         }
         const text = decode(body);
         const data = parseJson(text);
-        if (operation.anyJson) {
+        // A credential is checked whatever the operation's other modes say.
+        if (operation.anyJson && credential === undefined) {
             if (text !== "" && data === undefined) {
                 throw unexpected(operation, "a body that is not JSON", rawResponse, text);
             }
             return { data: data as T, rawResponse };
         }
-        if (operation.noContent && (text === "" || data !== undefined)) {
+        if (operation.noContent && credential === undefined && (text === "" || data !== undefined)) {
             return { data: undefined as T, rawResponse };
         }
         if (typeof data !== "object" || data === null || Array.isArray(data)) {
-            throw unexpected(operation, "a body that is not a JSON object", rawResponse, data === undefined ? text : data);
+            const shown = credential !== undefined ? undefined : data === undefined ? text : data;
+            throw unexpected(operation, "a body that is not a JSON object", rawResponse, shown);
+        }
+        if (credential !== undefined) {
+            const own = Object.prototype.hasOwnProperty.call(data, credential);
+            const value = own ? (data as Record<string, unknown>)[credential] : undefined;
+            if (typeof value !== "string" || value === "") {
+                throw unexpected(operation, `no "${credential}"`, rawResponse, undefined);
+            }
         }
         hideCredentials(data, operation.sensitive);
         return { data: data as T, rawResponse };

@@ -55,7 +55,264 @@ class ConflictError extends FishAudioError
   readonly retryAfter?: number | undefined
   readonly statusCode?: number | undefined
 
+interface CreateEphemeralTokenParams
+  allowed_origins?: readonly string[] | null | undefined
+  end_user_id?: string | null | undefined
+  max_session_duration_seconds?: number | undefined
+  scopes: readonly string[]
+  ttl_seconds?: number | undefined
+
 type DeleteVoiceResponse = void
+
+interface DuplexAgentSnapshot
+  basis: string
+  heard_text: string
+  reply_id?: string | null
+  state: "completed" | "failed" | "idle" | "interrupted" | "partial" | "pending" | "speaking" | (string & {})
+
+interface DuplexAgentSpeechEvent
+  end_ms: number
+  kind: "backchannel" | "own" | (string & {})
+  seq: number
+  start_ms: number
+  type: "agent.speech"
+
+interface DuplexAudioConfig
+  encoding: DuplexEncoding
+  noise_cancellation?: boolean | undefined
+  output_sample_rate?: DuplexSampleRate | undefined
+  sample_rate: DuplexSampleRate
+
+interface DuplexAudioEvent
+  data: Uint8Array<ArrayBufferLike>
+  seq: number
+  type: "audio"
+
+interface DuplexBackchannel
+  strength?: number | undefined
+
+class DuplexClient
+  new(options?: Options = {}): DuplexClient
+  converse(request: DuplexRequest, audioStream: AsyncIterable<ArrayBuffer | ArrayBufferView<ArrayBufferLike>> | Iterable<ArrayBuffer | ArrayBufferView<ArrayBufferLike>>, requestOptions?: DuplexRequestOptions = {}): DuplexStream
+
+type DuplexEncoding = "mulaw" | "pcm_s16le"
+
+class DuplexError extends FishAudioError
+  new(__0: { message: string; code?: string | undefined; recoverable?: boolean | undefined; closeCode?: number | undefined; sessionId?: string | undefined; rawResponse?: RawResponse | undefined; cause?: unknown; }): DuplexError
+  readonly body?: unknown
+  readonly closeCode?: number | undefined
+  readonly code?: string | undefined
+  readonly errors?: FieldError[] | undefined
+  readonly rawResponse?: RawResponse | undefined
+  readonly reason?: string | undefined
+  readonly recoverable?: boolean | undefined
+  readonly requestId?: string | undefined
+  readonly retryAfter?: number | undefined
+  readonly sessionId?: string | undefined
+  readonly statusCode?: number | undefined
+
+interface DuplexErrorEvent
+  code: string
+  lane?: string | null
+  message: string
+  recoverable: boolean
+  seq: number
+  type: "error"
+
+type DuplexEvent = DuplexAgentSpeechEvent | DuplexAudioEvent | DuplexErrorEvent | DuplexReplyDoneEvent | DuplexReplyInterruptedEvent | DuplexReplyProgressEvent | DuplexReplyStartedEvent | DuplexSessionEndingEvent | DuplexSessionStartedEvent | DuplexTurnBackchannelEvent | DuplexTurnCommittedEvent | DuplexTurnDroppedEvent | DuplexTurnEagerEvent | DuplexTurnInterimEvent | DuplexTurnResumedEvent | DuplexTurnSpeechEndedEvent | DuplexTurnSpeechStartedEvent | DuplexUnknownEvent
+
+type DuplexLanguage = "de" | "en" | "es" | "fr" | "ja" | "ko" | "pt" | "zh"
+
+interface DuplexLimits
+  idle_s?: number
+  max_held_bytes?: number
+  max_held_s?: number
+  max_message_bytes?: number
+  max_session_s?: number
+  max_text_bytes?: number
+
+interface DuplexNoiseCancellation
+  delay_ms?: number
+  on?: boolean
+
+type DuplexOwnSpeech = "natural" | "quiet"
+
+interface DuplexPlayback
+  delay_ms?: number | undefined
+
+interface DuplexReplyDoneEvent
+  audio_end_ms?: number | null
+  basis: string
+  by?: string | null
+  heard_chars: number
+  heard_text: string
+  reason?: string | null
+  reply_id: string
+  seq: number
+  status: "completed" | "failed" | "interrupted" | "partial" | "rejected" | "replaced" | (string & {})
+  type: "reply.done"
+  unheard_text: string
+
+interface DuplexReplyInterruptedEvent
+  basis: string
+  by: "caller" | "client" | "replaced" | (string & {})
+  final: boolean
+  heard_text: string
+  reply_id: string
+  seq: number
+  type: "reply.interrupted"
+
+interface DuplexReplyProgressEvent
+  basis: "aligned" | "estimated" | (string & {})
+  reply_id: string
+  seq: number
+  spoken_chars: number
+  type: "reply.progress"
+
+interface DuplexReplyStartedEvent
+  at_ms: number
+  reply_id: string
+  seq: number
+  type: "reply.started"
+
+interface DuplexReplyTextOptions
+  flush?: boolean | undefined
+  for?: string | undefined
+  last?: boolean | undefined
+
+interface DuplexRequest
+  audio: DuplexAudioConfig
+  backchannel?: DuplexBackchannel | undefined
+  language?: DuplexLanguage | undefined
+  own_speech?: DuplexOwnSpeech | undefined
+  playback?: DuplexPlayback | undefined
+  session_ending?: boolean | undefined
+  turns?: DuplexTurns | undefined
+  voice?: DuplexVoice | undefined
+
+interface DuplexRequestOptions
+  abortSignal?: AbortSignal
+  headers?: Record<string, Supplier<string | null | undefined>>
+  silenceFill?: boolean | undefined
+  timeoutInSeconds?: number
+
+type DuplexSampleRate = 8000 | 16000 | 24000 | 44100 | 48000
+
+interface DuplexSessionEndingEvent
+  in_s: number
+  seq: number
+  type: "session.ending"
+
+interface DuplexSessionStartedEvent
+  audio: DuplexStartedAudio
+  limits: DuplexLimits
+  noise_cancellation: DuplexNoiseCancellation
+  seq: number
+  session_id: string
+  text_rules: DuplexTextRules
+  type: "session.started"
+
+interface DuplexStartedAudio
+  encoding?: string
+  output_sample_rate?: number
+  sample_rate?: number
+
+class DuplexStream
+  new(params: { connect: () => Promise<{ url: string; headers: Record<string, string>; }>; request: DuplexRequest; audio: AsyncIterable<ArrayBuffer | ArrayBufferView<ArrayBufferLike>> | Iterable<ArrayBuffer | ArrayBufferView<ArrayBufferLike>>; abortSignal?: AbortSignal | undefined; connectTimeoutMs?: number | undefined; silenceFill?: boolean | undefined; }): DuplexStream
+  [Symbol.asyncIterator](): DuplexStream
+  cancelReply(replyId: string): Promise<void>
+  close(): Promise<void>
+  get rawResponse: RawResponse | undefined
+  next(): Promise<IteratorResult<DuplexEvent, any>>
+  pauseListening(): Promise<void>
+  replyText(replyId: string, text: string, options?: DuplexReplyTextOptions = {}): Promise<void>
+  resumeListening(): Promise<void>
+  return(): Promise<IteratorResult<DuplexEvent, any>>
+
+interface DuplexTextRules
+  ack_in_t?: boolean
+  avoid?: string[]
+  numbers?: "spoken" | "written" | (string & {})
+
+interface DuplexTurnBackchannelEvent
+  at_ms: number
+  seq: number
+  text: string
+  type: "turn.backchannel"
+
+interface DuplexTurnCommittedEvent
+  agent: DuplexAgentSnapshot
+  approved_eager_id?: string | null
+  kind: "aside" | "turn" | (string & {})
+  language?: string | null
+  lead_ms?: number | null
+  seq: number
+  text: string
+  turn_id: string
+  type: "turn.committed"
+
+interface DuplexTurnDroppedEvent
+  agent: DuplexAgentSnapshot
+  reason: "asr_lost" | "backchannel" | "echo" | "filler" | "no_commit" | "nonuser" | (string & {})
+  seq: number
+  turn_id: string
+  type: "turn.dropped"
+
+interface DuplexTurnEagerEvent
+  agent: DuplexAgentSnapshot
+  eager_id: string
+  language?: string | null
+  seq: number
+  text: string
+  turn_id: string
+  type: "turn.eager"
+
+interface DuplexTurnInterimEvent
+  language?: string | null
+  seq: number
+  text: string
+  turn_id: string
+  type: "turn.interim"
+
+interface DuplexTurnResumedEvent
+  eager_id: string
+  seq: number
+  type: "turn.resumed"
+
+interface DuplexTurnSpeechEndedEvent
+  seq: number
+  turn_id: string
+  type: "turn.speech_ended"
+
+interface DuplexTurnSpeechStartedEvent
+  at_ms: number
+  seq: number
+  turn_id: string
+  type: "turn.speech_started"
+
+interface DuplexTurns
+  backchannel?: boolean | undefined
+  eager?: boolean | undefined
+  interim?: boolean | undefined
+  speech_started?: boolean | undefined
+
+interface DuplexUnknownEvent
+  raw: Record<string, unknown>
+  seq: number
+  type: "unknown"
+  wire_type: string
+
+interface DuplexVoice
+  reference_id: string
+
+interface EphemeralToken
+  expires_at: string
+  expires_in: number
+  max_session_duration_seconds: number
+  scopes: string[]
+  single_use: boolean
+  token: string
+  token_id: string
 
 interface FieldError
   code?: string
@@ -65,6 +322,8 @@ interface FieldError
 
 class FishAudioClient
   new(_options?: Options = {}): FishAudioClient
+  get auth: Auth
+  get duplex: DuplexClient
   get speechToText: SpeechToTextWebSocket
   get textToSpeech: TextToSpeechWebSocket
   get user: User
@@ -847,6 +1106,10 @@ interface voices.ivc.ModelCreateRequest
 
 ## Reached through the exports, not exported by name
 
+class Auth
+  new(options?: Options = {}): Auth
+  readonly tokens: Tokens
+
 class HttpResponsePromise<T> extends Promise<T>
   private new<T>(promise: Promise<WithRawResponse<T>>): HttpResponsePromise<T>
   static fromExecutor<T>(executor: (resolve: (value: WithRawResponse<T>) => void, reject: (reason?: unknown) => void) => void): HttpResponsePromise<T>
@@ -883,6 +1146,10 @@ class PageBase<Item>
   readonly items: Item[]
   readonly next_cursor: string | null
   readonly total?: number | null
+
+class Tokens
+  new(options?: Options = {}): Tokens
+  create(request: CreateEphemeralTokenParams, options?: RequestOptions | undefined): ResponsePromise<EphemeralToken, WithRawResponse<EphemeralToken>>
 
 class User
   new(_options?: Options = {}): User
