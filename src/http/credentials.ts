@@ -132,7 +132,17 @@ export function withHiddenKey<T extends { apiKey?: unknown; headers?: Record<str
     // is a getter or inherited is read when it is used, as before.
     const copied = Object.getOwnPropertyDescriptors(options) as PropertyDescriptorMap;
     if (key) {
-        copied.apiKey = field(hiddenSupplier(options, "apiKey"));
+        const own = Object.getOwnPropertyDescriptor(options, "apiKey");
+        copied.apiKey =
+            own !== undefined && own.get === undefined
+                ? field(hiddenSupplier(options, "apiKey"))
+                : {
+                      // A getter or an inherited key is read where it was read before; one that gives
+                      // nothing leaves the key unset, so an Authorization header is sent instead, as before.
+                      get: () => (options.apiKey == null ? options.apiKey : hiddenSupplier(options, "apiKey")),
+                      enumerable: true,
+                      configurable: true,
+                  };
     }
     if (names.length > 0) {
         const kept = Object.getOwnPropertyDescriptors(headers) as PropertyDescriptorMap;
