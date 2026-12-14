@@ -6,18 +6,18 @@ import type { RequestOptions } from "../http/types.js";
 /** What to mint: the fields of `POST /v1/auth/tokens`. */
 export interface CreateEphemeralTokenParams {
     /** What the token may do: `tts:write`, `stt:write`, `voice_design:write`, `realtime:write` or `agents:session`. */
-    scopes: string[];
+    scopes: readonly string[];
     /** Seconds the token can wait to be used, 30 to 900. The API's default is 900. */
-    ttl_seconds?: number;
+    ttl_seconds?: number | undefined;
     /** Seconds a WebSocket session on the token can last, 60 to 14400. The API's default is 3600. */
-    max_session_duration_seconds?: number;
+    max_session_duration_seconds?: number | undefined;
     /**
      * Browser origins the token works from, such as `https://app.example.com`. Leave it
      * out for a client that sends no `Origin` header, such as a mobile app.
      */
-    allowed_origins?: string[] | null;
+    allowed_origins?: readonly string[] | null | undefined;
     /** Your identifier for the end user, for audit. */
-    end_user_id?: string | null;
+    end_user_id?: string | null | undefined;
 }
 
 /** A one-time `ek-fish-` token, for a browser, mobile or desktop client to connect to Fish Audio directly. */
@@ -71,6 +71,7 @@ export class Tokens {
                 body: request,
                 retry: "never",
                 sensitive: [["token"]],
+                credential: "token",
                 // A second mint makes a second token; one whose answer was lost cannot be listed to check.
                 lost: { kind: "other" },
             },

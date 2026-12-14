@@ -56,11 +56,11 @@ class ConflictError extends FishAudioError
   readonly statusCode?: number | undefined
 
 interface CreateEphemeralTokenParams
-  allowed_origins?: string[] | null
-  end_user_id?: string | null
-  max_session_duration_seconds?: number
-  scopes: string[]
-  ttl_seconds?: number
+  allowed_origins?: readonly string[] | null | undefined
+  end_user_id?: string | null | undefined
+  max_session_duration_seconds?: number | undefined
+  scopes: readonly string[]
+  ttl_seconds?: number | undefined
 
 type DeleteVoiceResponse = void
 

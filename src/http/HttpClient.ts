@@ -112,7 +112,7 @@ export class HttpClient {
         notModified = false,
     ): Promise<WithRawResponse<T>> {
         const { rawResponse, body } = await this.send(operation, options);
-        if (notModified && rawResponse.status === 304) {
+        if (notModified && rawResponse.status === 304 && operation.credential === undefined) {
             return { data: undefined as T, rawResponse };
         }
         const text = decode(body);
@@ -126,8 +126,16 @@ export class HttpClient {
         if (operation.noContent && (text === "" || data !== undefined)) {
             return { data: undefined as T, rawResponse };
         }
+        const credential = operation.credential;
         if (typeof data !== "object" || data === null || Array.isArray(data)) {
-            throw unexpected(operation, "a body that is not a JSON object", rawResponse, data === undefined ? text : data);
+            const shown = credential !== undefined ? undefined : data === undefined ? text : data;
+            throw unexpected(operation, "a body that is not a JSON object", rawResponse, shown);
+        }
+        if (credential !== undefined) {
+            const value = (data as Record<string, unknown>)[credential];
+            if (typeof value !== "string" || value === "") {
+                throw unexpected(operation, `no "${credential}"`, rawResponse, undefined);
+            }
         }
         hideCredentials(data, operation.sensitive);
         return { data: data as T, rawResponse };

@@ -2,6 +2,7 @@ import { inspect } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
     FishAudioClient,
+    FishAudioError,
     ForbiddenError,
     TooManyRequestsError,
     UnauthorizedError,
@@ -105,6 +106,31 @@ describe("client.auth.tokens.create", () => {
         expect(JSON.parse(JSON.stringify(minted)).token).toBe(SECRET);
         // Nor the client's API key, when the call's object is printed.
         expect(inspect(client.auth, { depth: 10, showHidden: true })).not.toContain("sk-fish-parent");
+    });
+
+    const { token: _omitted, ...withoutToken } = MINTED;
+    it.each([
+        ["a null token", () => json(201, { ...MINTED, token: null }), 'no "token"'],
+        ["no token", () => json(201, withoutToken), 'no "token"'],
+        ["an empty token", () => json(201, { ...MINTED, token: "" }), 'no "token"'],
+        ["a number", () => json(201, { ...MINTED, token: 7 }), 'no "token"'],
+        ["an object", () => json(201, { token: { value: SECRET } }), 'no "token"'],
+        ["an array", () => json(201, [SECRET]), "a body that is not a JSON object"],
+        ["a JSON string", () => json(201, SECRET), "a body that is not a JSON object"],
+        ["text", () => new Response(`token=${SECRET}`, { status: 200 }), "a body that is not a JSON object"],
+        ["a 304", () => new Response(null, { status: 304 }), "a body that is not a JSON object"],
+    ] as const)("a success with %s throws, without the body", async (_name, answer, problem) => {
+        const response = answer();
+        fetchMock.mockResolvedValueOnce(response);
+        const error = await client.auth.tokens.create({ scopes: ["stt:write"] }).catch((e: unknown) => e);
+        expect(error).toBeInstanceOf(FishAudioError);
+        expect((error as FishAudioError).constructor).toBe(FishAudioError);
+        expect((error as FishAudioError).message).toBe(
+            `POST /v1/auth/tokens answered ${response.status} with ${problem}.`,
+        );
+        expect((error as FishAudioError).body).toBeUndefined();
+        expect(inspect(error, { depth: 10, showHidden: true })).not.toContain(SECRET);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 });
 

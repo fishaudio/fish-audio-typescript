@@ -118,6 +118,13 @@ export interface Operation {
     anyJson?: boolean;
     /** Where the response holds credentials, hidden when it is printed (see `hideCredentials`). */
     sensitive?: readonly (readonly string[])[];
+    /**
+     * The top-level field of the response that is the credential the call exists
+     * to return, such as a minted token. A success without it as a non-empty
+     * string (a 304 included) throws as a body that is not a JSON object does,
+     * and the error carries no body, which may hold the credential.
+     */
+    credential?: string;
     /** A relative base URL, such as "/api/fish", is joined as text as 0.12.0 joined it (see `joinAsText`). */
     relativeBaseUrl?: boolean;
     /**
