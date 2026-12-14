@@ -878,6 +878,24 @@ describe("duplex ending", () => {
         expect(error).toMatchObject({ closeCode: 4413 });
     });
 
+    it("a close code that arrived is kept when the SDK cuts a slow close", async () => {
+        const source = new Source();
+        const server = await serve(async (connection) => {
+            await accept(connection);
+            await connection.until("audio");
+            // A restart: the server's close frame goes out, then it reads nothing more,
+            // so the transport does not finish closing.
+            connection.socket.close(1012);
+            connection.socket.pause();
+            await sleep(100);
+            source.end();
+        });
+        source.push(new Uint8Array(640));
+        const { error } = await run(converse(server, source, PCM16, { silenceFill: false }));
+        expect(error).toBeInstanceOf(DuplexError);
+        expect(error).toMatchObject({ closeCode: 1012 });
+    });
+
     it("close drops unread events", async () => {
         const server = await serve(async (connection) => {
             await accept(connection);

@@ -448,7 +448,9 @@ export abstract class RealtimeSession<E> {
                 if (this.#ended) {
                     return;
                 }
-                this.serverClosed(code, reason.toString(), this.#droppedByClient);
+                // Dropped by the SDK only when no close frame came: then the WebSocket library
+                // reports 1006. A close frame that arrived before the drop keeps its code.
+                this.serverClosed(code, reason.toString(), this.#droppedByClient && code === 1006);
             }),
         );
     }

@@ -104,6 +104,7 @@ for await (const event of call) {
         // Not awaited: the loop keeps reading the agent's audio while your LLM writes.
         answer(call, `r${event.seq}`).catch(console.error);
     } else if (event.type === "reply.done") {
+        if (event.status === "failed" || event.status === "rejected") console.error(event.reason);
         // What the caller heard. A reply the caller talked over was cut short: never store unheard_text.
         history.push({ role: "assistant", content: event.heard_text });
     }
