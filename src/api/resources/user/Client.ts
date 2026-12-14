@@ -52,10 +52,6 @@ export class User {
         this._http = new HttpClient(_options as HttpClientOptions);
     }
 
-    protected get _options(): User.Options {
-        return this.#options;
-    }
-
     /**
      * Gets the user's API credit. Sent again after a lost connection, 408, 429 or 5xx.
      *

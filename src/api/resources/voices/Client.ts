@@ -66,12 +66,8 @@ export class Voices {
         this._http = new HttpClient(_options as HttpClientOptions);
     }
 
-    protected get _options(): Voices.Options {
-        return this.#options;
-    }
-
     public get ivc(): Ivc {
-        return (this._ivc ??= new Ivc(this._options));
+        return (this._ivc ??= new Ivc(this.#options));
     }
 
     /**
@@ -234,14 +230,14 @@ export class Voices {
     //     requestOptions?: Voices.RequestOptions,
     // ): Promise<core.WithRawResponse<ElevenLabs.AddVoiceResponseModel>> {
     //     let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
-    //         this._options?.headers,
-    //         mergeOnlyDefinedHeaders({ "xi-api-key": requestOptions?.apiKey ?? this._options?.apiKey }),
+    //         this.#options?.headers,
+    //         mergeOnlyDefinedHeaders({ "xi-api-key": requestOptions?.apiKey ?? this.#options?.apiKey }),
     //         requestOptions?.headers,
     //     );
     //     const _response = await core.fetcher({
     //         url: core.url.join(
-    //             (await core.Supplier.get(this._options.baseUrl)) ??
-    //                 (await core.Supplier.get(this._options.environment)) ??
+    //             (await core.Supplier.get(this.#options.baseUrl)) ??
+    //                 (await core.Supplier.get(this.#options.environment)) ??
     //                 environments.ElevenLabsEnvironment.Production,
     //             `v1/voices/add/${encodeURIComponent(publicUserId)}/${encodeURIComponent(voiceId)}`,
     //         ),
@@ -452,14 +448,14 @@ export class Voices {
     //     }
 
     //     let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
-    //         this._options?.headers,
-    //         mergeOnlyDefinedHeaders({ "xi-api-key": requestOptions?.apiKey ?? this._options?.apiKey }),
+    //         this.#options?.headers,
+    //         mergeOnlyDefinedHeaders({ "xi-api-key": requestOptions?.apiKey ?? this.#options?.apiKey }),
     //         requestOptions?.headers,
     //     );
     //     const _response = await core.fetcher({
     //         url: core.url.join(
-    //             (await core.Supplier.get(this._options.baseUrl)) ??
-    //                 (await core.Supplier.get(this._options.environment)) ??
+    //             (await core.Supplier.get(this.#options.baseUrl)) ??
+    //                 (await core.Supplier.get(this.#options.environment)) ??
     //                 environments.ElevenLabsEnvironment.Production,
     //             "v1/shared-voices",
     //         ),
@@ -558,17 +554,17 @@ export class Voices {
 
     //     const _maybeEncodedRequest = await _request.getRequest();
     //     let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
-    //         this._options?.headers,
+    //         this.#options?.headers,
     //         mergeOnlyDefinedHeaders({
-    //             "xi-api-key": requestOptions?.apiKey ?? this._options?.apiKey,
+    //             "xi-api-key": requestOptions?.apiKey ?? this.#options?.apiKey,
     //             ..._maybeEncodedRequest.headers,
     //         }),
     //         requestOptions?.headers,
     //     );
     //     const _response = await core.fetcher({
     //         url: core.url.join(
-    //             (await core.Supplier.get(this._options.baseUrl)) ??
-    //                 (await core.Supplier.get(this._options.environment)) ??
+    //             (await core.Supplier.get(this.#options.baseUrl)) ??
+    //                 (await core.Supplier.get(this.#options.environment)) ??
     //                 environments.ElevenLabsEnvironment.Production,
     //             "v1/similar-voices",
     //         ),

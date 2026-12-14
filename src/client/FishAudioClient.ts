@@ -72,36 +72,30 @@ export class FishAudioClient {
                 message: "Please pass in your FishAudio API Key or export FISH_API_KEY in your environment.",
             });
         }
-        _options.apiKey = apiKey;
+        // A copy: the caller's options do not get a key from the environment.
         this.#options = {
             ..._options,
+            apiKey,
             // User-Agent is added to every request and handshake by withUserAgent();
             // a User-Agent in these headers is appended to it.
-            headers: mergeHeaders(
-                typeof _options?.apiKey === "string" ? { Authorization: `Bearer ${_options.apiKey}` } : {},
-                _options?.headers,
-            ),
+            headers: mergeHeaders(typeof apiKey === "string" ? { Authorization: `Bearer ${apiKey}` } : {}, _options?.headers),
         };
     }
 
-    protected get _options(): FishAudioClient.Options {
-        return this.#options;
-    }
-
     public get textToSpeech(): TextToSpeechWebSocket {
-        return (this._textToSpeech ??= new TextToSpeechWebSocket(this._options));
+        return (this._textToSpeech ??= new TextToSpeechWebSocket(this.#options));
     }
 
     public get voices(): Voices {
-        return (this._voices ??= new Voices(this._options));
+        return (this._voices ??= new Voices(this.#options));
     }
 
     public get speechToText(): SpeechToTextWebSocket {
-        return (this._speechToText ??= new SpeechToTextWebSocket(this._options));
+        return (this._speechToText ??= new SpeechToTextWebSocket(this.#options));
     }
 
     public get user(): User {
-        return (this._user ??= new User(this._options));
+        return (this._user ??= new User(this.#options));
     }
 
     public get agents(): Agents {
@@ -141,6 +135,6 @@ export class FishAudioClient {
     }
 
     private get http(): HttpClient {
-        return (this._http ??= new HttpClient(this._options));
+        return (this._http ??= new HttpClient(this.#options));
     }
 }

@@ -11,6 +11,7 @@ import { startConnectTimer } from "./connectTimer.js";
 import { handshakeError, readRefusalBody, upgradeResponse } from "./handshakeResponse.js";
 import type { RawResponse } from "../../core/fetcher/RawResponse.js";
 import { RealtimeTTSError } from "../../errors/RealtimeTTSError.js";
+import { sockets } from "./sockets.js";
 
 /** How long `close()` waits for the server's close frame before dropping the connection. */
 const CLOSE_TIMEOUT_MS = 1000;
@@ -135,11 +136,6 @@ export class RealtimeConnection {
     /** A refusal of the handshake whose body is still being read. */
     #refusal: IncomingMessage | undefined;
 
-    /** The socket, for tests that act on it. */
-    private get websocket(): WebSocket | null {
-        return this.#websocket;
-    }
-
     /**
      * @internal
      * Used internally by TextToSpeechWebSocket to attach the WebSocket after connection is created.
@@ -157,6 +153,7 @@ export class RealtimeConnection {
         abortSignal?: AbortSignal,
     ): void {
         this.#websocket = websocket;
+        sockets.set(this, websocket);
         let connectTimer: ReturnType<typeof setTimeout> | undefined;
 
         this.#websocket.on("upgrade", (response: IncomingMessage) => {

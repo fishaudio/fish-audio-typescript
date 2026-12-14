@@ -24,6 +24,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import * as environments from "../src/environments.js";
 import * as core from "../src/core/index.js";
 import { authorizationHeader, handleRejectionsLater, mergeHeaders, mergeOnlyDefinedHeaders } from "../src/core/headers.js";
+import { olderClientOptions } from "./olderClientOptions.js";
 import { jsonObject, toFishAudioError } from "../src/api/errors/toFishAudioError.js";
 import { checkingModel } from "../src/api/resources/deprecatedModels.js";
 import { fillPath } from "../src/http/guards.js";
@@ -93,7 +94,7 @@ type Options = FishAudioClient.RequestOptions & { additionalBodyParameters?: Rec
 type Raw = core.WithRawResponse<unknown>;
 
 function mainOptions(clientOptions: FishAudioClient.Options): FishAudioClient.Options {
-    return (new FishAudioClient(clientOptions) as unknown as { _options: FishAudioClient.Options })._options;
+    return olderClientOptions(clientOptions);
 }
 
 async function mainUrl(options: FishAudioClient.Options, path: string): Promise<string> {

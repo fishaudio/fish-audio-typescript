@@ -12,6 +12,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import * as environments from "../src/environments.js";
 import * as core from "../src/core/index.js";
 import { authorizationHeader, mergeHeaders, mergeOnlyDefinedHeaders } from "../src/core/headers.js";
+import { olderClientOptions } from "./olderClientOptions.js";
 import { jsonObject, toFishAudioError } from "../src/api/errors/toFishAudioError.js";
 import { NOTE } from "./lostNote.js";
 import {
@@ -81,8 +82,7 @@ async function before(
     query: Record<string, unknown> = {},
     operation = `/${path}`,
 ): Promise<core.WithRawResponse<unknown>> {
-    const client = new FishAudioClient(options) as unknown as { _options: FishAudioClient.Options };
-    const _options = client._options;
+    const _options = olderClientOptions(options);
     const _authHeader = authorizationHeader(requestOptions?.apiKey, _options?.apiKey);
     const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
         _options?.headers,

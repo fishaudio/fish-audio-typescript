@@ -56,10 +56,6 @@ export class SpeechToText {
         this._http = new HttpClient(_options as HttpClientOptions);
     }
 
-    protected get _options(): SpeechToText.Options {
-        return this.#options;
-    }
-
     /**
      * Transcribe an audio or video file. Sent again after 408, 429 or 5xx, but not after a lost connection or a
      * timeout before a status arrives. Audio given as a stream is read whole before the request is sent:
@@ -147,7 +143,7 @@ export class SpeechToText {
         model: string | undefined,
         callHeaders: SpeechToText.RequestOptions["headers"],
     ): () => Promise<string | null | undefined> {
-        let headers: core.Fetcher.Args["headers"] = mergeHeaders(this._options.headers, callHeaders);
+        let headers: core.Fetcher.Args["headers"] = mergeHeaders(this.#options.headers, callHeaders);
         if (model != null) {
             headers = withModelHeader(headers, model);
         }

@@ -19,6 +19,7 @@ import {
     type RealtimeConnection,
 } from "../src/index.js";
 import { startRealtimeServer, type FakeConnection, type FakeServer } from "./realtimeServer.js";
+import { sockets } from "../src/client/websocket/sockets.js";
 
 const servers: FakeServer[] = [];
 
@@ -428,10 +429,9 @@ describe("a failed realtime text-to-speech stream", () => {
             ["Hello."],
         );
         let fromWs: unknown;
-        (connection as unknown as { websocket: { on(event: "error", listener: (error: Error) => void): void } })
-            .websocket.on("error", (error) => {
-                fromWs = error;
-            });
+        sockets.get(connection)!.on("error", (error) => {
+            fromWs = error;
+        });
         const { errors, events } = await errorsOf(connection);
 
         expect(events).toEqual(["error", "close"]);

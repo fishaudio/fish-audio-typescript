@@ -55,10 +55,6 @@ export class Ivc {
         this._http = new HttpClient(_options as HttpClientOptions);
     }
 
-    protected get _options(): Ivc.Options {
-        return this.#options;
-    }
-
     /**
      * Create a voice clone and add it to your Voices. Sent again after 408, 429 or 5xx, but not after a lost
      * connection or a timeout before a status arrives. Files given as streams are read whole before the request is sent:

@@ -16,8 +16,12 @@ import { realtimeUrl } from "./realtimeUrl.js";
  * with a request header, which browsers cannot set on a WebSocket.
  */
 export class SpeechToTextWebSocket extends SpeechToText {
+    // An ES private field, as in SpeechToText: printing the client does not show the API key in it.
+    readonly #options: SpeechToText.Options;
+
     constructor(options: SpeechToText.Options = {}) {
         super(options);
+        this.#options = options;
     }
 
     /**
@@ -65,15 +69,15 @@ export class SpeechToTextWebSocket extends SpeechToText {
             connectTimeoutMs:
                 requestOptions.timeoutInSeconds != null ? requestOptions.timeoutInSeconds * 1000 : undefined,
             connect: async () => {
-                const apiKey = await core.Supplier.get(this._options.apiKey);
+                const apiKey = await core.Supplier.get(this.#options.apiKey);
                 if (!apiKey) {
                     throw new FishAudioError({ message: "API key is required" });
                 }
                 const baseUrl =
-                    (await core.Supplier.get(this._options.baseUrl)) ??
-                    (await core.Supplier.get(this._options.environment)) ??
+                    (await core.Supplier.get(this.#options.baseUrl)) ??
+                    (await core.Supplier.get(this.#options.environment)) ??
                     environments.FishAudioEnvironment.Production;
-                const headers = await handshakeHeaders(this._options.headers, requestOptions.headers, {
+                const headers = await handshakeHeaders(this.#options.headers, requestOptions.headers, {
                     Authorization: `Bearer ${apiKey}`,
                     model,
                 });

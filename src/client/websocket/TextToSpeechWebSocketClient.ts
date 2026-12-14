@@ -54,15 +54,19 @@ function nextTail(tail: string, text: string): { tail: string; ended: boolean } 
  * It will not work in browsers, Deno, or Cloudflare Workers without modifications.
  */
 export class TextToSpeechWebSocket extends TextToSpeech {
+    // An ES private field, as in TextToSpeech: printing the client does not show the API key in it.
+    readonly #options: TextToSpeech.Options;
+
     constructor(options: TextToSpeech.Options = {}) {
         super(options);
+        this.#options = options;
     }
 
     private async getWebSocketUri(): Promise<string> {
         // Get base URL from options, preferring baseUrl, then environment, then default Production
         const baseUrl =
-            (await core.Supplier.get(this._options.baseUrl)) ??
-            (await core.Supplier.get(this._options.environment)) ??
+            (await core.Supplier.get(this.#options.baseUrl)) ??
+            (await core.Supplier.get(this.#options.environment)) ??
             environments.FishAudioEnvironment.Production;
 
         return realtimeUrl(baseUrl, "v1/tts/live");
@@ -125,7 +129,7 @@ export class TextToSpeechWebSocket extends TextToSpeech {
         const connectTimeoutMs =
             requestOptions.timeoutInSeconds != null ? requestOptions.timeoutInSeconds * 1000 : undefined;
         const handshake = async () => {
-            const apiKey = await core.Supplier.get(this._options.apiKey);
+            const apiKey = await core.Supplier.get(this.#options.apiKey);
             if (!apiKey) {
                 throw new Error("API key is required");
             }
@@ -133,7 +137,7 @@ export class TextToSpeechWebSocket extends TextToSpeech {
             // The client's and the call's headers go along; a User-Agent among
             // them is appended to the SDK's own.
             const headers = withUserAgent(
-                await handshakeHeaders(this._options.headers, requestOptions.headers, {
+                await handshakeHeaders(this.#options.headers, requestOptions.headers, {
                     Authorization: `Bearer ${apiKey}`,
                     model: backend,
                 }),
