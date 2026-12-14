@@ -30,7 +30,8 @@ export class DuplexClient {
      * The SDK sends `session.start` first, reads the audio source only after
      * `session.started`, sends each chunk the source yields as one `audio` frame,
      * and by default fills gaps in your audio with silence (`silenceFill`). When
-     * the source ends, the session closes normally.
+     * the source ends, the session closes normally (the SDK waits up to 5 s for
+     * the server's close).
      *
      * @param request - The `session.start` settings; `audio.encoding` and `audio.sample_rate` are required.
      * @param audioStream - The caller's audio in the format of `request.audio`: `Buffer`, a typed array or `ArrayBuffer`
@@ -42,7 +43,10 @@ export class DuplexClient {
      * ```typescript
      * const call = client.duplex.converse({ audio: { encoding: "mulaw", sample_rate: 8000 }, turns: { eager: true } }, callerAudio);
      * for await (const event of call) {
-     *     if (event.type === "turn.committed") await call.replyText("r1", "Hello!", { last: true });
+     *     if (event.type === "turn.committed" && event.kind === "turn") {
+     *         // Not awaited: the loop keeps reading the agent's audio. Never await slow work (an LLM call) here.
+     *         call.replyText(`r${event.seq}`, "Hello!", { last: true }).catch(console.error);
+     *     }
      * }
      * ```
      */

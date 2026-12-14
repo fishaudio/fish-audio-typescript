@@ -26,7 +26,7 @@ export type DuplexLanguage = "en" | "zh" | "ja" | "es" | "pt" | "fr" | "de" | "k
 export type DuplexOwnSpeech = "natural" | "quiet";
 
 export interface DuplexAudioConfig {
-    /** The encoding of the caller's audio. */
+    /** The encoding of the caller's audio. `mulaw` is 8-bit G.711 at 8000 Hz only. */
     encoding: DuplexEncoding;
     /** The sample rate of the caller's audio. */
     sample_rate: DuplexSampleRate;
@@ -37,7 +37,7 @@ export interface DuplexAudioConfig {
 }
 
 export interface DuplexVoice {
-    /** A Fish Voice Library voice ID. */
+    /** A Fish Voice Library voice ID, 1 to 128 characters. */
     reference_id: string;
 }
 
@@ -87,11 +87,14 @@ export interface DuplexRequestOptions extends RealtimeSTTRequestOptions {
     /** Additional headers to include in the handshake. An `Authorization` here replaces the SDK's; a `model` is dropped. */
     headers?: Record<string, string | Supplier<string | null | undefined> | null | undefined>;
     /**
-     * Keeps the server's clock running when your audio source falls behind real
-     * time: after `session.started`, while the source has not ended and listening
-     * is not paused, the SDK sends silence whenever the audio sent lags real time by
-     * more than 200 ms. The server closes a session after 30 s without audio.
-     * Defaults to `true`.
+     * Fills gaps in your audio source with silence: after `session.started`, while
+     * the source has not ended and listening is not paused, the SDK sends silence
+     * whenever the audio sent lags real time by more than 200 ms. The server closes
+     * a session after 30 s without audio. The fill only fills gaps: it cannot slow
+     * a source that runs ahead of real time or repair jitter (a delay of more than
+     * 200 ms becomes added silence, and the late audio is still sent). Pace your
+     * source in real time; turn the fill off for a bursty or faster-than-real-time
+     * source, such as a file read without pacing. Defaults to `true`.
      */
     silenceFill?: boolean;
 }
@@ -99,8 +102,10 @@ export interface DuplexRequestOptions extends RealtimeSTTRequestOptions {
 export interface DuplexReplyTextOptions {
     /**
      * The `eager_id` (or `turn_id`) this reply answers. Sent only on the first frame of a
-     * `reply_id`, so passing it on every chunk is safe. An `eager_id` makes the server
-     * prepare the speech and hold it until `turn.committed` approves it.
+     * `reply_id`, so passing the same value on every chunk is safe; a different value
+     * on a later frame (or a value when the first frame had none) is refused with
+     * `DuplexError` and nothing is sent. An `eager_id` makes the server prepare the
+     * speech and hold it until `turn.committed` approves it.
      */
     for?: string;
     /** Speak the text received so far now, without ending the reply. */
@@ -306,6 +311,21 @@ export interface DuplexErrorEvent {
     lane?: string | null;
 }
 
+/**
+ * An event whose type this SDK version does not know, with its wire `type` and the
+ * whole decoded map. When a later version types it, it stops arriving as unknown:
+ * give `switch (event.type)` a default branch. `type` is the literal `"unknown"`,
+ * so the known types still narrow.
+ */
+export interface DuplexUnknownEvent {
+    type: "unknown";
+    seq: number;
+    /** The event's `type` on the wire. */
+    wire_type: string;
+    /** The whole decoded map, as the server sent it. */
+    raw: Record<string, unknown>;
+}
+
 export type DuplexEvent =
     | DuplexSessionStartedEvent
     | DuplexAudioEvent
@@ -323,4 +343,5 @@ export type DuplexEvent =
     | DuplexReplyDoneEvent
     | DuplexAgentSpeechEvent
     | DuplexSessionEndingEvent
-    | DuplexErrorEvent;
+    | DuplexErrorEvent
+    | DuplexUnknownEvent;

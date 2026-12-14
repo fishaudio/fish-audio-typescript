@@ -17,11 +17,18 @@ const DEFAULT_MAX_MESSAGE_BYTES = 131_072;
 /** How long the server may take to answer `session.start` with `session.started`. */
 const SESSION_STARTED_TIMEOUT_MS = 30_000;
 
+/**
+ * How long the SDK waits for the server's close after a fatal `error` event,
+ * and after the audio source ends (the close frame's write included). `close()`
+ * waits 1 s, the shared realtime bound. The same in all three SDKs.
+ */
+const SERVER_CLOSE_TIMEOUT_MS = 5000;
+
 /** Silence fill: how often the lag is checked, and how much lag is let be. */
 const FILL_TICK_MS = 20;
 const FILL_MAX_LAG_MS = 200;
 
-const SERVER_EVENT_TYPES: ReadonlySet<string> = new Set<DuplexEvent["type"]>([
+const SERVER_EVENT_TYPES: ReadonlySet<string> = new Set<Exclude<DuplexEvent["type"], "unknown">>([
     "session.started",
     "audio",
     "turn.eager",
@@ -102,11 +109,12 @@ export class DuplexStream implements AsyncIterableIterator<DuplexEvent> {
 
     /**
      * Sends text for the agent to speak (`reply.text`). Stream your LLM's output
-     * on one `replyId`, and end it with `last: true` (an empty text is fine).
-     * A new `replyId` replaces the reply that is speaking.
+     * on one `replyId` (1 to 64 characters), and end it with `last: true` (an empty
+     * text is fine). A new `replyId` replaces the reply that is speaking.
      *
-     * @throws {DuplexError} When the session is not open, or `text` is longer than
-     * `session.started.limits.max_text_bytes` in UTF-8 (nothing is sent; the session goes on).
+     * @throws {DuplexError} When the session is not open, `text` is longer than
+     * `session.started.limits.max_text_bytes` in UTF-8, or `options.for` differs from
+     * the first frame's (nothing is sent; the session goes on).
      */
     public replyText(replyId: string, text: string, options: DuplexReplyTextOptions = {}): Promise<void> {
         return this.#session.replyText(replyId, text, options);
@@ -117,12 +125,16 @@ export class DuplexStream implements AsyncIterableIterator<DuplexEvent> {
         return this.#session.sendMessage({ type: "reply.cancel", reply_id: replyId });
     }
 
-    /** Stops listening to the caller (`listen.pause`), for example during a transfer. Silence fill stops too. */
+    /**
+     * Stops listening to the caller (`listen.pause`), for example during a hold or
+     * transfer. Silence fill stops; your source's audio is still sent, so stop or gate
+     * it yourself if it must not transmit. While paused the server's idle limit is 300 s.
+     */
     public pauseListening(): Promise<void> {
         return this.#session.pauseListening();
     }
 
-    /** Listens to the caller again (`listen.resume`). */
+    /** Listens to the caller again (`listen.resume`). Silence fill counts from here, so a pause is never filled. */
     public resumeListening(): Promise<void> {
         return this.#session.resumeListening();
     }
@@ -149,10 +161,9 @@ class DuplexSession extends RealtimeSession<DuplexEvent> {
     /** The fatal `error` event, while the server's close is awaited. */
     #fatal: DuplexErrorEvent | undefined;
     /** The last server message, when it was an `error` event. */
-    #lastError: DuplexErrorEvent | undefined;
     #startTimer: ReturnType<typeof setTimeout> | undefined;
-    /** Every `reply_id` whose first frame was handed to the connection. */
-    readonly #replies = new Set<string>();
+    /** Each reply_id whose first frame was handed over, with the `for` that frame carried. */
+    readonly #replies = new Map<string, string | undefined>();
 
     #sourceEnded = false;
     #listenPaused = false;
@@ -190,6 +201,15 @@ class DuplexSession extends RealtimeSession<DuplexEvent> {
                 );
             }
             const first = !this.#replies.has(replyId);
+            if (!first && options.for !== undefined && options.for !== this.#replies.get(replyId)) {
+                const had = this.#replies.get(replyId);
+                return Promise.reject(
+                    this.#error(
+                        `reply_id ${JSON.stringify(replyId)} started ${had === undefined ? "without for" : `for ${JSON.stringify(had)}`}; ` +
+                            `a later frame cannot change it to ${JSON.stringify(options.for)}. Nothing was sent.`,
+                    ),
+                );
+            }
             frame = encode(
                 {
                     type: "reply.text",
@@ -205,7 +225,9 @@ class DuplexSession extends RealtimeSession<DuplexEvent> {
             return Promise.reject(this.#encodingError(error));
         }
         const sent = this.#send(frame);
-        this.#replies.add(replyId);
+        if (!this.#replies.has(replyId)) {
+            this.#replies.set(replyId, options.for);
+        }
         return sent;
     }
 
@@ -232,7 +254,8 @@ class DuplexSession extends RealtimeSession<DuplexEvent> {
 
     resumeListening(): Promise<void> {
         const sent = this.sendMessage({ type: "listen.resume" });
-        if (this.#canSend()) {
+        if (this.#canSend() && this.#listenPaused) {
+            // A new baseline only when listening was paused: a pause is never filled afterwards.
             this.#listenPaused = false;
             this.#resetFillCount();
         }
@@ -289,8 +312,6 @@ class DuplexSession extends RealtimeSession<DuplexEvent> {
     }
 
     protected decode(frame: Uint8Array): DuplexEvent | undefined {
-        // Whatever this frame is, it is now the last message from the server.
-        this.#lastError = undefined;
         let message: unknown;
         try {
             message = decode(frame);
@@ -301,8 +322,12 @@ class DuplexSession extends RealtimeSession<DuplexEvent> {
             return undefined;
         }
         const type = (message as { type?: unknown }).type;
-        if (typeof type !== "string" || !SERVER_EVENT_TYPES.has(type)) {
+        if (typeof type !== "string") {
             return undefined;
+        }
+        if (!SERVER_EVENT_TYPES.has(type)) {
+            const raw = message as Record<string, unknown>;
+            return { type: "unknown", wire_type: type, raw, seq: raw.seq as number };
         }
         return message as DuplexEvent;
     }
@@ -318,7 +343,6 @@ class DuplexSession extends RealtimeSession<DuplexEvent> {
                 return;
             case "error":
                 if (event.recoverable === true) {
-                    this.#lastError = event;
                     this.push(event);
                 } else {
                     // The server closes next, and its close code completes the
@@ -326,7 +350,7 @@ class DuplexSession extends RealtimeSession<DuplexEvent> {
                     this.#fatal = event;
                     this.#stopFill();
                     this.stopSending();
-                    this.waitForServerClose();
+                    this.waitForServerClose(SERVER_CLOSE_TIMEOUT_MS);
                 }
                 return;
             default:
@@ -375,17 +399,16 @@ class DuplexSession extends RealtimeSession<DuplexEvent> {
             );
             return;
         }
-        if (droppedByClient || code === 1000) {
+        if (droppedByClient || (code === 1000 && this.#started)) {
             // A close the server ended with 1000, or a close of ours the server did not answer in time.
             this.end();
             return;
         }
-        const last = this.#lastError;
+        // Any other code, or any close before session.started (1000 included).
+        // Only a fatal error event, handled above, gives code and recoverable.
         this.end(
             new DuplexError({
-                message: last?.message ?? (reason || `The connection closed unexpectedly (code ${code}).`),
-                code: last?.code,
-                recoverable: last?.recoverable,
+                message: reason || `The connection closed unexpectedly (code ${code}).`,
                 closeCode: code,
                 sessionId: this.#sessionId,
                 rawResponse: this.rawResponse,
@@ -426,7 +449,7 @@ class DuplexSession extends RealtimeSession<DuplexEvent> {
         // The end of the call: close, and read what the server sends until it closes.
         this.#sourceEnded = true;
         this.#stopFill();
-        this.closeConnection();
+        this.closeConnection(SERVER_CLOSE_TIMEOUT_MS);
     }
 
     protected serverFailurePending(): boolean {

@@ -6,9 +6,11 @@ import { decode, encode } from "@msgpack/msgpack";
 import { getEventListeners } from "node:events";
 import { createServer, type Server } from "node:net";
 import type { AddressInfo } from "node:net";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, expectTypeOf, it, vi } from "vitest";
 import {
     DuplexError,
+    type DuplexAudioEvent,
+    type DuplexUnknownEvent,
     FishAudioClient,
     ForbiddenError,
     PaymentRequiredError,
@@ -305,6 +307,51 @@ describe("duplex session start", () => {
         expect(connection.url).toBe("/v1/duplex/converse");
     });
 
+    it("listed values are checked only in python", async () => {
+        // TypeScript checks no values: mulaw at 16000 is sent as given, and the server decides.
+        const server = await serve(async (connection) => {
+            await connection.next();
+            connection.socket.close(1000);
+        });
+        await run(converse(server, new Source(), { audio: { encoding: "mulaw", sample_rate: 16000 }, language: "xx" } as unknown as DuplexRequest));
+        expect(server.connections[0]!.received[0]).toEqual({
+            type: "session.start",
+            audio: { encoding: "mulaw", sample_rate: 16000 },
+            language: "xx",
+        });
+    });
+
+    it("close before session started is an error", async () => {
+        for (const code of [1000, 4400]) {
+            const server = await serve(async (connection) => {
+                await connection.next();
+                connection.socket.close(code);
+            });
+            const { events, error } = await run(converse(server, new Source()));
+            expect(events).toEqual([]);
+            expect(error).toBeInstanceOf(DuplexError);
+            expect(error).toMatchObject({ closeCode: code, code: undefined });
+        }
+
+        // The caller's own close or cancellation before it: no error.
+        const slow = await serve(async (connection) => {
+            await connection.next();
+        });
+        const closed = converse(slow, new Source());
+        const reading = run(closed);
+        await until(() => slow.connections[0]?.received.length === 1);
+        await closed.close();
+        expect((await reading).error).toBeUndefined();
+
+        const controller = new AbortController();
+        const reason = new Error("stop");
+        const cancelled = run(converse(slow, new Source(), PCM16, { abortSignal: controller.signal }));
+        await until(() => slow.connections[1]?.received.length === 1);
+        controller.abort(reason);
+        expect((await cancelled).error).toBe(reason);
+        expect((await cancelled).error).not.toBeInstanceOf(DuplexError);
+    });
+
     it("missing audio format is refused before connecting", async () => {
         const server = await serve(() => {});
         for (const request of [
@@ -413,13 +460,18 @@ describe("duplex sending", () => {
         // A first frame refused locally does not count as the first.
         await expect(stream.replyText("r2", "far too long text", { for: "e_02" })).rejects.toBeInstanceOf(DuplexError);
         await stream.replyText("r2", "Three. ", { for: "e_02" });
+        // A different `for` on a later frame, or one where the first frame had none: refused, nothing sent.
+        await expect(stream.replyText("r2", "Four. ", { for: "e_03" })).rejects.toThrow(DuplexError);
+        await stream.replyText("r3", "Five. ");
+        await expect(stream.replyText("r3", "Six. ", { for: "e_04" })).rejects.toThrow(DuplexError);
         await stream.replyText("r2", "", { for: "e_02", last: true });
         const connection = server.connections[0]!;
-        await until(() => connection.received.length === 5);
+        await until(() => connection.received.length === 6);
         expect(connection.received.slice(1)).toEqual([
             { type: "reply.text", reply_id: "r1", text: "One. ", for: "e_01" },
             { type: "reply.text", reply_id: "r1", text: "Two. " },
             { type: "reply.text", reply_id: "r2", text: "Three. ", for: "e_02" },
+            { type: "reply.text", reply_id: "r3", text: "Five. " },
             { type: "reply.text", reply_id: "r2", text: "", last: true },
         ]);
         await stream.close();
@@ -594,11 +646,50 @@ describe("duplex events", () => {
         expect(error.lane).toBeUndefined();
     });
 
-    it("unknown types and text frames are skipped", async () => {
+    it("unknown event type is yielded as unknown", async () => {
         const server = await serve(async (connection) => {
             await connection.next();
             connection.send(STARTED);
-            connection.send({ type: "turn.something_new", x: 1 });
+            connection.send({ type: "turn.something_new", x: 1, nested: { y: [1, 2] } });
+            connection.send({ type: "session.ending", in_s: 30 });
+            connection.socket.close(1000);
+        });
+        const { events, error } = await run(converse(server, new Source()));
+        expect(error).toBeUndefined();
+        expect(events).toEqual([
+            { seq: 0, ...STARTED },
+            {
+                type: "unknown",
+                seq: 1,
+                wire_type: "turn.something_new",
+                raw: { seq: 1, type: "turn.something_new", x: 1, nested: { y: [1, 2] } },
+            },
+            { seq: 2, type: "session.ending", in_s: 30 },
+        ]);
+
+        // Type level: `switch (event.type)` still narrows the known types.
+        const handle = (event: DuplexEvent): string => {
+            switch (event.type) {
+                case "audio":
+                    expectTypeOf(event).toEqualTypeOf<DuplexAudioEvent>();
+                    return "audio";
+                case "turn.committed":
+                    expectTypeOf(event.text).toEqualTypeOf<string>();
+                    return event.text;
+                case "unknown":
+                    expectTypeOf(event).toEqualTypeOf<DuplexUnknownEvent>();
+                    return event.wire_type;
+                default:
+                    return event.type;
+            }
+        };
+        expect(events.map(handle)).toEqual(["session.started", "turn.something_new", "session.ending"]);
+    });
+
+    it("text and non map frames are skipped", async () => {
+        const server = await serve(async (connection) => {
+            await connection.next();
+            connection.send(STARTED);
             connection.socket.send("a text frame", { binary: false });
             connection.socket.send(encode([1, 2, 3]));
             connection.socket.send(encode(42));
@@ -688,6 +779,8 @@ describe("duplex errors", () => {
             await connection.until("audio");
             connection.send({ type: "error", code: "asr_failed", message: "ASR lost", recoverable: false });
             const mark = connection.received.length;
+            // Within the 5 s wait, and later than a 1 s wait would allow.
+            await sleep(1500);
             connection.send({ type: "reply.done", reply_id: "r1", status: "failed", heard_text: "", unheard_text: "Hi", heard_chars: 0, basis: "estimated" });
             await sleep(300);
             afterFatal = connection.received.length - mark;
@@ -701,6 +794,16 @@ describe("duplex errors", () => {
         expect(afterFatal).toBe(0);
         expect(source.returns).toBe(1);
 
+        // A fatal error event, then a close with 1000: still the error.
+        const closesNormally = await serve(async (connection) => {
+            await accept(connection);
+            connection.send({ type: "error", code: "internal", message: "boom", recoverable: false });
+            connection.socket.close(1000);
+        });
+        const normal = await run(converse(closesNormally, new Source()));
+        expect(normal.error).toBeInstanceOf(DuplexError);
+        expect(normal.error).toMatchObject({ code: "internal", recoverable: false, closeCode: 1000 });
+
         // The wait for the close runs out.
         const neverCloses = await serve(async (connection) => {
             await accept(connection);
@@ -709,8 +812,10 @@ describe("duplex errors", () => {
         const startedAt = performance.now();
         const never = await run(converse(neverCloses, new Source()));
         expect(never.error).toMatchObject({ code: "internal", closeCode: undefined });
-        expect(performance.now() - startedAt).toBeLessThan(3000);
-    });
+        const waited = performance.now() - startedAt;
+        expect(waited).toBeGreaterThan(4900);
+        expect(waited).toBeLessThan(7000);
+    }, 20_000);
 
     it("close codes", async () => {
         const codes = [1002, 4400, 1009, 1012, 4002, 4408, 4409, 4413, 4429, 4500, 4999];
@@ -730,24 +835,19 @@ describe("duplex errors", () => {
             );
         }
 
-        // When the last message before the close was an error event, it explains the close.
-        const explained = await serve(async (connection) => {
-            await accept(connection);
-            connection.send({ type: "error", code: "server_busy", message: "busy", recoverable: true });
-            connection.socket.close(4429);
-        });
-        const { events, error } = await run(converse(explained, new Source()));
-        expect(events.map((e) => e.type)).toEqual(["session.started", "error"]);
-        expect(error).toMatchObject({ code: "server_busy", message: "busy", recoverable: true, closeCode: 4429 });
+    });
 
-        // An error event that is not the last message does not.
-        const earlier = await serve(async (connection) => {
+    it("recoverable error before close is not the cause", async () => {
+        const server = await serve(async (connection) => {
             await accept(connection);
             connection.send({ type: "error", code: "invalid_message", message: "bad", recoverable: true });
-            connection.send({ type: "session.ending", in_s: 30 });
-            connection.socket.close(4500);
+            connection.socket.close(4002);
         });
-        expect((await run(converse(earlier, new Source()))).error).toMatchObject({ code: undefined, closeCode: 4500 });
+        const { events, error } = await run(converse(server, new Source()));
+        expect(events.map((e) => e.type)).toEqual(["session.started", "error"]);
+        expect(error).toBeInstanceOf(DuplexError);
+        expect(error).toMatchObject({ closeCode: 4002, code: undefined, recoverable: undefined });
+        expect((error as Error).message).toBe("The connection closed unexpectedly (code 4002).");
     });
 
     it("connection lost", async () => {
@@ -843,7 +943,6 @@ describe("duplex ending", () => {
         // A server that never answers the close: dropped after the bound, still a normal end.
         const silent = await serve(async (connection) => {
             await accept(connection);
-            await connection.until("audio");
             connection.socket.pause();
         });
         const quiet = new Source();
@@ -851,8 +950,10 @@ describe("duplex ending", () => {
         quiet.end();
         const startedAt = performance.now();
         expect((await run(converse(silent, quiet))).error).toBeUndefined();
-        expect(performance.now() - startedAt).toBeLessThan(3000);
-    });
+        const waited = performance.now() - startedAt;
+        expect(waited).toBeGreaterThan(4900);
+        expect(waited).toBeLessThan(7000);
+    }, 20_000);
 
     it("end of source with a full event buffer keeps the server's close code", async () => {
         const source = new Source();
@@ -870,13 +971,13 @@ describe("duplex ending", () => {
         await stream.next();
         await sleep(300);
         source.end();
-        // Still not reading, past the SDK's one-second bound on the closing handshake.
-        await sleep(1500);
+        // Still not reading, past the SDK's 5 s bound on the closing handshake.
+        await sleep(5500);
         const { events, error } = await run(stream);
         expect(events).toHaveLength(300);
         expect(error).toBeInstanceOf(DuplexError);
         expect(error).toMatchObject({ closeCode: 4413 });
-    });
+    }, 20_000);
 
     it("a close code that arrived is kept when the SDK cuts a slow close", async () => {
         const source = new Source();
@@ -894,7 +995,7 @@ describe("duplex ending", () => {
         const { error } = await run(converse(server, source, PCM16, { silenceFill: false }));
         expect(error).toBeInstanceOf(DuplexError);
         expect(error).toMatchObject({ closeCode: 1012 });
-    });
+    }, 20_000);
 
     it("close drops unread events", async () => {
         const server = await serve(async (connection) => {
@@ -916,6 +1017,27 @@ describe("duplex ending", () => {
         const pending = waiting.next();
         await waiting.close();
         await expect(pending).resolves.toEqual({ done: true, value: undefined });
+
+        // A server that never answers the close: close() returns after at most 1 s.
+        const deaf = await serve(async (connection) => {
+            await accept(connection);
+            connection.socket.pause();
+        });
+        const unanswered = converse(deaf, new Source());
+        await unanswered.next();
+        const startedAt = performance.now();
+        await unanswered.close();
+        expect(performance.now() - startedAt).toBeLessThan(1500);
+
+        // Also while the SDK waits up to 5 s for the close after the source ended.
+        const ended = new Source();
+        const ending = converse(deaf, ended);
+        await ending.next();
+        ended.end();
+        await sleep(100);
+        const closedAt = performance.now();
+        await ending.close();
+        expect(performance.now() - closedAt).toBeLessThan(1500);
     });
 
     it("leaving the loop closes", async () => {
@@ -1001,7 +1123,7 @@ describe("duplex ending", () => {
         });
         startedAt = performance.now();
         expect((await run(converse(deaf, [new Uint8Array(640)]))).error).toBeUndefined();
-        expect(performance.now() - startedAt).toBeLessThan(2500);
+        expect(performance.now() - startedAt).toBeLessThan(6500);
 
         // On the server's own close: it sends its close frame and never reads the answer.
         const closes = await serve(async (connection) => {
@@ -1015,7 +1137,7 @@ describe("duplex ending", () => {
         startedAt = performance.now();
         await closing.close();
         expect(performance.now() - startedAt).toBeLessThan(2500);
-    });
+    }, 20_000);
 
     it("close stops the source, which is not read again", async () => {
         // The server stops reading, so a write of the source's audio is pending when
@@ -1300,12 +1422,15 @@ describe("duplex silence fill", () => {
         const server = await serve(async (connection) => {
             await accept(connection);
         });
-        const stream = converse(server, new Source());
+        const source = new Source();
+        const stream = converse(server, source);
         await stream.next();
         const connection = server.connections[0]!;
         const paused = stream.pauseListening();
         block(400);
         await paused;
+        // The caller's audio is still forwarded while paused.
+        source.push(new Uint8Array(640).fill(7));
         await sleep(200);
         const resumedAt = performance.now();
         await stream.resumeListening();
@@ -1315,16 +1440,24 @@ describe("duplex silence fill", () => {
             if (message.type === "audio") recorded.push({ at: performance.now(), ms: message.data.byteLength / 32 });
         });
         await until(() => recorded.length >= 3);
+        const afterResume = recorded.slice();
+
+        // A resume while listening sets no new baseline: the lag built up meanwhile is still filled.
+        block(400);
+        await stream.resumeListening();
+        const mark = recorded.length;
+        await until(() => recorded.length > mark);
+        expect(recorded[mark]!.ms).toBe(100);
         await stream.close();
 
-        const types = connection.received.map((m) => m.type);
-        const pauseAt = types.indexOf("listen.pause");
-        const resumeAt = types.indexOf("listen.resume");
-        // Nothing between the pause and the resume.
-        expect(types.slice(pauseAt + 1, resumeAt)).toEqual([]);
+        const received = connection.received;
+        const pauseAt = received.findIndex((m) => m.type === "listen.pause");
+        const resumeAt = received.findIndex((m) => m.type === "listen.resume");
+        // Between the pause and the resume: the source's chunk, and no fill.
+        expect(received.slice(pauseAt + 1, resumeAt)).toEqual([{ type: "audio", data: new Uint8Array(640).fill(7) }]);
         // After the resume, only what real time since then calls for: the pause is never filled.
         let sum = 0;
-        for (const { at, ms } of recorded) {
+        for (const { at, ms } of afterResume) {
             sum += ms;
             expect(sum).toBeLessThanOrEqual(at - resumedAt - 180);
         }

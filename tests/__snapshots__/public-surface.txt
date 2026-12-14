@@ -112,7 +112,7 @@ interface DuplexErrorEvent
   seq: number
   type: "error"
 
-type DuplexEvent = DuplexAgentSpeechEvent | DuplexAudioEvent | DuplexErrorEvent | DuplexReplyDoneEvent | DuplexReplyInterruptedEvent | DuplexReplyProgressEvent | DuplexReplyStartedEvent | DuplexSessionEndingEvent | DuplexSessionStartedEvent | DuplexTurnBackchannelEvent | DuplexTurnCommittedEvent | DuplexTurnDroppedEvent | DuplexTurnEagerEvent | DuplexTurnInterimEvent | DuplexTurnResumedEvent | DuplexTurnSpeechEndedEvent | DuplexTurnSpeechStartedEvent
+type DuplexEvent = DuplexAgentSpeechEvent | DuplexAudioEvent | DuplexErrorEvent | DuplexReplyDoneEvent | DuplexReplyInterruptedEvent | DuplexReplyProgressEvent | DuplexReplyStartedEvent | DuplexSessionEndingEvent | DuplexSessionStartedEvent | DuplexTurnBackchannelEvent | DuplexTurnCommittedEvent | DuplexTurnDroppedEvent | DuplexTurnEagerEvent | DuplexTurnInterimEvent | DuplexTurnResumedEvent | DuplexTurnSpeechEndedEvent | DuplexTurnSpeechStartedEvent | DuplexUnknownEvent
 
 type DuplexLanguage = "de" | "en" | "es" | "fr" | "ja" | "ko" | "pt" | "zh"
 
@@ -288,6 +288,12 @@ interface DuplexTurns
   eager?: boolean
   interim?: boolean
   speech_started?: boolean
+
+interface DuplexUnknownEvent
+  raw: Record<string, unknown>
+  seq: number
+  type: "unknown"
+  wire_type: string
 
 interface DuplexVoice
   reference_id: string

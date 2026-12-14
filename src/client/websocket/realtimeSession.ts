@@ -57,6 +57,7 @@ export abstract class RealtimeSession<E> {
     #rawResponse: RawResponse | undefined;
     #paused = false;
     #closeTimer: ReturnType<typeof setTimeout> | undefined;
+    #closeDeadline: number | undefined;
     #openTimer: ReturnType<typeof setTimeout> | undefined;
     #droppedByClient = false;
     #sendingStopped = false;
@@ -249,12 +250,12 @@ export abstract class RealtimeSession<E> {
 
     /**
      * The server will close next and its close code completes what it reported:
-     * keep reading until it does, for at most the close timeout.
+     * keep reading until it does, for at most `timeoutMs`.
      */
-    protected waitForServerClose(): void {
+    protected waitForServerClose(timeoutMs = CLOSE_TIMEOUT_MS): void {
         this.#closing = true;
         this.#resumeReading();
-        this.#dropAfterTimeout();
+        this.#dropAfterTimeout(timeoutMs);
     }
 
     /**
@@ -300,7 +301,7 @@ export abstract class RealtimeSession<E> {
      * finish the closing handshake in time. Events keep arriving until it is
      * closed, unless the session has ended.
      */
-    protected closeConnection(): void {
+    protected closeConnection(timeoutMs = CLOSE_TIMEOUT_MS): void {
         const websocket = this.#websocket;
         if (websocket === undefined) {
             return;
@@ -311,10 +312,13 @@ export abstract class RealtimeSession<E> {
             websocket.terminate();
         } else if (websocket.readyState === WebSocket.OPEN) {
             websocket.close(1000);
-            this.#dropAfterTimeout();
-        } else if (websocket.readyState === WebSocket.CLOSING && this.#closeTimer === undefined) {
-            // The server began the close: the closing handshake gets the same bound.
-            this.#dropAfterTimeout();
+            this.#dropAfterTimeout(timeoutMs);
+        } else if (
+            websocket.readyState === WebSocket.CLOSING &&
+            (this.#closeDeadline === undefined || performance.now() + timeoutMs < this.#closeDeadline)
+        ) {
+            // A close already under way (the server's, or ours with a longer bound) gets this bound too.
+            this.#dropAfterTimeout(timeoutMs);
         }
     }
 
@@ -484,12 +488,13 @@ export abstract class RealtimeSession<E> {
     }
 
     /** Drops the connection if the closing handshake does not finish in time. */
-    #dropAfterTimeout(): void {
+    #dropAfterTimeout(timeoutMs: number): void {
         clearTimeout(this.#closeTimer);
+        this.#closeDeadline = performance.now() + timeoutMs;
         this.#closeTimer = setTimeout(() => {
             this.#droppedByClient = true;
             this.#websocket?.terminate();
-        }, CLOSE_TIMEOUT_MS);
+        }, timeoutMs);
     }
 
     // ----- the audio source ------------------------------------------------
