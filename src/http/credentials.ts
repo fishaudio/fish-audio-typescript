@@ -89,16 +89,19 @@ export function unlisted(owner: object, ...names: string[]): void {
 }
 
 /**
- * What a client, a resource or the HTTP core shows when printed: where it sends (`baseUrl` or
- * `environment` when given as a string), never the key or headers. No getter is read.
+ * What a client, a resource or the HTTP core shows when printed: where it sends (the origin and
+ * path of `baseUrl` or `environment` when given as a string URL), never the key, headers or a
+ * URL's query. No getter is read.
  */
 export function printable(options: unknown): Record<string, string> {
     const shown: Record<string, string> = {};
     if (typeof options === "object" && options !== null) {
         for (const name of ["baseUrl", "environment"]) {
             const value = Object.getOwnPropertyDescriptor(options, name)?.value;
-            if (typeof value === "string") {
-                shown[name] = value;
+            const url = typeof value === "string" && URL.canParse(value) ? new URL(value) : undefined;
+            if (url !== undefined) {
+                // Origin and path only: a query or user info could carry a key.
+                shown[name] = `${url.origin}${url.pathname === "/" && !value.endsWith("/") ? "" : url.pathname}`;
             }
         }
     }

@@ -68,6 +68,10 @@ describe("printing the client", () => {
         expect(strings.filter((text) => text.includes(KEY) || text.includes(AUTH))).toEqual([]);
         expect(JSON.stringify(new FishAudioClient({ apiKey: KEY, baseUrl: "https://example.test" }))).toBe('{"baseUrl":"https://example.test"}');
         expect(inspect(client.voices)).toBe("Voices {}");
+        // A key in the base URL's query is not shown either.
+        expect(inspect(new FishAudioClient({ apiKey: KEY, baseUrl: `https://example.test/v1?key=${KEY}` }), { depth: 0 })).toBe(
+            "FishAudioClient { baseUrl: 'https://example.test/v1' }",
+        );
     });
 
     it("never shows the API key for a realtime connection, while it opens, while a refusal arrives, and after", async () => {
