@@ -55,7 +55,8 @@ export declare namespace FishAudioClient {
 }
 
 export class FishAudioClient {
-    protected readonly _options: FishAudioClient.Options;
+    // An ES private field: console.log, util.inspect and JSON.stringify do not show it, nor the API key in it.
+    readonly #options: FishAudioClient.Options;
     protected _textToSpeech: TextToSpeechWebSocket | undefined;
     protected _voices: Voices | undefined;
     protected _speechToText: SpeechToTextWebSocket | undefined;
@@ -72,7 +73,7 @@ export class FishAudioClient {
             });
         }
         _options.apiKey = apiKey;
-        this._options = {
+        this.#options = {
             ..._options,
             // User-Agent is added to every request and handshake by withUserAgent();
             // a User-Agent in these headers is appended to it.
@@ -81,6 +82,10 @@ export class FishAudioClient {
                 _options?.headers,
             ),
         };
+    }
+
+    protected get _options(): FishAudioClient.Options {
+        return this.#options;
     }
 
     public get textToSpeech(): TextToSpeechWebSocket {

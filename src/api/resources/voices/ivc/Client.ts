@@ -44,14 +44,19 @@ export declare namespace Ivc {
 }
 
 export class Ivc {
-    protected readonly _options: Ivc.Options;
+    // An ES private field: console.log, util.inspect and JSON.stringify do not show it, nor the API key in it.
+    readonly #options: Ivc.Options;
     private readonly _http: HttpClient;
 
     constructor(_options: Ivc.Options = {}) {
-        this._options = _options;
+        this.#options = _options;
         handleRejectionsLater(_options.headers, _options.apiKey);
         // The client passes all its options, so its timeoutInSeconds and maxRetries apply here.
         this._http = new HttpClient(_options as HttpClientOptions);
+    }
+
+    protected get _options(): Ivc.Options {
+        return this.#options;
     }
 
     /**

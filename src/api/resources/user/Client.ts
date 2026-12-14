@@ -41,14 +41,19 @@ export declare namespace User {
 }
 
 export class User {
-    protected readonly _options: User.Options;
+    // An ES private field: console.log, util.inspect and JSON.stringify do not show it, nor the API key in it.
+    readonly #options: User.Options;
     private readonly _http: HttpClient;
 
     constructor(_options: User.Options = {}) {
-        this._options = _options;
+        this.#options = _options;
         handleRejectionsLater(_options.headers, _options.apiKey);
         // The client passes all its options, so its timeoutInSeconds and maxRetries apply here.
         this._http = new HttpClient(_options as HttpClientOptions);
+    }
+
+    protected get _options(): User.Options {
+        return this.#options;
     }
 
     /**

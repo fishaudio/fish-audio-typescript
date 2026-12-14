@@ -69,14 +69,19 @@ export declare namespace TextToSpeech {
 }
 
 export class TextToSpeech {
-    protected readonly _options: TextToSpeech.Options;
+    // An ES private field: console.log, util.inspect and JSON.stringify do not show it, nor the API key in it.
+    readonly #options: TextToSpeech.Options;
     private readonly _http: HttpClient;
 
     constructor(_options: TextToSpeech.Options = {}) {
-        this._options = _options;
+        this.#options = _options;
         handleRejectionsLater(_options.headers, _options.apiKey);
         // The client passes all its options, so its timeoutInSeconds and maxRetries apply here.
         this._http = new HttpClient(_options as HttpClientOptions);
+    }
+
+    protected get _options(): TextToSpeech.Options {
+        return this.#options;
     }
 
     /**
