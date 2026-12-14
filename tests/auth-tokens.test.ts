@@ -108,6 +108,23 @@ describe("client.auth.tokens.create", () => {
         expect(inspect(client.auth, { depth: 10, showHidden: true })).not.toContain("sk-fish-parent");
     });
 
+    it("reads only own properties: a token or credential on Object.prototype changes nothing", async () => {
+        const proto = Object.prototype as Record<string, unknown>;
+        proto.token = SECRET;
+        proto.credential = "token";
+        try {
+            fetchMock.mockResolvedValueOnce(json(201, {}));
+            const error = await client.auth.tokens.create({ scopes: ["stt:write"] }).catch((e: unknown) => e);
+            expect((error as FishAudioError).message).toBe('POST /v1/auth/tokens answered 201 with no "token".');
+            // Another operation of the shared core, whose answer has no token.
+            fetchMock.mockResolvedValueOnce(json(200, { session_id: "s" }));
+            await expect(client.agents.sessions.get("s")).resolves.toMatchObject({ session_id: "s" });
+        } finally {
+            delete proto.token;
+            delete proto.credential;
+        }
+    });
+
     const { token: _omitted, ...withoutToken } = MINTED;
     it.each([
         ["a null token", () => json(201, { ...MINTED, token: null }), 'no "token"'],

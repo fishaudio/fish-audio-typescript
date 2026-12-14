@@ -112,7 +112,9 @@ export class HttpClient {
         notModified = false,
     ): Promise<WithRawResponse<T>> {
         const { rawResponse, body } = await this.send(operation, options);
-        if (notModified && rawResponse.status === 304 && operation.credential === undefined) {
+        // Own properties only, here and below: a value on Object.prototype is not the operation's or the API's.
+        const credential = Object.prototype.hasOwnProperty.call(operation, "credential") ? operation.credential : undefined;
+        if (notModified && rawResponse.status === 304 && credential === undefined) {
             return { data: undefined as T, rawResponse };
         }
         const text = decode(body);
@@ -126,13 +128,13 @@ export class HttpClient {
         if (operation.noContent && (text === "" || data !== undefined)) {
             return { data: undefined as T, rawResponse };
         }
-        const credential = operation.credential;
         if (typeof data !== "object" || data === null || Array.isArray(data)) {
             const shown = credential !== undefined ? undefined : data === undefined ? text : data;
             throw unexpected(operation, "a body that is not a JSON object", rawResponse, shown);
         }
         if (credential !== undefined) {
-            const value = (data as Record<string, unknown>)[credential];
+            const own = Object.prototype.hasOwnProperty.call(data, credential);
+            const value = own ? (data as Record<string, unknown>)[credential] : undefined;
             if (typeof value !== "string" || value === "") {
                 throw unexpected(operation, `no "${credential}"`, rawResponse, undefined);
             }
