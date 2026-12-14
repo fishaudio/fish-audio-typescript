@@ -58,7 +58,8 @@ import { FishAudioClient } from "fish-audio";
 
 const fishAudio = new FishAudioClient(); // FISH_API_KEY: a Scoped key with tokens:mint and stt:write
 
-export async function fishToken(userId: string): Promise<{ token: string }> {
+// Your endpoint returns this as JSON.
+export async function fishToken(userId: string): Promise<{ token: string; expires_at: string }> {
     const minted = await fishAudio.auth.tokens.create({
         scopes: ["stt:write"],
         ttl_seconds: 60,
@@ -68,7 +69,7 @@ export async function fishToken(userId: string): Promise<{ token: string }> {
         allowed_origins: ["https://app.example.com"],
         end_user_id: userId,
     });
-    return { token: minted.token };
+    return { token: minted.token, expires_at: minted.expires_at };
 }
 ```
 
@@ -76,11 +77,13 @@ The page then opens realtime speech-to-text with the token:
 
 <!-- example: skip runs in a browser and fetches a token from your own backend -->
 ```javascript
-const { token } = await fetch("/api/fish-token", { method: "POST" }).then((r) => r.json());
+const res = await fetch("/api/fish-token", { method: "POST" });
+if (!res.ok) throw new Error(`No token: HTTP ${res.status}`);
+const { token } = await res.json();
 const ws = new WebSocket("wss://api.fish.audio/v1/asr/realtime?model=transcribe-stream-2", ["bearer", token]);
 ```
 
-Mint a new token for every connection and every retry: the first request spends the token, also when it then fails with a 429 or 5xx. The browser side, the close codes and the errors are in [One-Time Tokens](https://docs.fish.audio/developer-guide/getting-started/ephemeral-tokens). `console.log` of the result hides the token; `minted.token` holds it, and `.withRawResponse()` also gives the response headers.
+Mint a new token for every connection and every retry: the first request spends the token, also when it then fails with a 429 or 5xx. A mint whose answer was lost cannot be looked up: mint a new token; the lost one expires unused. A client made with a token as `apiKey` sends a failed HTTP call again by default, with the spent token: give it `maxRetries: 0`. The realtime clients of this SDK run on Node.js only; in a browser, open the WebSocket as above. The browser side, the close codes and the errors are in [One-Time Tokens](https://docs.fish.audio/developer-guide/getting-started/ephemeral-tokens). In Node.js, `console.log` of the result hides the token (a browser console shows it); `minted.token` holds it, and `.withRawResponse()` also gives the response headers.
 
 ### Text to Speech
 

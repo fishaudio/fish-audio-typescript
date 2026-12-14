@@ -38,7 +38,7 @@ export interface RequestOptions {
     bodyParams?: Record<string, unknown> | undefined;
     /**
      * Another name for `bodyParams`, the one the ElevenLabs SDK uses, except that a GET or HEAD ignores it and
-     * a JSON array body is sent unchanged. Pass one of the two. Only `client.agents` and `client.request()`
+     * a JSON array body is sent unchanged. Pass one of the two. Only `client.agents`, `client.auth` and `client.request()`
      * take `bodyParams`; the other calls take only this name.
      */
     additionalBodyParameters?: Record<string, unknown> | undefined;

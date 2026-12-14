@@ -51,7 +51,7 @@ export class Tokens {
      * connects to Fish Audio without your API key. Call it on your server, with a
      * Scoped API key that has `tokens:mint` and every scope in `scopes`; a Classic key
      * gets a `ForbiddenError` (403, `classic_key_cannot_mint`). Each token works for one
-     * request or one WebSocket connection. Sent once: never sent again.
+     * request or one WebSocket connection. The SDK never sends it again.
      * `.withRawResponse()` also gives the response headers.
      *
      * @example
