@@ -1,4 +1,5 @@
 import { SpeechToText } from "../../api/resources/speechToText/Client.js";
+import { held } from "../../http/credentials.js";
 import * as core from "../../core/index.js";
 import * as environments from "../../environments.js";
 import { withUserAgent } from "../../core/userAgent.js";
@@ -65,15 +66,15 @@ export class SpeechToTextWebSocket extends SpeechToText {
             connectTimeoutMs:
                 requestOptions.timeoutInSeconds != null ? requestOptions.timeoutInSeconds * 1000 : undefined,
             connect: async () => {
-                const apiKey = await core.Supplier.get(this._options.apiKey);
+                const apiKey = await core.Supplier.get(held<SpeechToText.Options>(this).apiKey);
                 if (!apiKey) {
                     throw new FishAudioError({ message: "API key is required" });
                 }
                 const baseUrl =
-                    (await core.Supplier.get(this._options.baseUrl)) ??
-                    (await core.Supplier.get(this._options.environment)) ??
+                    (await core.Supplier.get(held<SpeechToText.Options>(this).baseUrl)) ??
+                    (await core.Supplier.get(held<SpeechToText.Options>(this).environment)) ??
                     environments.FishAudioEnvironment.Production;
-                const headers = await handshakeHeaders(this._options.headers, requestOptions.headers, {
+                const headers = await handshakeHeaders(held<SpeechToText.Options>(this).headers, requestOptions.headers, {
                     Authorization: `Bearer ${apiKey}`,
                     model,
                 });

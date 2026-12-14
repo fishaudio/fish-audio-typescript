@@ -22,6 +22,7 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as environments from "../src/environments.js";
+import { held } from "../src/http/credentials.js";
 import * as core from "../src/core/index.js";
 import { authorizationHeader, handleRejectionsLater, mergeHeaders, mergeOnlyDefinedHeaders } from "../src/core/headers.js";
 import { jsonObject, toFishAudioError } from "../src/api/errors/toFishAudioError.js";
@@ -93,7 +94,8 @@ type Options = FishAudioClient.RequestOptions & { additionalBodyParameters?: Rec
 type Raw = core.WithRawResponse<unknown>;
 
 function mainOptions(clientOptions: FishAudioClient.Options): FishAudioClient.Options {
-    return (new FishAudioClient(clientOptions) as unknown as { _options: FishAudioClient.Options })._options;
+    // What the client holds: the options the older calls read from it.
+    return held<FishAudioClient.Options>(new FishAudioClient(clientOptions));
 }
 
 async function mainUrl(options: FishAudioClient.Options, path: string): Promise<string> {

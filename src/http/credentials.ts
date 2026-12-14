@@ -74,8 +74,6 @@ function hide(node: object, key: string): void {
     keys.add(key);
 }
 
-const hiddenReaders = new WeakSet<object>();
-
 /**
  * `value` kept in a function's closure, for an object the SDK owns that a developer may print or
  * wrap in a `Proxy` (the client, its resources, a realtime connection): `console.log`,
@@ -83,73 +81,61 @@ const hiddenReaders = new WeakSet<object>();
  * `value` (`util.inspect` shows `**********`), and reading it needs no `this`.
  */
 export function hidden<T>(value: T): () => T {
-    return reader(() => value);
-}
-
-function reader<T>(read: () => T): () => T {
+    const read = (): T => value;
     Object.defineProperty(read, INSPECT, { value: () => HIDDEN });
-    hiddenReaders.add(read);
     return read;
 }
 
-/**
- * A supplier that reads `holder[name]` when it is called and gives what that gives as a supplier
- * would (calling a function), behind {@link hidden}: the key or header is read when a request
- * is built, as before, and neither it nor the holder can be printed.
- */
-function hiddenSupplier(holder: object, name: string | symbol): () => unknown {
-    return reader(() => {
-        const value = (holder as Record<string | symbol, unknown>)[name];
-        return typeof value === "function" ? (value as () => unknown)() : value;
-    });
-}
-
-function needsHiding(holder: object, name: string): boolean {
-    if (!(name in holder)) {
-        return false;
-    }
-    const own = Object.getOwnPropertyDescriptor(holder, name);
-    // A getter or an inherited value is not read here: it is read where the request is built.
-    return own === undefined || own.get !== undefined || (own.value != null && !hiddenReaders.has(own.value));
-}
+const HELD = Symbol("fish-audio.held");
 
 /**
- * The options with the API key and an `Authorization` header (a string, promise or function, given
- * directly or by a getter) behind {@link hidden}, as suppliers read when a request is built. The
- * same object when there is nothing to hide; otherwise a copy, so the caller's object is left as it is.
+ * Keeps `value` (the options the SDK was given, or an HTTP client made from them) on `owner`
+ * behind {@link hidden}, under a symbol no subclass can collide with. The SDK reads the options
+ * themselves, as given, when it builds a request, so getters, suppliers and later changes behave
+ * as before; only printing is affected. A `Proxy` around `owner` reaches it like any property.
  */
-export function withHiddenKey<T extends { apiKey?: unknown; headers?: Record<string, unknown> | null | undefined }>(
-    options: T,
-): T {
-    const headers = options.headers ?? {};
-    const names = Object.keys(headers).filter((name) => name.toLowerCase() === "authorization" && needsHiding(headers, name));
-    const key = needsHiding(options, "apiKey");
-    if (!key && names.length === 0) {
-        return options;
-    }
-    const field = (value: unknown): PropertyDescriptor => ({ value, enumerable: true, writable: true, configurable: true });
-    // Copied by descriptor, with the same prototype: no getter is read here, and an option that
-    // is a getter or inherited is read when it is used, as before.
-    const copied = Object.getOwnPropertyDescriptors(options) as PropertyDescriptorMap;
-    if (key) {
-        const own = Object.getOwnPropertyDescriptor(options, "apiKey");
-        copied.apiKey =
-            own !== undefined && own.get === undefined
-                ? field(hiddenSupplier(options, "apiKey"))
-                : {
-                      // A getter or an inherited key is read where it was read before; one that gives
-                      // nothing leaves the key unset, so an Authorization header is sent instead, as before.
-                      get: () => (options.apiKey == null ? options.apiKey : hiddenSupplier(options, "apiKey")),
-                      enumerable: true,
-                      configurable: true,
-                  };
-    }
-    if (names.length > 0) {
-        const kept = Object.getOwnPropertyDescriptors(headers) as PropertyDescriptorMap;
-        for (const name of names) {
-            kept[name] = field(hiddenSupplier(headers, name));
+export function hold(owner: object, value: unknown): void {
+    Object.defineProperty(owner, HELD, { value: hidden(value), configurable: true, writable: true });
+}
+
+/** What {@link hold} kept on `owner`. */
+export function held<T>(owner: object): T {
+    return (owner as { [HELD]: () => T })[HELD]();
+}
+
+const SETTINGS = ["environment", "baseUrl", "timeoutInSeconds", "maxRetries"] as const;
+
+/**
+ * What a subclass sees as `_options`: the client's settings read from `options` when it reads
+ * them, without `apiKey`, and `headers` without `Authorization`. No getter of `options` is read
+ * when it is made.
+ */
+export function shownOptions<T extends object>(options: T): T {
+    const shown: Record<string, unknown> = {};
+    const source = options as Record<string, unknown>;
+    for (const name of SETTINGS) {
+        if (name in options) {
+            Object.defineProperty(shown, name, { get: () => source[name], enumerable: true, configurable: true });
         }
-        copied.headers = field(Object.create(Object.getPrototypeOf(headers), kept));
     }
-    return Object.create(Object.getPrototypeOf(options), copied) as T;
+    if ("headers" in options) {
+        Object.defineProperty(shown, "headers", {
+            get: () => {
+                const headers = source.headers;
+                if (headers == null || typeof headers !== "object") {
+                    return headers;
+                }
+                const kept = Object.getOwnPropertyDescriptors(headers) as PropertyDescriptorMap;
+                for (const name of Reflect.ownKeys(kept)) {
+                    if (typeof name === "string" && name.toLowerCase() === "authorization") {
+                        delete kept[name];
+                    }
+                }
+                return Object.defineProperties({}, kept);
+            },
+            enumerable: true,
+            configurable: true,
+        });
+    }
+    return shown as T;
 }

@@ -10,7 +10,7 @@ import { DuplexClient } from "./websocket/DuplexClient.js";
 import { User } from "../api/resources/user/Client.js";
 import { Agents } from "../agents/Agents.js";
 import { HttpClient } from "../http/HttpClient.js";
-import { withHiddenKey } from "../http/credentials.js";
+import { held, hold, shownOptions } from "../http/credentials.js";
 import type { ResponsePromise, WithBody } from "../http/response.js";
 import type { RetryableRequestOptions } from "../http/types.js";
 
@@ -76,31 +76,33 @@ export class FishAudioClient {
                 message: "Please pass in your FishAudio API Key or export FISH_API_KEY in your environment.",
             });
         }
-        // A copy: the caller's options do not get a key from the environment. The key and the
-        // Authorization header are kept hidden, so printing the client or a resource does not show them.
-        this._options = withHiddenKey({
+        // A copy: the caller's options do not get a key from the environment. Kept hidden, so
+        // printing the client or a resource does not show the key; `_options` shows the rest.
+        const options: FishAudioClient.Options = {
             ..._options,
             apiKey,
             // User-Agent is added to every request and handshake by withUserAgent();
             // a User-Agent in these headers is appended to it.
             headers: mergeHeaders(typeof apiKey === "string" ? { Authorization: `Bearer ${apiKey}` } : {}, _options?.headers),
-        });
+        };
+        this._options = shownOptions(options);
+        hold(this, options);
     }
 
     public get textToSpeech(): TextToSpeechWebSocket {
-        return (this._textToSpeech ??= new TextToSpeechWebSocket(this._options));
+        return (this._textToSpeech ??= new TextToSpeechWebSocket(held<FishAudioClient.Options>(this)));
     }
 
     public get voices(): Voices {
-        return (this._voices ??= new Voices(this._options));
+        return (this._voices ??= new Voices(held<FishAudioClient.Options>(this)));
     }
 
     public get speechToText(): SpeechToTextWebSocket {
-        return (this._speechToText ??= new SpeechToTextWebSocket(this._options));
+        return (this._speechToText ??= new SpeechToTextWebSocket(held<FishAudioClient.Options>(this)));
     }
 
     public get user(): User {
-        return (this._user ??= new User(this._options));
+        return (this._user ??= new User(held<FishAudioClient.Options>(this)));
     }
 
     public get agents(): Agents {
@@ -109,12 +111,12 @@ export class FishAudioClient {
 
     /** One-time tokens for browser, mobile and desktop clients that must not hold your API key. */
     public get auth(): Auth {
-        return (this._auth ??= new Auth(this._options));
+        return (this._auth ??= new Auth(held<FishAudioClient.Options>(this)));
     }
 
     /** The Duplex API: the voice layer of a voice agent whose LLM and tools you run. Node.js only. */
     public get duplex(): DuplexClient {
-        return (this._duplex ??= new DuplexClient(this._options));
+        return (this._duplex ??= new DuplexClient(held<FishAudioClient.Options>(this)));
     }
 
     /**
@@ -150,6 +152,6 @@ export class FishAudioClient {
     }
 
     private get http(): HttpClient {
-        return (this._http ??= new HttpClient(this._options));
+        return (this._http ??= new HttpClient(held<FishAudioClient.Options>(this)));
     }
 }

@@ -8,7 +8,7 @@ import { TTSRequest } from "./requests/TTSRequest.js";
 import { serializeTtsRequest } from "./serialize.js";
 import { checkingModel } from "../deprecatedModels.js";
 import { HttpClient } from "../../../http/HttpClient.js";
-import { withHiddenKey } from "../../../http/credentials.js";
+import { held, hold, shownOptions } from "../../../http/credentials.js";
 import type { HttpClientOptions } from "../../../http/types.js";
 import { writeOptions } from "../sendWrite.js";
 
@@ -74,10 +74,11 @@ export class TextToSpeech {
     private readonly _http: HttpClient;
 
     constructor(_options: TextToSpeech.Options = {}) {
-        this._options = withHiddenKey(_options);
+        this._options = shownOptions(_options);
+        hold(this, _options);
         handleRejectionsLater(_options.headers, _options.apiKey);
         // The client passes all its options, so its timeoutInSeconds and maxRetries apply here.
-        this._http = new HttpClient(this._options as HttpClientOptions);
+        this._http = new HttpClient(_options as HttpClientOptions);
     }
 
     /**
@@ -145,7 +146,7 @@ export class TextToSpeech {
         callHeaders: TextToSpeech.RequestOptions["headers"],
     ): () => Promise<string | null | undefined> {
         const headers: core.Fetcher.Args["headers"] = mergeHeaders(
-            this._options.headers,
+            held<TextToSpeech.Options>(this).headers,
             mergeOnlyDefinedHeaders({ model: backend }),
             callHeaders,
         );

@@ -8,7 +8,7 @@ import { DuplexStream } from "./DuplexStream.js";
 import type { DuplexRequest, DuplexRequestOptions } from "./duplexTypes.js";
 import { handshakeHeaders } from "./handshakeHeaders.js";
 import { realtimeUrl } from "./realtimeUrl.js";
-import { withHiddenKey } from "../../http/credentials.js";
+import { held, hold } from "../../http/credentials.js";
 
 /**
  * The Duplex API: the voice layer of a voice agent whose LLM and tools you run.
@@ -17,11 +17,9 @@ import { withHiddenKey } from "../../http/credentials.js";
  * cannot set on a WebSocket. Keep your API key on your backend.
  */
 export class DuplexClient {
-    // The key and an Authorization header are kept hidden, so printing this does not show them.
-    private readonly options: FishAudioClient.Options;
-
     constructor(options: FishAudioClient.Options = {}) {
-        this.options = withHiddenKey(options);
+        // Kept hidden, so printing this does not show the API key.
+        hold(this, options);
     }
 
     /**
@@ -66,15 +64,15 @@ export class DuplexClient {
                 requestOptions.timeoutInSeconds != null ? requestOptions.timeoutInSeconds * 1000 : undefined,
             silenceFill: requestOptions.silenceFill,
             connect: async () => {
-                const apiKey = await core.Supplier.get(this.options.apiKey);
+                const apiKey = await core.Supplier.get(held<FishAudioClient.Options>(this).apiKey);
                 if (!apiKey) {
                     throw new FishAudioError({ message: "API key is required" });
                 }
                 const baseUrl =
-                    (await core.Supplier.get(this.options.baseUrl)) ??
-                    (await core.Supplier.get(this.options.environment)) ??
+                    (await core.Supplier.get(held<FishAudioClient.Options>(this).baseUrl)) ??
+                    (await core.Supplier.get(held<FishAudioClient.Options>(this).environment)) ??
                     environments.FishAudioEnvironment.Production;
-                const headers = await handshakeHeaders(this.options.headers, requestOptions.headers, {
+                const headers = await handshakeHeaders(held<FishAudioClient.Options>(this).headers, requestOptions.headers, {
                     Authorization: `Bearer ${apiKey}`,
                 });
                 return {

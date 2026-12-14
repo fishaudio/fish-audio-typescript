@@ -12,7 +12,7 @@ import { DeleteVoiceResponse } from "./types/DeleteVoiceResponse.js";
 import { UpdateVoiceResponse } from "./types/UpdateVoiceResponse.js";
 import { listParts, pushParts } from "./listParts.js";
 import { HttpClient } from "../../../http/HttpClient.js";
-import { withHiddenKey } from "../../../http/credentials.js";
+import { held, hold, shownOptions } from "../../../http/credentials.js";
 import type { HttpClientOptions, UploadPart } from "../../../http/types.js";
 import { sendWrite } from "../sendWrite.js";
 
@@ -60,14 +60,15 @@ export class Voices {
     private readonly _http: HttpClient;
 
     constructor(_options: Voices.Options = {}) {
-        this._options = withHiddenKey(_options);
+        this._options = shownOptions(_options);
+        hold(this, _options);
         handleRejectionsLater(_options.headers, _options.apiKey);
         // The client passes all its options, so its timeoutInSeconds and maxRetries apply here.
-        this._http = new HttpClient(this._options as HttpClientOptions);
+        this._http = new HttpClient(_options as HttpClientOptions);
     }
 
     public get ivc(): Ivc {
-        return (this._ivc ??= new Ivc(this._options));
+        return (this._ivc ??= new Ivc(held<Voices.Options>(this)));
     }
 
     /**

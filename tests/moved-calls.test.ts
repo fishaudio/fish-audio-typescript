@@ -10,6 +10,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import * as environments from "../src/environments.js";
+import { held } from "../src/http/credentials.js";
 import * as core from "../src/core/index.js";
 import { authorizationHeader, mergeHeaders, mergeOnlyDefinedHeaders } from "../src/core/headers.js";
 import { jsonObject, toFishAudioError } from "../src/api/errors/toFishAudioError.js";
@@ -81,8 +82,8 @@ async function before(
     query: Record<string, unknown> = {},
     operation = `/${path}`,
 ): Promise<core.WithRawResponse<unknown>> {
-    const client = new FishAudioClient(options) as unknown as { _options: FishAudioClient.Options };
-    const _options = client._options;
+    // What the client holds: the options the older calls read from it.
+    const _options = held<FishAudioClient.Options>(new FishAudioClient(options));
     const _authHeader = authorizationHeader(requestOptions?.apiKey, _options?.apiKey);
     const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
         _options?.headers,

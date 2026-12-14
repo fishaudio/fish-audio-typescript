@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { FishAudioClient, RealtimeEvents } from "../src/index.js";
 
 const KEY = "sk-fake-printing-0123456789abcdef";
+const AUTH = "fake-authorization-header-value";
 
 /**
  * Every object reachable from `start` through its own properties and the getters
@@ -42,12 +43,7 @@ function reachable(start: object): Map<object, string> {
 }
 
 function printed(value: object): string[] {
-    let json: string;
-    try {
-        json = JSON.stringify(value) ?? "";
-    } catch (error) {
-        json = String(error);
-    }
+    const json = JSON.stringify(value) ?? "";
     return [
         inspect(value),
         inspect(value, { depth: null, showHidden: true }),
@@ -61,13 +57,14 @@ function printed(value: object): string[] {
 
 describe("printing the client", () => {
     it("never shows the API key, for the client and every object reachable from it", () => {
-        const client = new FishAudioClient({ apiKey: KEY });
+        const client = new FishAudioClient({ apiKey: KEY, headers: { Authorization: AUTH, "X-Shown": "yes" } });
         const objects = reachable(client);
         expect(objects.size).toBeGreaterThan(20); // the walk reached the resources and client.agents
         expect([...objects.values()]).toEqual(expect.arrayContaining(["client.auth.tokens", "client.duplex"]));
 
-        const leaks = [...objects].filter(([object]) => printed(object).some((text) => text.includes(KEY))).map(([, path]) => path);
+        const leaks = [...objects].filter(([object]) => printed(object).some((text) => text.includes(KEY) || text.includes(AUTH))).map(([, path]) => path);
         expect(leaks).toEqual([]);
+        expect(JSON.stringify(client)).toContain("X-Shown"); // the other options are still shown
     });
 
     it("never shows the API key for a realtime connection, while it opens, while a refusal arrives, and after", async () => {
@@ -142,7 +139,7 @@ describe("a Proxy around the client", () => {
                 }
                 if (seen.length === before) missed.push(`${path}.${methods[0]}`);
             }
-            const tts = await proxied.textToSpeech.convertRealtime({ text: "" }, ["Hi."]);
+            const tts = await wrap(proxied.textToSpeech).convertRealtime({ text: "" }, ["Hi."]);
             await new Promise<void>((resolve) => {
                 tts.on(RealtimeEvents.ERROR, () => {});
                 tts.on(RealtimeEvents.CLOSE, () => resolve());
@@ -153,7 +150,7 @@ describe("a Proxy around the client", () => {
                 }
             }).rejects.toThrow("401");
             await expect(async () => {
-                for await (const _event of wrap(proxied.duplex).converse({ audio: { encoding: "pcm", sample_rate: 16000 } } as never, [new Uint8Array(640)])) {
+                for await (const _event of wrap(proxied.duplex).converse({ audio: { encoding: "pcm_s16le", sample_rate: 16000 } }, [new Uint8Array(640)])) {
                     // refused
                 }
             }).rejects.toThrow("401");
