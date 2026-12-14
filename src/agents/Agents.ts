@@ -8,6 +8,7 @@ import { BackgroundSounds } from "./BackgroundSounds.js";
 import { Calls } from "./Calls.js";
 import { Config } from "./Config.js";
 import { Deployments } from "./Deployments.js";
+import { DisclosureClips } from "./DisclosureClips.js";
 import { Integrations } from "./Integrations.js";
 import { Knowledge } from "./Knowledge.js";
 import { LlmModels } from "./LlmModels.js";
@@ -33,6 +34,7 @@ export class Agents {
     readonly sessions: Sessions;
     readonly calls: Calls;
     readonly backgroundSounds: BackgroundSounds;
+    readonly disclosureClips: DisclosureClips;
     readonly llmModels: LlmModels;
     readonly templates: Templates;
 
@@ -49,6 +51,7 @@ export class Agents {
         this.sessions = new Sessions(_client);
         this.calls = new Calls(_client);
         this.backgroundSounds = new BackgroundSounds(_client);
+        this.disclosureClips = new DisclosureClips(_client);
         this.llmModels = new LlmModels(_client);
         this.templates = new Templates(_client);
     }
@@ -173,7 +176,9 @@ export class Agents {
 
     /**
      * Delete an agent together with its configuration and version history.
-     * Existing session records are retained.
+     * Its private knowledge sources (scope `agent`) are deleted (archived) with
+     * it and no longer appear in the knowledge source list. Existing session
+     * records are retained.
      */
     delete(agentId: string, options?: RequestOptions): ResponsePromise<void> {
         return this._client.request(

@@ -198,6 +198,8 @@ const AGENT_WRITES: Record<string, [string, LostNote]> = {
     "agents.tests.settings.update": ["PATCH /v1/agent/test-settings", OTHER],
     "agents.background_sounds.create": ["POST /v1/agent/background-sounds", create("background sound", "background sounds")],
     "agents.background_sounds.delete": ["DELETE /v1/agent/background-sounds/{asset_id}", DELETE],
+    "agents.disclosure_clips.create": ["POST /v1/agent/disclosure-clips", create("disclosure clip", "disclosure clips")],
+    "agents.disclosure_clips.delete": ["DELETE /v1/agent/disclosure-clips/{asset_id}", DELETE],
     "agents.integrations.connections.create": ["POST /v1/agent/integration-connections", OTHER],
     "agents.integrations.connections.update": ["PATCH /v1/agent/integration-connections/{connection_id}", OTHER],
     "agents.integrations.connections.delete": ["DELETE /v1/agent/integration-connections/{connection_id}", OTHER],
