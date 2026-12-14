@@ -9,7 +9,13 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 - **`agents.disclosureClips` uploads, lists and deletes the clips an agent can play as its disclosure before the first message.** `create({ file, ... })` takes an mp3, wav, ogg or m4a file and returns `AgentDisclosureClip`; its `_id` is what `prompt.disclosure.audio_asset_id` names in the agent's config, which now has `prompt.disclosure` (`AgentDisclosureConfig`, `AgentDisclosurePatch`). `list()` is a read and is sent again like the other reads; `create()` and `delete()` are sent once.
 - **Webhooks know `call.llm_fallback`**, sent mid-call each time a reply moves to another model: `isKnownEvent()` is true for it and `payload` is a `CallLlmFallbackEvent` with the move in `fallback`. `call.ended` now has `llm_fallbacks`, every move of the session.
-- **Sessions have `do_not_call_requested`, `callback_requested`, `callback_at` and `callback_time_stated`**, read from an answered outbound call after it ended; `null` before that and on other sessions.
+- **Sessions have `do_not_call_requested`, `callback_requested`, `callback_at` and `callback_time_stated`**, read from an answered outbound call after it ended; `null` before that and on other sessions. A webhook's `session` has them too, final in `call.analyzed`.
+- **Agent types follow the API reference**: `mode` (`pipeline` or `realtime`) on an agent's config and templates, `realtime` as a session engine, `anthropic/claude-haiku-5.5` among the LLM models, `unpaid_release_at` on phone numbers, `output_limit_reached` on a session's analysis.
+
+### Upgrade notes
+
+- **`CallEndedEvent` has two more required fields, `engine_fallbacks` and `llm_fallbacks`** (each a list or `null`), as the API sends them. Code that builds a `CallEndedEvent` itself, such as a test fixture, now needs both.
+- **`KnownWebhookEvent` has a fifth member, `call.llm_fallback`.** A `switch` on `kind` that ends in a `never` check now needs a case for it.
 
 ## [0.14.0] - 2026-12-11
 

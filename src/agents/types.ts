@@ -2516,7 +2516,7 @@ export interface CallEndedEvent {
     llm_endpoint_errors: AgentSessionLlmEndpointError[] | null;
     /** Each time the session did not speak with the speech engine or voice the agent is set up with, oldest first. Empty when it spoke as the agent is set up, null when they could not be read. */
     engine_fallbacks: AgentSessionEngineFallback[] | null;
-    /** Every move of a reply to another model, oldest first, each already sent as `call.llm_fallback`. Empty when the session stayed on its own model, null when they could not be read. */
+    /** Every move of a reply to another model, oldest first, including any whose `call.llm_fallback` did not arrive. Empty when the session stayed on its own model, null when they could not be read. */
     llm_fallbacks: AgentSessionLlmFallback[] | null;
 }
 
@@ -3355,6 +3355,11 @@ export interface WebhookSession {
     dial_sip_reason: string | null;
     /** @deprecated */
     answered_by: OpenEnum<"human" | "voicemail" | "unknown"> | null;
+    do_not_call_requested?: boolean | null | undefined;
+    callback_requested?: boolean | null | undefined;
+    /** When to call again, UTC with a `Z` suffix. */
+    callback_at?: string | null | undefined;
+    callback_time_stated?: boolean | null | undefined;
     /** E.164. An empty string on web sessions and when the number is withheld. */
     caller_number: string;
     caller_id_withheld: boolean | null;
