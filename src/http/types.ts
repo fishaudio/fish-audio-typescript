@@ -38,7 +38,7 @@ export interface RequestOptions {
     bodyParams?: Record<string, unknown> | undefined;
     /**
      * Another name for `bodyParams`, the one the ElevenLabs SDK uses, except that a GET or HEAD ignores it and
-     * a JSON array body is sent unchanged. Pass one of the two. Only `client.agents` and `client.request()`
+     * a JSON array body is sent unchanged. Pass one of the two. Only `client.agents`, `client.auth` and `client.request()`
      * take `bodyParams`; the other calls take only this name.
      */
     additionalBodyParameters?: Record<string, unknown> | undefined;
@@ -118,6 +118,13 @@ export interface Operation {
     anyJson?: boolean;
     /** Where the response holds credentials, hidden when it is printed (see `hideCredentials`). */
     sensitive?: readonly (readonly string[])[];
+    /**
+     * The top-level field of the response that is the credential the call exists
+     * to return, such as a minted token. A success without it as a non-empty
+     * string (a 304 included) throws as a body that is not a JSON object does,
+     * and the error carries no body, which may hold the credential.
+     */
+    credential?: string;
     /** A relative base URL, such as "/api/fish", is joined as text as 0.12.0 joined it (see `joinAsText`). */
     relativeBaseUrl?: boolean;
     /**

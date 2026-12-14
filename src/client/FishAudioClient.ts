@@ -5,6 +5,7 @@ import * as errors from "../errors/index.js";
 import { TextToSpeechWebSocket } from "./websocket/TextToSpeechWebSocketClient.js";
 import { Voices } from "../api/resources/voices/Client.js";
 import { SpeechToTextWebSocket } from "./websocket/SpeechToTextWebSocketClient.js";
+import { Auth } from "../auth/Auth.js";
 import { DuplexClient } from "./websocket/DuplexClient.js";
 import { User } from "../api/resources/user/Client.js";
 import { Agents } from "../agents/Agents.js";
@@ -48,7 +49,7 @@ export declare namespace FishAudioClient {
         headers?: Record<string, string | Supplier<string | null | undefined> | null | undefined>;
         /**
          * Top-level fields to add to the request body, each replacing a field of its name. Named as in the
-         * ElevenLabs SDK. A call that sends no body, and a GET or HEAD, ignores it; so does `null`. Only `client.agents` and `client.request()` also
+         * ElevenLabs SDK. A call that sends no body, and a GET or HEAD, ignores it; so does `null`. Only `client.agents`, `client.auth` and `client.request()` also
          * take `bodyParams`, the SDK's own name for it.
          */
         additionalBodyParameters?: Record<string, unknown> | undefined;
@@ -63,6 +64,7 @@ export class FishAudioClient {
     protected _user: User | undefined;
     protected _http: HttpClient | undefined;
     protected _agents: Agents | undefined;
+    protected _auth: Auth | undefined;
     protected _duplex: DuplexClient | undefined;
 
     constructor(_options: FishAudioClient.Options = {}) {
@@ -103,6 +105,11 @@ export class FishAudioClient {
 
     public get agents(): Agents {
         return (this._agents ??= new Agents(this.http));
+    }
+
+    /** One-time tokens for browser, mobile and desktop clients that must not hold your API key. */
+    public get auth(): Auth {
+        return (this._auth ??= new Auth(this._options));
     }
 
     /** The Duplex API: the voice layer of a voice agent whose LLM and tools you run. Node.js only. */

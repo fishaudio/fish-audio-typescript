@@ -44,7 +44,46 @@ const audio = await fishAudio.textToSpeech.convert({ text: "Hello!" }, "s3-pro",
 
 In an upload (`speechToText.convert()`, `voices.ivc.create()`, `voices.update()`, and the uploads of `fishAudio.agents`) each field is a form field: a `File` or `Blob` as a file, a string, number or boolean as text; any other value throws a `TypeError` before anything is read or sent, and a `null` field leaves the SDK's field as it is. In a JSON or MessagePack body a `null` field is sent as null. A call that sends no body, such as `voices.get()` or `agents.delete()`, ignores the option, and so does any GET or HEAD; `additionalBodyParameters: null` changes nothing.
 
-Only `fishAudio.agents` and `fishAudio.request()` also take `bodyParams`, the SDK's own name for the same option; there `additionalBodyParameters` does what `bodyParams` does, except as in the ElevenLabs SDK: a call without a body and a GET or HEAD ignore it, and a JSON body that is not an object, such as an array, is sent unchanged. In a form, a `null` field leaves the form's field as it is, where `bodyParams` removes it, and a value that cannot be sent throws a `TypeError`. The other calls take only `additionalBodyParameters`. Passing both names to one call throws a `TypeError` before anything is sent.
+Only `fishAudio.agents`, `fishAudio.auth` and `fishAudio.request()` also take `bodyParams`, the SDK's own name for the same option; there `additionalBodyParameters` does what `bodyParams` does, except as in the ElevenLabs SDK: a call without a body and a GET or HEAD ignore it, and a JSON body that is not an object, such as an array, is sent unchanged. In a form, a `null` field leaves the form's field as it is, where `bodyParams` removes it, and a value that cannot be sent throws a `TypeError`. The other calls take only `additionalBodyParameters`. Passing both names to one call throws a `TypeError` before anything is sent.
+
+### Tokens for browsers and apps
+
+A browser, mobile or desktop app must not hold your API key. Your server mints a one-time `ek-fish-` token for it instead: the token works for one request or one WebSocket connection, and expires unused after `ttl_seconds`. Minting needs a Scoped API key with `tokens:mint` and the scopes the token gets; a Classic key gets a `ForbiddenError` (403).
+
+Your endpoint, after it has checked the user's session:
+
+<!-- example: skip needs a scoped API key with the tokens:mint scope; the test key is a classic key -->
+```typescript
+import { FishAudioClient } from "fish-audio";
+
+const fishAudio = new FishAudioClient(); // FISH_API_KEY: a Scoped key with tokens:mint and stt:write
+
+// Your endpoint returns this as JSON.
+export async function fishToken(userId: string): Promise<{ token: string; expires_at: string }> {
+    const minted = await fishAudio.auth.tokens.create({
+        scopes: ["stt:write"],
+        ttl_seconds: 60,
+        // A session on the token ends after this; the default, 3600, would end
+        // a realtime speech-to-text session after 1 hour of its 3.
+        max_session_duration_seconds: 14400,
+        allowed_origins: ["https://app.example.com"],
+        end_user_id: userId,
+    });
+    return { token: minted.token, expires_at: minted.expires_at };
+}
+```
+
+The page then opens realtime speech-to-text with the token:
+
+<!-- example: skip runs in a browser and fetches a token from your own backend -->
+```javascript
+const res = await fetch("/api/fish-token", { method: "POST" });
+if (!res.ok) throw new Error(`No token: HTTP ${res.status}`);
+const { token } = await res.json();
+const ws = new WebSocket("wss://api.fish.audio/v1/asr/realtime?model=transcribe-stream-2", ["bearer", token]);
+```
+
+Mint a new token for every connection and every retry: the first request spends the token, also when it then fails with a 429 or 5xx. A mint whose answer was lost cannot be looked up: mint a new token; the lost one expires unused. A one-time token is spent by its first use, so a client made with one as `apiKey` should set `maxRetries: 0`. The realtime clients of this SDK run on Node.js only; in a browser, open the WebSocket as above. The browser side, the close codes and the errors are in [One-Time Tokens](https://docs.fish.audio/developer-guide/getting-started/ephemeral-tokens). In Node.js, `console.log` of the result hides the token (a browser console shows it); `minted.token` holds it, and `.withRawResponse()` also gives the response headers.
 
 ### Text to Speech
 
@@ -813,7 +852,7 @@ try {
 - **Node's fetch stops waiting after 300 s**, whatever `timeoutInSeconds` says: 300 s without response headers, or without more of the body, ends the call with `FishAudioTimeoutError`. This can cut `tools.test` short, which may take up to 330 s. To wait longer, raise Node's limits with the `undici` package: `setGlobalDispatcher(new Agent({ headersTimeout: 600_000, bodyTimeout: 600_000 }))`.
 - **`undefined` is left out, `null` is sent** in a JSON body. In a query or an upload, both are left out.
 - **Types** are in one namespace: `import type { agents } from "fish-audio"`, then `agents.AgentConfig`. Where the API has a list of values, most types also take any other string, so that new values work; a wrong one in a body is answered with a 422 that names the field (`error.errors`).
-- **An endpoint or field your version does not have yet**: `fishAudio.request("GET", "/v1/new/endpoint")`, and `queryParams` and `bodyParams` in the last argument of a call of `fishAudio.agents` or `fishAudio.request()` (`additionalBodyParameters`, its name in the ElevenLabs SDK, works there too). The other calls take `additionalBodyParameters` only.
+- **An endpoint or field your version does not have yet**: `fishAudio.request("GET", "/v1/new/endpoint")`, and `queryParams` and `bodyParams` in the last argument of a call of `fishAudio.agents`, `fishAudio.auth` or `fishAudio.request()` (`additionalBodyParameters`, its name in the ElevenLabs SDK, works there too). The other calls take `additionalBodyParameters` only.
 
 The [Agents guide](https://docs.fish.audio/agents/overview) on docs.fish.audio explains prompts, voices, tools, knowledge and phone numbers, with every option of the API.
 
@@ -963,7 +1002,7 @@ When the response has them, the error also carries `reason` (a machine-readable 
 
 After `HTTP 404: ` the message has the first of the JSON body's `message`, its `detail`, its validation entries as `loc: msg` (never their `input`), `detail.message`, `detail.code`, `error` and `code`; else the status phrase (`Not Found`). It is one line of at most 300 characters, with control characters escaped. The message comes from the API's JSON fields or is the status phrase; a non-JSON body is in `error.body`: a plain-text 404 gives `HTTP 404: Not Found`, and `body` keeps the whole response.
 
-An HTTP request answered with 408, 429 or 5xx is retried twice before the error is thrown (`maxRetries`), writes such as `voices.delete()` included. Writes of `fishAudio.agents` are the exception, see [Good to know](#good-to-know). An HTTP request that does not complete within its timeout (`timeoutInSeconds`, 240 s by default) throws `FishAudioTimeoutError` (`name` is `"TimeoutError"`). In every HTTP call, a connection that cannot be made or is lost throws `FishAudioConnectionError`; a read is then sent again, a write (`voices.ivc.create()`, `voices.update()`, `voices.delete()`, `speechToText.convert()`, `textToSpeech.convert()`) is not, and its error says what to do for that kind of call (`voices.delete()`: `It may already be deleted; sending it again is safe, and returns 404 if it was.`), unless the connection never opened (such as a refused connection). The timeout applies to each attempt and covers the header functions, an `apiKey` function included, the request, and reading the response body. An upload given as a stream (`voices.ivc.create()`, `voices.update()`, `speechToText.convert()`) is read whole when the call starts, before that: the timeout starts, and `abortSignal` is checked, when the request is sent. Audio from `textToSpeech.convert()` is a stream that can take longer than the timeout in all, so there the timeout ends with the response headers. After them, the runtime's own limit applies (on Node.js, 300 s with no data); pass an `abortSignal` to stop a stream sooner. A request stopped by your `abortSignal` before a status arrives, also while a header function is still running, throws a `FishAudioError` with the message `The user aborted a request`; once an error status has been received, the status error wins over a later abort, with the abort as `cause`. An error thrown by a header function is wrapped in a `FishAudioError` carrying its message.
+An HTTP request answered with 408, 429 or 5xx is retried twice before the error is thrown (`maxRetries`), writes such as `voices.delete()` included. Writes of `fishAudio.agents` and `fishAudio.auth.tokens.create()` are the exception, see [Good to know](#good-to-know). An HTTP request that does not complete within its timeout (`timeoutInSeconds`, 240 s by default) throws `FishAudioTimeoutError` (`name` is `"TimeoutError"`). In every HTTP call, a connection that cannot be made or is lost throws `FishAudioConnectionError`; a read is then sent again, a write (`voices.ivc.create()`, `voices.update()`, `voices.delete()`, `speechToText.convert()`, `textToSpeech.convert()`) is not, and its error says what to do for that kind of call (`voices.delete()`: `It may already be deleted; sending it again is safe, and returns 404 if it was.`), unless the connection never opened (such as a refused connection). The timeout applies to each attempt and covers the header functions, an `apiKey` function included, the request, and reading the response body. An upload given as a stream (`voices.ivc.create()`, `voices.update()`, `speechToText.convert()`) is read whole when the call starts, before that: the timeout starts, and `abortSignal` is checked, when the request is sent. Audio from `textToSpeech.convert()` is a stream that can take longer than the timeout in all, so there the timeout ends with the response headers. After them, the runtime's own limit applies (on Node.js, 300 s with no data); pass an `abortSignal` to stop a stream sooner. A request stopped by your `abortSignal` before a status arrives, also while a header function is still running, throws a `FishAudioError` with the message `The user aborted a request`; once an error status has been received, the status error wins over a later abort, with the abort as `cause`. An error thrown by a header function is wrapped in a `FishAudioError` carrying its message.
 
 Not every error is a `FishAudioError`. An invalid argument the SDK checks itself, such as a `keyterms` that is not an array, throws a plain `TypeError` before any request.
 

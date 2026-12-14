@@ -55,6 +55,13 @@ class ConflictError extends FishAudioError
   readonly retryAfter?: number | undefined
   readonly statusCode?: number | undefined
 
+interface CreateEphemeralTokenParams
+  allowed_origins?: readonly string[] | null | undefined
+  end_user_id?: string | null | undefined
+  max_session_duration_seconds?: number | undefined
+  scopes: readonly string[]
+  ttl_seconds?: number | undefined
+
 type DeleteVoiceResponse = void
 
 interface DuplexAgentSnapshot
@@ -298,6 +305,15 @@ interface DuplexUnknownEvent
 interface DuplexVoice
   reference_id: string
 
+interface EphemeralToken
+  expires_at: string
+  expires_in: number
+  max_session_duration_seconds: number
+  scopes: string[]
+  single_use: boolean
+  token: string
+  token_id: string
+
 interface FieldError
   code?: string
   field?: string
@@ -306,6 +322,7 @@ interface FieldError
 
 class FishAudioClient
   new(_options?: Options = {}): FishAudioClient
+  get auth: Auth
   get duplex: DuplexClient
   get speechToText: SpeechToTextWebSocket
   get textToSpeech: TextToSpeechWebSocket
@@ -1089,6 +1106,10 @@ interface voices.ivc.ModelCreateRequest
 
 ## Reached through the exports, not exported by name
 
+class Auth
+  new(options?: Options = {}): Auth
+  readonly tokens: Tokens
+
 class HttpResponsePromise<T> extends Promise<T>
   private new<T>(promise: Promise<WithRawResponse<T>>): HttpResponsePromise<T>
   static fromExecutor<T>(executor: (resolve: (value: WithRawResponse<T>) => void, reject: (reason?: unknown) => void) => void): HttpResponsePromise<T>
@@ -1125,6 +1146,10 @@ class PageBase<Item>
   readonly items: Item[]
   readonly next_cursor: string | null
   readonly total?: number | null
+
+class Tokens
+  new(options?: Options = {}): Tokens
+  create(request: CreateEphemeralTokenParams, options?: RequestOptions | undefined): ResponsePromise<EphemeralToken, WithRawResponse<EphemeralToken>>
 
 class User
   new(_options?: Options = {}): User

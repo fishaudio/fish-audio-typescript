@@ -288,6 +288,7 @@ describe("the operation list: every write has its note", () => {
             "src/api/resources/textToSpeech/Client.ts": [1, 1],
             "src/api/resources/voices/Client.ts": [2, 2],
             "src/api/resources/voices/ivc/Client.ts": [1, 1],
+            "src/auth/Auth.ts": [1, 1],
             "src/client/FishAudioClient.ts": [1, 1],
         });
     });
@@ -300,6 +301,7 @@ describe("the operation list: every write has its note", () => {
             [() => fish.voices.ivc.create({ title: "t", voices: [audioFile()] }), "POST /model", SENTENCE.createVoice],
             [() => fish.voices.update("v1", { title: "t" }), "PATCH /model/{voice_id}", SENTENCE.update],
             [() => fish.voices.delete("v1"), "DELETE /model/{voice_id}", SENTENCE.delete],
+            [() => fish.auth.tokens.create({ scopes: ["stt:write"] }), "POST /v1/auth/tokens", SENTENCE.other("POST /v1/auth/tokens")],
             ...(["POST", "PUT", "PATCH", "DELETE"] as const).map((method): [() => Promise<unknown>, string, string] => [
                 () => fish.request(method, "/v1/x"),
                 `${method} /v1/x`,
