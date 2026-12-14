@@ -24,7 +24,6 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import * as environments from "../src/environments.js";
 import * as core from "../src/core/index.js";
 import { authorizationHeader, handleRejectionsLater, mergeHeaders, mergeOnlyDefinedHeaders } from "../src/core/headers.js";
-import { olderClientOptions } from "./olderClientOptions.js";
 import { toFishAudioError } from "../src/api/errors/toFishAudioError.js";
 import { checkingModel } from "../src/api/resources/deprecatedModels.js";
 import { checkBodyFieldOptions } from "../src/http/extraFields.js";
@@ -131,7 +130,7 @@ type Options = FishAudioClient.RequestOptions & { additionalBodyParameters?: Rec
 type Raw = core.WithRawResponse<ReadableStream<Uint8Array>>;
 
 function mainOptions(clientOptions: FishAudioClient.Options): FishAudioClient.Options {
-    return olderClientOptions(clientOptions);
+    return (new FishAudioClient(clientOptions) as unknown as { _options: FishAudioClient.Options })._options;
 }
 
 /** `textToSpeech.convert()` of release 0.13.x (main 889a019). */

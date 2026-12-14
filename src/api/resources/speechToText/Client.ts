@@ -8,6 +8,7 @@ import { STTRequest } from "./requests/STTRequest.js";
 import { checkingModel } from "../deprecatedModels.js";
 import { STTResponse } from "./types/STTResponse.js";
 import { HttpClient } from "../../../http/HttpClient.js";
+import { withHiddenKey } from "../../../http/credentials.js";
 import type { HttpClientOptions, UploadPart } from "../../../http/types.js";
 import { sendWrite } from "../sendWrite.js";
 
@@ -45,15 +46,14 @@ export declare namespace SpeechToText {
 }
 
 export class SpeechToText {
-    // An ES private field: console.log, util.inspect and JSON.stringify do not show it, nor the API key in it.
-    readonly #options: SpeechToText.Options;
+    protected readonly _options: SpeechToText.Options;
     private readonly _http: HttpClient;
 
     constructor(_options: SpeechToText.Options = {}) {
-        this.#options = _options;
+        this._options = withHiddenKey(_options);
         handleRejectionsLater(_options.headers, _options.apiKey);
         // The client passes all its options, so its timeoutInSeconds and maxRetries apply here.
-        this._http = new HttpClient(_options as HttpClientOptions);
+        this._http = new HttpClient(this._options as HttpClientOptions);
     }
 
     /**
@@ -143,7 +143,7 @@ export class SpeechToText {
         model: string | undefined,
         callHeaders: SpeechToText.RequestOptions["headers"],
     ): () => Promise<string | null | undefined> {
-        let headers: core.Fetcher.Args["headers"] = mergeHeaders(this.#options.headers, callHeaders);
+        let headers: core.Fetcher.Args["headers"] = mergeHeaders(this._options.headers, callHeaders);
         if (model != null) {
             headers = withModelHeader(headers, model);
         }

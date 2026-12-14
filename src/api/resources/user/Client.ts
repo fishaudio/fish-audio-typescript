@@ -6,6 +6,7 @@ import * as apiErrors from "../../../api/errors/index.js";
 import { APICreditResponse } from "./types/APICreditResponse.js";
 import { PackageResponse } from "./types/PackageResponse.js";
 import { HttpClient } from "../../../http/HttpClient.js";
+import { withHiddenKey } from "../../../http/credentials.js";
 import type { HttpClientOptions } from "../../../http/types.js";
 
 export declare namespace User {
@@ -41,15 +42,14 @@ export declare namespace User {
 }
 
 export class User {
-    // An ES private field: console.log, util.inspect and JSON.stringify do not show it, nor the API key in it.
-    readonly #options: User.Options;
+    protected readonly _options: User.Options;
     private readonly _http: HttpClient;
 
     constructor(_options: User.Options = {}) {
-        this.#options = _options;
+        this._options = withHiddenKey(_options);
         handleRejectionsLater(_options.headers, _options.apiKey);
         // The client passes all its options, so its timeoutInSeconds and maxRetries apply here.
-        this._http = new HttpClient(_options as HttpClientOptions);
+        this._http = new HttpClient(this._options as HttpClientOptions);
     }
 
     /**

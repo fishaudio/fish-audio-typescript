@@ -9,7 +9,7 @@ import { hasBodyReason, retryAfterSeconds, withResponse } from "../errors/httpEr
 import { appendFormField, checkBodyFieldOptions, checkFormFields, setFormFields, type BodyFieldOptions } from "./extraFields.js";
 import { checkedHeader, fillPath } from "./guards.js";
 import { Page, PagePromise } from "./page.js";
-import { hideCredentials } from "./credentials.js";
+import { hideCredentials, withHiddenKey } from "./credentials.js";
 import { lostNote } from "./lostConnection.js";
 import { ResponsePromise, type RawResponse, type WithBody, type WithRawResponse } from "./response.js";
 import { encodeUpload } from "./upload.js";
@@ -30,11 +30,10 @@ const MAX_TIMER_MS = 2 ** 31 - 1;
 
 /** Sends the requests of every resource: builds them, retries, and maps errors. */
 export class HttpClient {
-    // An ES private field: console.log, util.inspect and JSON.stringify do not show it, nor the API key in it.
-    readonly #options: HttpClientOptions;
+    private readonly options: HttpClientOptions;
 
     constructor(options: HttpClientOptions) {
-        this.#options = options;
+        this.options = withHiddenKey(options);
     }
 
     request<T>(operation: Operation, options: IdempotentRequestOptions = {}): ResponsePromise<T> {
@@ -156,7 +155,7 @@ export class HttpClient {
         // The header entries and the query are read once, when the call starts, as
         // the older calls did: a caller that changes its options object later does
         // not change an attempt sent again. Header functions run for each attempt.
-        const sources = [this.#options.headers, this.authorization(options.apiKey), options.headers, operation.headers].map(
+        const sources = [this.options.headers, this.authorization(options.apiKey), options.headers, operation.headers].map(
             (source) => (source === undefined ? undefined : { ...source }),
         );
         const pairs: string[] = [];
@@ -199,7 +198,7 @@ export class HttpClient {
         const maxRetries =
             operation.retry === "never" || !replayable
                 ? 0
-                : (options.maxRetries ?? this.#options.maxRetries ?? DEFAULT_MAX_RETRIES);
+                : (options.maxRetries ?? this.options.maxRetries ?? DEFAULT_MAX_RETRIES);
         for (let retries = 0; ; retries++) {
             try {
                 return await this.attempt(call);
@@ -248,7 +247,7 @@ export class HttpClient {
         const caller = options.abortSignal;
         const seconds =
             options.timeoutInSeconds ??
-            Math.max(this.#options.timeoutInSeconds ?? DEFAULT_TIMEOUT_SECONDS, operation.timeoutInSeconds ?? 0);
+            Math.max(this.options.timeoutInSeconds ?? DEFAULT_TIMEOUT_SECONDS, operation.timeoutInSeconds ?? 0);
         const controller = new AbortController();
         const { signal } = controller;
         let timedOut = false;
@@ -363,7 +362,7 @@ export class HttpClient {
     /** The URL and headers of one attempt. A key function runs for each, so it can return a rotated key. */
     private async prepare(call: Call): Promise<{ url: string; headers: Record<string, string> }> {
         const { operation, path, headers: values } = call;
-        const baseUrl = call.baseUrl ?? (await resolve(this.#options.baseUrl)) ?? (await resolve(this.#options.environment));
+        const baseUrl = call.baseUrl ?? (await resolve(this.options.baseUrl)) ?? (await resolve(this.options.environment));
         // One after another, in order, as the older calls ran them: a header
         // function may read what an earlier one (such as a token refresh) set.
         const resolved: (readonly [string, string | null | undefined])[] = [];
@@ -409,7 +408,7 @@ export class HttpClient {
     }
 
     private authorization(callKey: string | undefined): HeaderValues | undefined {
-        const apiKey = callKey ?? this.#options.apiKey;
+        const apiKey = callKey ?? this.options.apiKey;
         if (apiKey == null) {
             return undefined;
         }

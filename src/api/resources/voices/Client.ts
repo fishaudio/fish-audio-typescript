@@ -12,6 +12,7 @@ import { DeleteVoiceResponse } from "./types/DeleteVoiceResponse.js";
 import { UpdateVoiceResponse } from "./types/UpdateVoiceResponse.js";
 import { listParts, pushParts } from "./listParts.js";
 import { HttpClient } from "../../../http/HttpClient.js";
+import { withHiddenKey } from "../../../http/credentials.js";
 import type { HttpClientOptions, UploadPart } from "../../../http/types.js";
 import { sendWrite } from "../sendWrite.js";
 
@@ -53,21 +54,20 @@ export declare namespace Voices {
  * Access to voices created either by you or Fish Audio.
  */
 export class Voices {
-    // An ES private field: console.log, util.inspect and JSON.stringify do not show it, nor the API key in it.
-    readonly #options: Voices.Options;
+    protected readonly _options: Voices.Options;
     protected _ivc: Ivc | undefined;
 
     private readonly _http: HttpClient;
 
     constructor(_options: Voices.Options = {}) {
-        this.#options = _options;
+        this._options = withHiddenKey(_options);
         handleRejectionsLater(_options.headers, _options.apiKey);
         // The client passes all its options, so its timeoutInSeconds and maxRetries apply here.
-        this._http = new HttpClient(_options as HttpClientOptions);
+        this._http = new HttpClient(this._options as HttpClientOptions);
     }
 
     public get ivc(): Ivc {
-        return (this._ivc ??= new Ivc(this.#options));
+        return (this._ivc ??= new Ivc(this._options));
     }
 
     /**
@@ -230,14 +230,14 @@ export class Voices {
     //     requestOptions?: Voices.RequestOptions,
     // ): Promise<core.WithRawResponse<ElevenLabs.AddVoiceResponseModel>> {
     //     let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
-    //         this.#options?.headers,
-    //         mergeOnlyDefinedHeaders({ "xi-api-key": requestOptions?.apiKey ?? this.#options?.apiKey }),
+    //         this._options?.headers,
+    //         mergeOnlyDefinedHeaders({ "xi-api-key": requestOptions?.apiKey ?? this._options?.apiKey }),
     //         requestOptions?.headers,
     //     );
     //     const _response = await core.fetcher({
     //         url: core.url.join(
-    //             (await core.Supplier.get(this.#options.baseUrl)) ??
-    //                 (await core.Supplier.get(this.#options.environment)) ??
+    //             (await core.Supplier.get(this._options.baseUrl)) ??
+    //                 (await core.Supplier.get(this._options.environment)) ??
     //                 environments.ElevenLabsEnvironment.Production,
     //             `v1/voices/add/${encodeURIComponent(publicUserId)}/${encodeURIComponent(voiceId)}`,
     //         ),
@@ -448,14 +448,14 @@ export class Voices {
     //     }
 
     //     let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
-    //         this.#options?.headers,
-    //         mergeOnlyDefinedHeaders({ "xi-api-key": requestOptions?.apiKey ?? this.#options?.apiKey }),
+    //         this._options?.headers,
+    //         mergeOnlyDefinedHeaders({ "xi-api-key": requestOptions?.apiKey ?? this._options?.apiKey }),
     //         requestOptions?.headers,
     //     );
     //     const _response = await core.fetcher({
     //         url: core.url.join(
-    //             (await core.Supplier.get(this.#options.baseUrl)) ??
-    //                 (await core.Supplier.get(this.#options.environment)) ??
+    //             (await core.Supplier.get(this._options.baseUrl)) ??
+    //                 (await core.Supplier.get(this._options.environment)) ??
     //                 environments.ElevenLabsEnvironment.Production,
     //             "v1/shared-voices",
     //         ),
@@ -554,17 +554,17 @@ export class Voices {
 
     //     const _maybeEncodedRequest = await _request.getRequest();
     //     let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
-    //         this.#options?.headers,
+    //         this._options?.headers,
     //         mergeOnlyDefinedHeaders({
-    //             "xi-api-key": requestOptions?.apiKey ?? this.#options?.apiKey,
+    //             "xi-api-key": requestOptions?.apiKey ?? this._options?.apiKey,
     //             ..._maybeEncodedRequest.headers,
     //         }),
     //         requestOptions?.headers,
     //     );
     //     const _response = await core.fetcher({
     //         url: core.url.join(
-    //             (await core.Supplier.get(this.#options.baseUrl)) ??
-    //                 (await core.Supplier.get(this.#options.environment)) ??
+    //             (await core.Supplier.get(this._options.baseUrl)) ??
+    //                 (await core.Supplier.get(this._options.environment)) ??
     //                 environments.ElevenLabsEnvironment.Production,
     //             "v1/similar-voices",
     //         ),

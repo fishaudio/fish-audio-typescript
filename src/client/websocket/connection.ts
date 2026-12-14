@@ -11,7 +11,7 @@ import { startConnectTimer } from "./connectTimer.js";
 import { handshakeError, readRefusalBody, upgradeResponse } from "./handshakeResponse.js";
 import type { RawResponse } from "../../core/fetcher/RawResponse.js";
 import { RealtimeTTSError } from "../../errors/RealtimeTTSError.js";
-import { sockets } from "./sockets.js";
+import { hidden } from "../../http/credentials.js";
 
 /** How long `close()` waits for the server's close frame before dropping the connection. */
 const CLOSE_TIMEOUT_MS = 1000;
@@ -122,9 +122,9 @@ export enum RealtimeEvents {
  * ```
  */
 export class RealtimeConnection {
-    // ES private fields: console.log, util.inspect and JSON.stringify do not show them, nor the
-    // API key in the handshake request that the socket and a refusal keep.
-    #websocket: WebSocket | null = null;
+    // Behind closures (see hidden()): printing the connection does not reach the handshake request in
+    // the socket or the refusal, which carry the API key, and a Proxy around the connection still works.
+    private websocket: () => WebSocket | null = hidden(null);
     private closeTimerArmed = false;
     private eventEmitter = new Emitter();
     /** A stream has been started and CLOSE has not been emitted for it yet. */
@@ -134,7 +134,7 @@ export class RealtimeConnection {
     /** The response to the WebSocket handshake, once it arrived. */
     private rawResponse: RawResponse | undefined;
     /** A refusal of the handshake whose body is still being read. */
-    #refusal: IncomingMessage | undefined;
+    private refusal: () => IncomingMessage | undefined = hidden(undefined);
 
     /**
      * @internal
@@ -152,11 +152,10 @@ export class RealtimeConnection {
         startedAt?: number,
         abortSignal?: AbortSignal,
     ): void {
-        this.#websocket = websocket;
-        sockets.set(this, websocket);
+        this.websocket = hidden(websocket);
         let connectTimer: ReturnType<typeof setTimeout> | undefined;
 
-        this.#websocket.on("upgrade", (response: IncomingMessage) => {
+        websocket.on("upgrade", (response: IncomingMessage) => {
             this.rawResponse = upgradeResponse(url, response);
         });
 
@@ -174,10 +173,10 @@ export class RealtimeConnection {
         // The events are emitted outside the promise chain, so a missing or
         // throwing ERROR listener throws an uncaught exception, as the `ws`
         // error did, not an unhandled rejection.
-        this.#websocket.on("unexpected-response", (request: ClientRequest, response: IncomingMessage) => {
+        websocket.on("unexpected-response", (request: ClientRequest, response: IncomingMessage) => {
             // The server has answered: the refusal is the stream's error, not the limit.
             clearTimeout(connectTimer);
-            this.#refusal = response;
+            this.refusal = hidden(response);
             void readRefusalBody(response).then(({ body, complete }) => {
                 request.destroy();
                 process.nextTick(() => this.endRefused(url, body, complete));
@@ -185,7 +184,7 @@ export class RealtimeConnection {
         });
 
         // If WebSocket is already open, emit OPEN event immediately
-        if (this.#websocket.readyState === WebSocket.OPEN) {
+        if (websocket.readyState === WebSocket.OPEN) {
             this.eventEmitter.emit(RealtimeEvents.OPEN);
         } else {
             // Otherwise, wait for the open event
@@ -201,14 +200,14 @@ export class RealtimeConnection {
                 clearTimeout(connectTimer);
                 this.eventEmitter.emit(RealtimeEvents.OPEN);
             };
-            this.#websocket.once("open", emitOpen);
-            this.#websocket.once("close", () => {
+            websocket.once("open", emitOpen);
+            websocket.once("close", () => {
                 clearTimeout(connectTimer);
-                this.#websocket?.off("open", emitOpen);
+                websocket?.off("open", emitOpen);
             });
         }
 
-        this.#websocket.on("message", (data: WebSocket.RawData, isBinary: boolean) => {
+        websocket.on("message", (data: WebSocket.RawData, isBinary: boolean) => {
             // A message counts only while its stream is live: not after the
             // stream ended, and not after the caller called close().
             if (!isBinary || !this.streaming || this.closedByCaller) return;
@@ -240,26 +239,26 @@ export class RealtimeConnection {
             }
         });
 
-        this.#websocket.on("error", (error: Error) => {
+        websocket.on("error", (error: Error) => {
             // Here too: an ERROR listener that throws keeps "close" from coming.
             clearTimeout(connectTimer);
             // Nothing after a stream's CLOSE, and nothing the caller's own
             // close() caused, such as a close during the handshake.
             if (!this.streaming || this.closedByCaller) return;
             // A refusal is being read: it is the stream's error, not this one.
-            if (this.#refusal) return;
+            if (this.refusal()) return;
             this.socketFailed = true;
             // The socket's own error, as it is (a system error such as
             // ECONNREFUSED, an AggregateError, a TLS error).
             this.eventEmitter.emit(RealtimeEvents.ERROR, error);
         });
 
-        this.#websocket.on("close", (code: number) => {
+        websocket.on("close", (code: number) => {
             if (!this.streaming) return;
             // Closed while a refusal's body was being read: unless the caller
             // closed, the end of that read reports the refusal.
-            if (this.#refusal && !this.closedByCaller) return;
-            this.#refusal = undefined;
+            if (this.refusal() && !this.closedByCaller) return;
+            this.refusal = hidden(undefined);
             // A stream cut short by the connection is a failure, unless the
             // caller closed it or the socket's own error was already emitted.
             const cutShort = !this.closedByCaller && !this.socketFailed;
@@ -298,9 +297,9 @@ export class RealtimeConnection {
      * ends the stream with CLOSE alone.
      */
     private endRefused(url: string, body: unknown, complete: boolean): void {
-        const response = this.#refusal;
+        const response = this.refusal();
         if (!response || !this.streaming || this.closedByCaller) return;
-        this.#refusal = undefined;
+        this.refusal = hidden(undefined);
         this.endStream(handshakeError(url, response, body, complete));
     }
 
@@ -334,8 +333,8 @@ export class RealtimeConnection {
         // As after close(): the socket's own error and close are not reported,
         // and a refusal whose body is still arriving is dropped.
         this.closedByCaller = true;
-        this.#refusal = undefined;
-        this.#websocket?.terminate();
+        this.refusal = hidden(undefined);
+        this.websocket()?.terminate();
         if (!running) return;
         this.streaming = false;
         notifyStreamEnd(this);
@@ -363,7 +362,7 @@ export class RealtimeConnection {
     private endStream(failure: Error | undefined): void {
         this.streaming = false;
         if (failure) {
-            this.#websocket?.terminate();
+            this.websocket()?.terminate();
         } else {
             this.socket()?.unref();
         }
@@ -379,7 +378,7 @@ export class RealtimeConnection {
 
     /** The TCP socket under the WebSocket. `ws` has no public accessor for it. */
     private socket(): { ref(): void; unref(): void } | undefined {
-        return (this.#websocket as unknown as { _socket?: { ref(): void; unref(): void } | null } | null)?._socket ?? undefined;
+        return (this.websocket() as unknown as { _socket?: { ref(): void; unref(): void } | null } | null)?._socket ?? undefined;
     }
 
     /**
@@ -444,12 +443,13 @@ export class RealtimeConnection {
      * @throws {Error} If the WebSocket connection is not open
      */
     public send(message: WebSocketMessage): void {
-        if (!this.#websocket || this.#websocket.readyState !== WebSocket.OPEN) {
+        const websocket = this.websocket();
+        if (!websocket || websocket.readyState !== WebSocket.OPEN) {
             throw new Error("WebSocket is not connected");
         }
 
         const payload = encode(message.toJSON(), TTS_ENCODE_OPTIONS);
-        this.#websocket.send(payload);
+        websocket.send(payload);
         if (message.event === "start") {
             this.streaming = true;
             this.socket()?.ref();
@@ -467,7 +467,7 @@ export class RealtimeConnection {
      */
     public close(): void {
         this.closedByCaller = true;
-        const websocket = this.#websocket;
+        const websocket = this.websocket();
         if (!websocket) return;
         websocket.close();
         if (websocket.readyState !== WebSocket.CLOSING || this.closeTimerArmed) return;

@@ -73,3 +73,46 @@ function hide(node: object, key: string): void {
     }
     keys.add(key);
 }
+
+/**
+ * `value` kept in a function's closure, for an object the SDK owns that a developer may print or
+ * wrap in a `Proxy` (the client, its resources, a realtime connection): `console.log`,
+ * `util.inspect` with any options, `JSON.stringify` and `String()` of that object do not show
+ * `value` (`util.inspect` shows `**********`), and reading it needs no `this`.
+ */
+export function hidden<T>(value: T): () => T {
+    const read = () => value;
+    Object.defineProperty(read, INSPECT, { value: () => HIDDEN });
+    return read;
+}
+
+/**
+ * The options with the API key and an `Authorization` header behind {@link hidden}, as
+ * suppliers that give the same values. The same object when there is nothing to hide (a key
+ * given as a function is already one); otherwise a copy, so the caller's object is left as it is.
+ */
+export function withHiddenKey<T extends { apiKey?: unknown; headers?: Record<string, unknown> | null | undefined }>(
+    options: T,
+): T {
+    const shown = (value: unknown) => value != null && typeof value !== "function";
+    const headers = options.headers ?? {};
+    const names = Object.keys(headers).filter(
+        // Only a plain value: a getter is left to be read where the request is built.
+        (name) => name.toLowerCase() === "authorization" && shown(Object.getOwnPropertyDescriptor(headers, name)?.value),
+    );
+    if (!shown(options.apiKey) && names.length === 0) {
+        return options;
+    }
+    const copy = { ...options };
+    if (shown(options.apiKey)) {
+        copy.apiKey = hidden(options.apiKey);
+    }
+    if (names.length > 0) {
+        const kept = Object.defineProperties({}, Object.getOwnPropertyDescriptors(headers)) as Record<string, unknown>;
+        for (const name of names) {
+            Object.defineProperty(kept, name, { value: hidden(headers[name]), enumerable: true, writable: true, configurable: true });
+        }
+        copy.headers = kept;
+    }
+    return copy;
+}

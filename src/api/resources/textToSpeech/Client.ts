@@ -8,6 +8,7 @@ import { TTSRequest } from "./requests/TTSRequest.js";
 import { serializeTtsRequest } from "./serialize.js";
 import { checkingModel } from "../deprecatedModels.js";
 import { HttpClient } from "../../../http/HttpClient.js";
+import { withHiddenKey } from "../../../http/credentials.js";
 import type { HttpClientOptions } from "../../../http/types.js";
 import { writeOptions } from "../sendWrite.js";
 
@@ -69,15 +70,14 @@ export declare namespace TextToSpeech {
 }
 
 export class TextToSpeech {
-    // An ES private field: console.log, util.inspect and JSON.stringify do not show it, nor the API key in it.
-    readonly #options: TextToSpeech.Options;
+    protected readonly _options: TextToSpeech.Options;
     private readonly _http: HttpClient;
 
     constructor(_options: TextToSpeech.Options = {}) {
-        this.#options = _options;
+        this._options = withHiddenKey(_options);
         handleRejectionsLater(_options.headers, _options.apiKey);
         // The client passes all its options, so its timeoutInSeconds and maxRetries apply here.
-        this._http = new HttpClient(_options as HttpClientOptions);
+        this._http = new HttpClient(this._options as HttpClientOptions);
     }
 
     /**
@@ -145,7 +145,7 @@ export class TextToSpeech {
         callHeaders: TextToSpeech.RequestOptions["headers"],
     ): () => Promise<string | null | undefined> {
         const headers: core.Fetcher.Args["headers"] = mergeHeaders(
-            this.#options.headers,
+            this._options.headers,
             mergeOnlyDefinedHeaders({ model: backend }),
             callHeaders,
         );
@@ -201,14 +201,14 @@ export class TextToSpeech {
     //     }
 
     //     let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
-    //         this.#options?.headers,
-    //         mergeOnlyDefinedHeaders({ "xi-api-key": requestOptions?.apiKey ?? this.#options?.apiKey }),
+    //         this._options?.headers,
+    //         mergeOnlyDefinedHeaders({ "xi-api-key": requestOptions?.apiKey ?? this._options?.apiKey }),
     //         requestOptions?.headers,
     //     );
     //     const _response = await core.fetcher({
     //         url: core.url.join(
-    //             (await core.Supplier.get(this.#options.baseUrl)) ??
-    //                 (await core.Supplier.get(this.#options.environment)) ??
+    //             (await core.Supplier.get(this._options.baseUrl)) ??
+    //                 (await core.Supplier.get(this._options.environment)) ??
     //                 environments.ElevenLabsEnvironment.Production,
     //             `v1/text-to-speech/${encodeURIComponent(voiceId)}/with-timestamps`,
     //         ),
@@ -311,14 +311,14 @@ export class TextToSpeech {
     //     }
 
     //     let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
-    //         this.#options?.headers,
-    //         mergeOnlyDefinedHeaders({ "xi-api-key": requestOptions?.apiKey ?? this.#options?.apiKey }),
+    //         this._options?.headers,
+    //         mergeOnlyDefinedHeaders({ "xi-api-key": requestOptions?.apiKey ?? this._options?.apiKey }),
     //         requestOptions?.headers,
     //     );
     //     const _response = await core.fetcher<ReadableStream<Uint8Array>>({
     //         url: core.url.join(
-    //             (await core.Supplier.get(this.#options.baseUrl)) ??
-    //                 (await core.Supplier.get(this.#options.environment)) ??
+    //             (await core.Supplier.get(this._options.baseUrl)) ??
+    //                 (await core.Supplier.get(this._options.environment)) ??
     //                 environments.ElevenLabsEnvironment.Production,
     //             `v1/text-to-speech/${encodeURIComponent(voiceId)}/stream`,
     //         ),
@@ -411,14 +411,14 @@ export class TextToSpeech {
     //     }
 
     //     let _headers: core.Fetcher.Args["headers"] = mergeHeaders(
-    //         this.#options?.headers,
-    //         mergeOnlyDefinedHeaders({ "xi-api-key": requestOptions?.apiKey ?? this.#options?.apiKey }),
+    //         this._options?.headers,
+    //         mergeOnlyDefinedHeaders({ "xi-api-key": requestOptions?.apiKey ?? this._options?.apiKey }),
     //         requestOptions?.headers,
     //     );
     //     const _response = await core.fetcher<ReadableStream>({
     //         url: core.url.join(
-    //             (await core.Supplier.get(this.#options.baseUrl)) ??
-    //                 (await core.Supplier.get(this.#options.environment)) ??
+    //             (await core.Supplier.get(this._options.baseUrl)) ??
+    //                 (await core.Supplier.get(this._options.environment)) ??
     //                 environments.ElevenLabsEnvironment.Production,
     //             `v1/text-to-speech/${encodeURIComponent(voiceId)}/stream/with-timestamps`,
     //         ),

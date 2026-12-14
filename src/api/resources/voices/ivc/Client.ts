@@ -7,6 +7,7 @@ import { ModelEntity } from "../types/ModelEntity.js";
 import { ModelCreateRequest } from "./requests/ModelCreateRequest.js";
 import { listParts, pushParts } from "../listParts.js";
 import { HttpClient } from "../../../../http/HttpClient.js";
+import { withHiddenKey } from "../../../../http/credentials.js";
 import type { HttpClientOptions, UploadPart } from "../../../../http/types.js";
 import { sendWrite } from "../../sendWrite.js";
 
@@ -44,15 +45,14 @@ export declare namespace Ivc {
 }
 
 export class Ivc {
-    // An ES private field: console.log, util.inspect and JSON.stringify do not show it, nor the API key in it.
-    readonly #options: Ivc.Options;
+    protected readonly _options: Ivc.Options;
     private readonly _http: HttpClient;
 
     constructor(_options: Ivc.Options = {}) {
-        this.#options = _options;
+        this._options = withHiddenKey(_options);
         handleRejectionsLater(_options.headers, _options.apiKey);
         // The client passes all its options, so its timeoutInSeconds and maxRetries apply here.
-        this._http = new HttpClient(_options as HttpClientOptions);
+        this._http = new HttpClient(this._options as HttpClientOptions);
     }
 
     /**

@@ -1,8 +1,9 @@
+import { createServer } from "node:http";
 import net from "node:net";
+import type WebSocket from "ws";
 import { inspect } from "node:util";
 import { describe, expect, it } from "vitest";
 import { FishAudioClient, RealtimeEvents } from "../src/index.js";
-import { sockets } from "../src/client/websocket/sockets.js";
 
 const KEY = "sk-fake-printing-0123456789abcdef";
 
@@ -84,7 +85,7 @@ describe("printing the client", () => {
             connection.on(RealtimeEvents.ERROR, (error) => errors.push(error));
             await requested;
             const shown = printed(connection); // opening: the socket holds its handshake request
-            const refused = new Promise((resolve) => sockets.get(connection)!.once("unexpected-response", resolve));
+            const refused = new Promise((resolve) => (connection as unknown as { websocket: () => WebSocket }).websocket().once("unexpected-response", resolve));
             // The refusal's headers and the start of its body; the rest only once it is printed.
             peer.write(`HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\n\r\n${body.slice(0, 10)}`);
             await refused;
@@ -95,6 +96,65 @@ describe("printing the client", () => {
             shown.push(...printed(connection), ...printed(errors[0]!));
             expect(shown.filter((text) => text.includes(KEY))).toEqual([]);
         } finally {
+            await new Promise<void>((resolve) => server.close(() => resolve()));
+        }
+    });
+});
+
+describe("a Proxy around the client", () => {
+    it("works for one request of every resource reached through it, and for realtime connections", async () => {
+        const seen: string[] = [];
+        const server = createServer((request, response) => {
+            seen.push(String(request.headers.authorization));
+            request.resume();
+            response.writeHead(200, { "Content-Type": "application/json" }).end("{}");
+        });
+        server.on("upgrade", (request, socket) => {
+            seen.push(String(request.headers.authorization));
+            socket.end("HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n");
+        });
+        await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+        const { port } = server.address() as net.AddressInfo;
+        try {
+            const client = new FishAudioClient({ apiKey: KEY, baseUrl: `http://127.0.0.1:${port}`, maxRetries: 0 });
+            const wrap = <T extends object>(target: T): T => new Proxy(target, {});
+            const proxied = wrap(client);
+            const missed: string[] = [];
+            let resources = 0;
+            // Each resource as a caller reaches it: through the proxied client, itself wrapped again.
+            for (const [object, path] of reachable(proxied)) {
+                const methods = ["list", "get", "search", "get_api_credit", "create", "request"].filter(
+                    (name) => typeof (object as Record<string, unknown>)[name] === "function",
+                );
+                if (methods.length === 0 || object.constructor.name === "HttpClient") continue;
+                resources++;
+                const resource = wrap(object) as Record<string, (...args: unknown[]) => Promise<unknown>>;
+                const before = seen.length;
+                for (const args of [[], ["x"], ["x", "x"], [{ title: "x", voices: [new Blob(["x"])] }], ["GET", "/x"]]) {
+                    await Promise.resolve()
+                        .then(() => resource[methods[0]!]!(...args))
+                        .catch((error: Error) => expect(error.message).not.toMatch(/private member|Illegal invocation/));
+                    if (seen.length > before) break;
+                }
+                if (seen.length === before) missed.push(`${path}.${methods[0]}`);
+            }
+            const tts = await proxied.textToSpeech.convertRealtime({ text: "" }, ["Hi."]);
+            await new Promise<void>((resolve) => {
+                tts.on(RealtimeEvents.ERROR, () => {});
+                tts.on(RealtimeEvents.CLOSE, () => resolve());
+            });
+            await expect(async () => {
+                for await (const _event of wrap(proxied.speechToText).convertRealtime({}, [new Uint8Array(640)])) {
+                    // refused
+                }
+            }).rejects.toThrow("401");
+
+            expect(missed).toEqual([]);
+            expect(resources).toBeGreaterThan(25); // the walk reached client.agents and its resources
+            expect(seen.length).toBe(resources + 2); // one request each, and the two handshakes
+            expect(new Set(seen)).toEqual(new Set([`Bearer ${KEY}`]));
+        } finally {
+            server.closeAllConnections();
             await new Promise<void>((resolve) => server.close(() => resolve()));
         }
     });

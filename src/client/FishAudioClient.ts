@@ -8,6 +8,7 @@ import { SpeechToTextWebSocket } from "./websocket/SpeechToTextWebSocketClient.j
 import { User } from "../api/resources/user/Client.js";
 import { Agents } from "../agents/Agents.js";
 import { HttpClient } from "../http/HttpClient.js";
+import { withHiddenKey } from "../http/credentials.js";
 import type { ResponsePromise, WithBody } from "../http/response.js";
 import type { RetryableRequestOptions } from "../http/types.js";
 
@@ -55,8 +56,7 @@ export declare namespace FishAudioClient {
 }
 
 export class FishAudioClient {
-    // An ES private field: console.log, util.inspect and JSON.stringify do not show it, nor the API key in it.
-    readonly #options: FishAudioClient.Options;
+    protected readonly _options: FishAudioClient.Options;
     protected _textToSpeech: TextToSpeechWebSocket | undefined;
     protected _voices: Voices | undefined;
     protected _speechToText: SpeechToTextWebSocket | undefined;
@@ -72,30 +72,31 @@ export class FishAudioClient {
                 message: "Please pass in your FishAudio API Key or export FISH_API_KEY in your environment.",
             });
         }
-        // A copy: the caller's options do not get a key from the environment.
-        this.#options = {
+        // A copy: the caller's options do not get a key from the environment. The key and the
+        // Authorization header are kept hidden, so printing the client or a resource does not show them.
+        this._options = withHiddenKey({
             ..._options,
             apiKey,
             // User-Agent is added to every request and handshake by withUserAgent();
             // a User-Agent in these headers is appended to it.
             headers: mergeHeaders(typeof apiKey === "string" ? { Authorization: `Bearer ${apiKey}` } : {}, _options?.headers),
-        };
+        });
     }
 
     public get textToSpeech(): TextToSpeechWebSocket {
-        return (this._textToSpeech ??= new TextToSpeechWebSocket(this.#options));
+        return (this._textToSpeech ??= new TextToSpeechWebSocket(this._options));
     }
 
     public get voices(): Voices {
-        return (this._voices ??= new Voices(this.#options));
+        return (this._voices ??= new Voices(this._options));
     }
 
     public get speechToText(): SpeechToTextWebSocket {
-        return (this._speechToText ??= new SpeechToTextWebSocket(this.#options));
+        return (this._speechToText ??= new SpeechToTextWebSocket(this._options));
     }
 
     public get user(): User {
-        return (this._user ??= new User(this.#options));
+        return (this._user ??= new User(this._options));
     }
 
     public get agents(): Agents {
@@ -135,6 +136,6 @@ export class FishAudioClient {
     }
 
     private get http(): HttpClient {
-        return (this._http ??= new HttpClient(this.#options));
+        return (this._http ??= new HttpClient(this._options));
     }
 }

@@ -12,7 +12,6 @@ import {
     type RealtimeConnection,
 } from "../src/index.js";
 import { startRealtimeServer, type FakeConnection, type FakeServer, type Message } from "./realtimeServer.js";
-import { sockets } from "../src/client/websocket/sockets.js";
 
 const servers: FakeServer[] = [];
 
@@ -104,7 +103,7 @@ function socketsHoldingTheProcess(): number {
 
 /** The connection's own socket (private), for checks on the client side. */
 function clientSocket(connection: RealtimeConnection): WebSocket {
-    return sockets.get(connection)!;
+    return (connection as unknown as { websocket: () => WebSocket }).websocket();
 }
 
 /** Long enough for an event that should not come to arrive. */
@@ -793,7 +792,7 @@ describe("realtime TTS: outside review round 1", () => {
                 expect(seen.events).toEqual(["open", "error", "close"]);
                 expect(seen.errors[0]!.message).toBe("The text source threw a value that is not an Error");
                 expect(seen.errors[0]!.cause).toBeUndefined();
-                const socket = clientSocket(connection);
+                const socket = (connection as unknown as { websocket: () => { readyState: number } }).websocket();
                 expect(socket.readyState).toBe(3); // CLOSED: terminated
             });
         });
@@ -854,7 +853,7 @@ describe("realtime TTS: outside review round 1", () => {
         await settle();
 
         // close() would leave it CLOSING, with a 30 s timer that keeps the process alive.
-        const socket = clientSocket(connection);
+        const socket = (connection as unknown as { websocket: () => { readyState: number } }).websocket();
         expect(socket.readyState).toBe(3); // CLOSED
     });
 });
