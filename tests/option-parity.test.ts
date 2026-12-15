@@ -7,6 +7,9 @@ import { record } from "./fixtures/option-parity/cases.mjs";
 /**
  * The same table on `main`'s build, recorded by
  * `node tests/fixtures/option-parity/record.mjs <main's dist/esm/index.js>`; not written by hand.
+ * Re-recorded when a change to what requests carry is intended; the pull request that does it
+ * lists the cases that changed (the last: the key from FISH_API_KEY no longer written into the
+ * caller's options changed "env changed after construction", "getter apiKey", "frozen options").
  */
 const main: Record<string, unknown[]> = JSON.parse(readFileSync(new URL("./fixtures/option-parity/expected.json", import.meta.url), "utf8"));
 

@@ -369,7 +369,24 @@ describe("constructor with a promise getter", () => {
         } finally {
             process.off("unhandledRejection", onUnhandled);
         }
-        // The kept read is handled when a request awaits it; only the discarded one is checked here.
-        expect(unhandled.filter((reason) => reason instanceof Error && reason.message === "vault offline").length).toBeLessThanOrEqual(1);
+        expect(unhandled).toEqual([]);
+    });
+});
+
+describe("constructor with a key the spread does not copy", () => {
+    it("still sends a non-listed or inherited key, as 0.16.0 did", async () => {
+        const seen: string[] = [];
+        const original = globalThis.fetch;
+        globalThis.fetch = (async (_url: unknown, init: { headers: Record<string, string> }) => {
+            seen.push(new Headers(init.headers).get("authorization") ?? "");
+            return new Response("{}", { headers: { "content-type": "application/json" } });
+        }) as typeof fetch;
+        try {
+            await new FishAudioClient(Object.defineProperty({}, "apiKey", { value: KEY, writable: true }) as never).request("GET", "/v1/x");
+            await new FishAudioClient(Object.create({ apiKey: KEY }) as never).request("GET", "/v1/x");
+        } finally {
+            globalThis.fetch = original;
+        }
+        expect(seen).toEqual([`Bearer ${KEY}`, `Bearer ${KEY}`]);
     });
 });
