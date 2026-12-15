@@ -3,6 +3,17 @@
 All notable changes to the `fish-audio` npm package are listed here.
 This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a minor version may contain breaking changes; they are listed under "Upgrade notes".
 
+## [0.16.0] - 2026-12-15
+
+### Features
+
+- **`voices.search()` returns the paging fields of the voice list**: `has_more`, `total_is_exact`, `window_limited`, `max_offset` and `accessible_upper_bound` on `ModelListResponse`, each optional and `null` or absent when the API leaves it out. The SDK already passed them through at run time; now `page.has_more` type-checks. Request the next page while `has_more` is `true`, and read `total` as a count only when `total_is_exact` is `true`: in the public voice library `total` is a paging hint that stops at about 1,000, where paging stops, and `window_limited` is `true` when more voices match than paging can reach. ([#108](https://github.com/fishaudio/fish-audio-typescript/pull/108))
+- **An agent's custom LLM endpoint takes `response_timeout_ms`**, how long each request waits for your endpoint to start its response (the response headers, not the first token): 1000 to 60000 ms, default 10000. Set it in `llm.custom` when you write an agent's config, for example `agents.config.update(agentId, { llm: { custom: { ..., response_timeout_ms: 5000 } } })` (`AgentLLMCustomConfig`), and on a fallback model's custom endpoint (`AgentLLMCustomPayload`); leave it out to keep the stored value. On a read (`AgentLLMCustomConfigRedacted`) `null` means the default. With `llm.fallback.mode` `manual`, `llm.fallback.primary.ttft_timeout_ms` applies instead. ([#107](https://github.com/fishaudio/fish-audio-typescript/pull/107))
+
+### Changed
+
+- **The Agents doc comments follow the API reference again**: realtime `mode` is open to every team and runs sessions in every language; a deleted disclosure clip now leaves the agent with no disclosure, instead of the agent saying the text in its own voice; the disclosure `voice_id` also takes a live3 voice by name. Doc text only: no type, signature or behaviour changed. ([#106](https://github.com/fishaudio/fish-audio-typescript/pull/106))
+
 ## [0.15.0] - 2026-12-14
 
 ### Features
@@ -330,6 +341,7 @@ All for `user.get_package()`, `user.get_api_credit()`, `voices.get()` and `voice
 
 - Default TTS model `s2-pro` in the source; the package published to npm sends `s1`.
 
+[0.16.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.13.2...v0.14.0
 [0.13.2]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.13.1...v0.13.2
