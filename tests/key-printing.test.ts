@@ -349,3 +349,27 @@ describe("constructor", () => {
         expect(seen).toEqual([AUTH]);
     });
 });
+
+describe("constructor with a promise getter", () => {
+    it("leaves no unhandled rejection from a read it does not keep", async () => {
+        const unhandled: unknown[] = [];
+        const onUnhandled = (reason: unknown): void => {
+            unhandled.push(reason);
+        };
+        process.on("unhandledRejection", onUnhandled);
+        try {
+            new FishAudioClient({
+                baseUrl: "http://127.0.0.1:1",
+                get apiKey() {
+                    const rejected = Promise.reject(new Error("vault offline"));
+                    return rejected;
+                },
+            });
+            await new Promise((resolve) => setTimeout(resolve, 50));
+        } finally {
+            process.off("unhandledRejection", onUnhandled);
+        }
+        // The kept read is handled when a request awaits it; only the discarded one is checked here.
+        expect(unhandled.filter((reason) => reason instanceof Error && reason.message === "vault offline").length).toBeLessThanOrEqual(1);
+    });
+});

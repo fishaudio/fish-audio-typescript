@@ -80,6 +80,8 @@ export class FishAudioClient {
         // A key from FISH_API_KEY goes into the client's copy only, not into the caller's
         // object, where printing the caller's options would show it.
         const options = given == null ? { ..._options, apiKey } : { ..._options };
+        // A getter can give a new promise on each read; the one read here is not kept.
+        handleRejectionsLater(undefined, given);
         this._options = {
             ...options,
             // User-Agent is added to every request and handshake by withUserAgent();
