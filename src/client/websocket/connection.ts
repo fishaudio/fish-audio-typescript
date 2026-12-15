@@ -140,9 +140,16 @@ export class RealtimeConnection {
         unlisted(this, "websocket", "refusal");
     }
 
-    /** Printed without the socket, whose handshake request holds the Authorization header. */
-    [INSPECT](): string {
-        return `RealtimeConnection { streaming: ${this.streaming} }`;
+    static {
+        // Printed without the socket, whose handshake request holds the Authorization header.
+        // Set on the prototype, not declared, so the class's type does not change.
+        Object.defineProperty(RealtimeConnection.prototype, INSPECT, {
+            value(this: RealtimeConnection): string {
+                return `RealtimeConnection { streaming: ${this.streaming} }`;
+            },
+            configurable: true,
+            writable: true,
+        });
     }
 
     /**

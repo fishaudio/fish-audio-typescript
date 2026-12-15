@@ -93,9 +93,7 @@ interface DuplexBackchannel
 
 class DuplexClient
   new(options?: Options = {}): DuplexClient
-  [Symbol.INSPECT](_depth: number, _options: unknown, inspect: (value: unknown) => string): string
   converse(request: DuplexRequest, audioStream: AsyncIterable<ArrayBuffer | ArrayBufferView<ArrayBufferLike>> | Iterable<ArrayBuffer | ArrayBufferView<ArrayBufferLike>>, requestOptions?: DuplexRequestOptions = {}): DuplexStream
-  toJSON(): Record<string, string>
 
 type DuplexEncoding = "mulaw" | "pcm_s16le"
 
@@ -517,7 +515,6 @@ interface ProsodyControl
 
 class RealtimeConnection
   new(): RealtimeConnection
-  [Symbol.INSPECT](): string
   close(): void
   failStream(error: unknown): void
   off(event: RealtimeEvents, listener: (...args: unknown[]) => void): void

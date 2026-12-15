@@ -70,18 +70,24 @@ export class FishAudioClient {
 
     constructor(_options: FishAudioClient.Options = {}) {
         handleRejectionsLater(_options.headers, _options.apiKey);
-        const apiKey = _options.apiKey ?? process.env.FISH_API_KEY;
+        const given = _options.apiKey;
+        const apiKey = given ?? process.env.FISH_API_KEY;
         if (apiKey == null) {
             throw new errors.FishAudioError({
                 message: "Please pass in your FishAudio API Key or export FISH_API_KEY in your environment.",
             });
         }
+        // A key from FISH_API_KEY goes into the client's copy only, not into the caller's
+        // object, where printing the caller's options would show it.
+        const options = given == null ? { ..._options, apiKey } : { ..._options };
         this._options = {
-            ..._options,
-            apiKey,
+            ...options,
             // User-Agent is added to every request and handshake by withUserAgent();
             // a User-Agent in these headers is appended to it.
-            headers: mergeHeaders(typeof apiKey === "string" ? { Authorization: `Bearer ${apiKey}` } : {}, _options.headers),
+            headers: mergeHeaders(
+                typeof options.apiKey === "string" ? { Authorization: `Bearer ${options.apiKey}` } : {},
+                _options?.headers,
+            ),
         };
         unlisted(this, "_options");
     }

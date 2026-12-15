@@ -121,7 +121,8 @@ describe("printing the client", () => {
         const client = new FishAudioClient({ apiKey: KEY });
         const duplex = new FishAudioClient({ apiKey: KEY, baseUrl: "https://example.test" }).duplex;
         expect(inspect(duplex)).toBe("DuplexClient { baseUrl: 'https://example.test' }");
-        expect(JSON.stringify(duplex)).toBe('{"baseUrl":"https://example.test"}');
+        // No toJSON on the duplex client: its options are not listed, so JSON shows nothing.
+        expect(JSON.stringify(duplex)).toBe("{}");
         expect(JSON.stringify(new FishAudioClient({ apiKey: KEY, baseUrl: "https://example.test" }))).toBe('{"baseUrl":"https://example.test"}');
         expect(inspect(client.voices)).toBe("Voices {}");
         // A key in the base URL's query is not shown either.
@@ -317,5 +318,34 @@ describe("a Proxy around the client", () => {
             server.closeAllConnections();
             await new Promise<void>((resolve) => server.close(() => resolve()));
         }
+    });
+});
+
+describe("constructor", () => {
+    it("reads a given apiKey three times and does not copy a non-listed one", async () => {
+        let reads = 0;
+        const options = {
+            get apiKey() {
+                reads += 1;
+                return KEY;
+            },
+        };
+        new FishAudioClient(options);
+        // handleRejectionsLater, the key itself, and the copy of the options.
+        expect(reads).toBe(3);
+        const hidden = Object.defineProperty({ headers: { Authorization: AUTH } }, "apiKey", { value: KEY, writable: true });
+        const seen: string[] = [];
+        const original = globalThis.fetch;
+        globalThis.fetch = (async (_url: unknown, init: { headers: Record<string, string> }) => {
+            seen.push(new Headers(init.headers).get("authorization") ?? "");
+            return new Response("{}", { headers: { "content-type": "application/json" } });
+        }) as typeof fetch;
+        try {
+            await new FishAudioClient(hidden as never).request("GET", "/v1/x");
+        } finally {
+            globalThis.fetch = original;
+        }
+        // 0.16.0 sent the caller's Authorization header here: the non-listed key was not copied.
+        expect(seen).toEqual([AUTH]);
     });
 });

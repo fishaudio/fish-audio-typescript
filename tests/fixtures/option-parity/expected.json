@@ -52,13 +52,13 @@
     {
       "method": "GET",
       "url": "https://parity.example/wallet/self/api-credit",
-      "authorization": "Bearer sk-fake-parity-0000-2",
+      "authorization": "Bearer sk-fake-parity-0000-3",
       "custom": {}
     },
     {
       "method": "GET",
       "url": "https://parity.example/wallet/self/api-credit",
-      "authorization": "Bearer sk-fake-parity-0000-2",
+      "authorization": "Bearer sk-fake-parity-0000-3",
       "custom": {}
     }
   ],
