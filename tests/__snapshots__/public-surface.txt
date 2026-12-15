@@ -457,8 +457,13 @@ interface ModelListRequest
   title_language?: string
 
 interface ModelListResponse
+  accessible_upper_bound?: number | null
+  has_more?: boolean | null
   items: ModelEntity[]
+  max_offset?: number | null
   total: number
+  total_is_exact?: boolean | null
+  window_limited?: boolean | null
 
 interface ModelSample
   audio: string
@@ -1083,8 +1088,13 @@ interface voices.ModelListRequest
   title?: string
   title_language?: string
 interface voices.ModelListResponse
+  accessible_upper_bound?: number | null
+  has_more?: boolean | null
   items: ModelEntity[]
+  max_offset?: number | null
   total: number
+  total_is_exact?: boolean | null
+  window_limited?: boolean | null
 interface voices.ModelSample
   audio: string
   task_id: string
