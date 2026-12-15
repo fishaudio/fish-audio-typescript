@@ -3,6 +3,21 @@
 All notable changes to the `fish-audio` npm package are listed here.
 This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a minor version may contain breaking changes; they are listed under "Upgrade notes".
 
+## [0.16.0] - 2026-12-15
+
+### Features
+
+- **`voices.search()` returns the paging fields of the voice list**: `has_more`, `total_is_exact`, `window_limited`, `max_offset` and `accessible_upper_bound` on `ModelListResponse`, each optional and `null` or absent when the API leaves it out. The SDK already passed them through at run time; now `page.has_more` type-checks. Request the next page while `has_more` is `true`, and read `total` as a count only when `total_is_exact` is `true`: when you browse the public voice library, `total` is a paging hint that stops at about 1,000, where paging stops. `window_limited` is `true` when voices of the result lie past the window that paging can reach, or when the page starts at or past `max_offset`; narrow the query, for example with `title`, to reach them. ([#108](https://github.com/fishaudio/fish-audio-typescript/pull/108))
+- **An agent's custom LLM endpoint takes `response_timeout_ms`**, how long each request waits for your endpoint to start its response (the response headers, not the first token): 1000 to 60000 ms, default 10000. Set it in `llm.custom` when you write an agent's config, for example `agents.config.update(agentId, { llm: { custom: { ..., response_timeout_ms: 5000 } } })`, and on the custom endpoint of a fallback model (`AgentLLMCustomConfig`), or on a fallback model of a session's `llm` override (`AgentLLMCustomPayload`); leave it out to keep the stored value. On a read (`AgentLLMCustomConfigRedacted`) `null` means the default. With `llm.fallback.mode` `manual`, the primary endpoint gets `llm.fallback.primary.ttft_timeout_ms` for its first token instead. `agents.testCustomLlm()` waits `response_timeout_ms` for the response headers and up to 10 seconds more for the first content, and does not apply `llm.fallback`, so a test can pass where a call in manual mode moves to another model. ([#107](https://github.com/fishaudio/fish-audio-typescript/pull/107))
+
+### Changed
+
+- **The Agents doc comments follow the API reference again**: realtime `mode` is open to every team and runs sessions in every language; a deleted disclosure clip now leaves the agent with no disclosure, instead of the agent saying the text in its own voice; the disclosure `voice_id` also takes a live3 voice by name. Doc text only: no type, signature or behaviour changed. ([#106](https://github.com/fishaudio/fish-audio-typescript/pull/106))
+
+### Upgrade notes
+
+- **`ModelListResponse`, `AgentLLMCustomConfig`, `AgentLLMCustomConfigRedacted` and `AgentLLMCustomPayload` have new optional fields.** A type that extends one of them, or a value assigned to it, with one of the new names and an incompatible type no longer compiles, and code that goes over every key, such as `Record<keyof ModelListResponse, …>` or `Required<ModelListResponse>`, must account for them. ([#107](https://github.com/fishaudio/fish-audio-typescript/pull/107), [#108](https://github.com/fishaudio/fish-audio-typescript/pull/108))
+
 ## [0.15.0] - 2026-12-14
 
 ### Features
@@ -330,6 +345,7 @@ All for `user.get_package()`, `user.get_api_credit()`, `voices.get()` and `voice
 
 - Default TTS model `s2-pro` in the source; the package published to npm sends `s1`.
 
+[0.16.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.13.2...v0.14.0
 [0.13.2]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.13.1...v0.13.2
