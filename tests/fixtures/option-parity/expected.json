@@ -44,13 +44,22 @@
     {
       "method": "GET",
       "url": "https://parity.example/wallet/self/api-credit",
-      "authorization": "Bearer sk-fake-parity-0000",
+      "authorization": "Bearer sk-fake-parity-env-2",
       "custom": {}
     }
   ],
   "getter apiKey": [
     {
-      "error": "TypeError"
+      "method": "GET",
+      "url": "https://parity.example/wallet/self/api-credit",
+      "authorization": "Bearer sk-fake-parity-0000-2",
+      "custom": {}
+    },
+    {
+      "method": "GET",
+      "url": "https://parity.example/wallet/self/api-credit",
+      "authorization": "Bearer sk-fake-parity-0000-2",
+      "custom": {}
     }
   ],
   "function apiKey": [
@@ -69,7 +78,12 @@
   ],
   "frozen options": [
     {
-      "error": "TypeError"
+      "method": "GET",
+      "url": "https://parity.example/wallet/self/api-credit",
+      "authorization": "Bearer sk-fake-parity-0000",
+      "custom": {
+        "x-tenant": "a"
+      }
     }
   ],
   "inherited options": [

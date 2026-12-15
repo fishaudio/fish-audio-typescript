@@ -8,7 +8,7 @@ import { DuplexStream } from "./DuplexStream.js";
 import type { DuplexRequest, DuplexRequestOptions } from "./duplexTypes.js";
 import { handshakeHeaders } from "./handshakeHeaders.js";
 import { realtimeUrl } from "./realtimeUrl.js";
-import { unlisted } from "../../http/credentials.js";
+import { INSPECT, inspected, printable, unlisted } from "../../http/credentials.js";
 
 /**
  * The Duplex API: the voice layer of a voice agent whose LLM and tools you run.
@@ -23,6 +23,16 @@ export class DuplexClient {
         this._options = options;
         // Not listed, so loggers skip it; an ordinary field, so a Proxy around this works.
         unlisted(this, "_options");
+    }
+
+    /** Printed without the API key or headers: the class and where it sends. */
+    [INSPECT](_depth: number, _options: unknown, inspect: (value: unknown) => string): string {
+        return inspected(this, this._options, inspect);
+    }
+
+    /** What `JSON.stringify` gives: where it sends, without the API key or headers. */
+    toJSON(): Record<string, string> {
+        return printable(this._options);
     }
 
     /**

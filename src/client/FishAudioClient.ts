@@ -76,15 +76,12 @@ export class FishAudioClient {
                 message: "Please pass in your FishAudio API Key or export FISH_API_KEY in your environment.",
             });
         }
-        _options.apiKey = apiKey;
         this._options = {
             ..._options,
+            apiKey,
             // User-Agent is added to every request and handshake by withUserAgent();
             // a User-Agent in these headers is appended to it.
-            headers: mergeHeaders(
-                typeof _options?.apiKey === "string" ? { Authorization: `Bearer ${_options.apiKey}` } : {},
-                _options?.headers,
-            ),
+            headers: mergeHeaders(typeof apiKey === "string" ? { Authorization: `Bearer ${apiKey}` } : {}, _options.headers),
         };
         unlisted(this, "_options");
     }
