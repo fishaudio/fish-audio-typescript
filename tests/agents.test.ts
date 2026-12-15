@@ -156,6 +156,17 @@ describe("client.agents: requests", () => {
         expect(headers.get("x-extra")).toBe("1");
     });
 
+    it("sends a custom LLM's response timeout only when it is given", async () => {
+        answer(json(200, {}), json(200, {}));
+        const custom = { base_url: "https://llm.test/v1", model: "m" };
+        await client.agents.config.update("a", { llm: { custom: { ...custom, response_timeout_ms: 5000 } } });
+        await client.agents.config.update("a", { llm: { custom } });
+        expect([0, 1].map((call) => JSON.parse(String(sent(call).body)).llm.custom)).toEqual([
+            { ...custom, response_timeout_ms: 5000 },
+            custom,
+        ]);
+    });
+
     it.each(["", "..", undefined as unknown as string])("sends nothing for the id %j", async (id) => {
         await expect(client.agents.delete(id)).rejects.toThrow("agent_id");
         expect(fetchMock).not.toHaveBeenCalled();
@@ -222,6 +233,12 @@ describe("client.agents: responses", () => {
         const body = { session_id: "s", status: "paused_by_moon", new_field: { a: [1] } };
         answer(json(200, body));
         expect(await client.agents.sessions.get("s")).toEqual(body);
+    });
+
+    it.each([5000, null])("reads a custom LLM's response timeout of %j", async (timeout) => {
+        answer(json(200, { llm: { custom: { base_url: "https://llm.test/v1", model: "m", response_timeout_ms: timeout } } }));
+        const config: agents.AgentConfig = await client.agents.config.get("a");
+        expect(config.llm.custom?.response_timeout_ms).toBe(timeout);
     });
 
     it("gives a background sound preview's url and expiry", async () => {
