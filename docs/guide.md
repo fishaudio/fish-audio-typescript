@@ -528,8 +528,16 @@ try {
 
 #### List models
 
+`search()` returns one page; `page_number` (from 1) picks which. Request the next while `has_more` is `true`. Read `total` as a count only when `total_is_exact` is `true`: when you browse the public voice library, it is a paging hint that stops at about 1,000.
+
 ```typescript
-fishAudio.voices.search()
+const page = await fishAudio.voices.search({ self: true, page_size: 20 });
+for (const voice of page.items) {
+    console.log(voice._id, voice.title);
+}
+if (page.total_is_exact) {
+    console.log(`${page.total} voices`);
+}
 ```
 
 #### Get a model info by id

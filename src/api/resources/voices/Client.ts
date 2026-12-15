@@ -82,7 +82,11 @@ export class Voices {
     }
 
     /**
-     * Returns a list of all available voices for a user. Sent again after a lost connection, 408, 429 or 5xx.
+     * Returns one page of voices: your own (`self: true`) or those of the public voice library. Sent again after a
+     * lost connection, 408, 429 or 5xx.
+     *
+     * Request the next page while `has_more` is `true`. Read `total` as a count only when `total_is_exact` is
+     * `true`: when you browse the public voice library, it is a paging hint.
      *
      * @param {ModelListRequest} request
      * @param {Voices.RequestOptions} requestOptions - Request-specific configuration.
