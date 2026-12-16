@@ -123,13 +123,16 @@ describe("client.agents: what is sent again", () => {
         expect(keys[0]).toBeTruthy();
         expect(new Set(keys).size).toBe(1);
         expect(new Set([0, 1, 2].map((call) => sent(call).body)).size).toBe(1);
+        expect(JSON.parse(String(sent(0).body))).toMatchObject({ name: "Renewals" });
     });
 
-    it("sends the other new writes once after a lost connection", async () => {
+    it.each([
+        ["doNotCall.add", () => client.agents.doNotCall.add({ phone_numbers: ["+15555550123"] })],
+        ["doNotCall.remove", () => client.agents.doNotCall.remove({ phone_numbers: ["+15555550123"] })],
+        ["campaigns.contacts.delete", () => client.agents.campaigns.contacts.delete("c", "p")],
+    ])("sends %s once after a lost connection", async (_, write) => {
         answer(new TypeError("fetch failed"));
-        await expect(settle(client.agents.doNotCall.add({ phone_numbers: ["+15555550123"] }))).rejects.toThrow(
-            FishAudioError,
-        );
+        await expect(settle(write())).rejects.toThrow(FishAudioError);
         expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
