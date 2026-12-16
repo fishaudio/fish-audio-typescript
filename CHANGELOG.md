@@ -7,9 +7,9 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ### Features
 
-- **`agents.campaigns` manages outbound campaigns.** Create a draft, add contacts with `campaigns.contacts.add()`, then start, pause, resume or stop the campaign. `campaigns.export(campaignId)` returns the contacts as a CSV string.
-- **`agents.doNotCall` manages a workspace's do-not-call list.** List entries, add or remove numbers, or delete one entry by ID.
-- **`agents.sessions.delete({ session_ids })` deletes 1 to 100 sessions** and returns an outcome for each ID in `results`. Deletion includes the transcript, recording and post-call analysis and cannot be undone.
+- **`agents.campaigns` manages outbound campaigns.** Create a draft, add contacts with `campaigns.contacts.add()`, then start, pause, resume or stop the campaign. `campaigns.export(campaignId)` returns the contacts as a CSV string. ([#113](https://github.com/fishaudio/fish-audio-typescript/pull/113))
+- **`agents.doNotCall` manages a workspace's do-not-call list.** List entries, add or remove numbers, or delete one entry by ID. ([#113](https://github.com/fishaudio/fish-audio-typescript/pull/113))
+- **`agents.sessions.delete({ session_ids })` deletes 1 to 100 sessions** and returns an outcome for each ID in `results`. Deletion includes the transcript, recording and post-call analysis and cannot be undone. ([#113](https://github.com/fishaudio/fish-audio-typescript/pull/113))
 
 ### Fixes
 
@@ -20,7 +20,7 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 ### Upgrade notes
 
 - **`options.apiKey` stays unset after `new FishAudioClient(options)` when the key comes from `FISH_API_KEY`.** Code that read the key back from its own options object after creating the client gets `undefined` now; read `process.env.FISH_API_KEY` instead. A second client made from the same options object takes the value `FISH_API_KEY` has at that moment, not the one the first client read. ([#110](https://github.com/fishaudio/fish-audio-typescript/pull/110))
-- **`WebhookSession` now requires `campaign`.** It identifies the campaign that placed the call and the contact it called. If you build webhook payloads yourself, set it to `null` for other sessions.
+- **`WebhookSession` now requires `campaign`.** It identifies the campaign that placed the call and the contact it called. If you build webhook payloads yourself, set it to `null` for other sessions. ([#113](https://github.com/fishaudio/fish-audio-typescript/pull/113))
 
 ## [0.16.0] - 2026-12-15
 
