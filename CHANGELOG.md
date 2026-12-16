@@ -7,7 +7,7 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ### Features
 
-- **Duplex can detect turns without transcribing speech.** Set `turns.transcription` to `false` to get caller audio offsets on `turn.eager` and `turn.committed` and the start offset on `turn.speech_started`. Set `turns.eagerness` to `"low"` to wait longer before ending a turn. Transcription stays on by default.
+- **Duplex can detect turns without transcribing speech.** Set `turns.transcription` to `false` to get caller audio offsets on `turn.eager` and `turn.committed` and the start offset on `turn.speech_started`. Set `turns.eagerness` to `"low"` to wait longer before ending a turn. Transcription stays on by default. ([#112](https://github.com/fishaudio/fish-audio-typescript/pull/112))
 
 ### Fixes
 
@@ -18,7 +18,7 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 ### Upgrade notes
 
 - **`options.apiKey` stays unset after `new FishAudioClient(options)` when the key comes from `FISH_API_KEY`.** Code that read the key back from its own options object after creating the client gets `undefined` now; read `process.env.FISH_API_KEY` instead. A second client made from the same options object takes the value `FISH_API_KEY` has at that moment, not the one the first client read. ([#110](https://github.com/fishaudio/fish-audio-typescript/pull/110))
-- **`text` on `turn.eager`, `turn.committed` and `turn.backchannel` is now `string | null`.** Check for `null` before calling `event.text.trim()`.
+- **`text` on `turn.eager`, `turn.committed` and `turn.backchannel` is now `string | null`.** Check for `null` before calling `event.text.trim()`. ([#112](https://github.com/fishaudio/fish-audio-typescript/pull/112))
 
 ## [0.16.0] - 2026-12-15
 
