@@ -124,6 +124,8 @@ The session ends normally when the caller's audio ends (the caller hung up). To 
 
 While the line sends nothing, the SDK sends silence, because the API closes a session after 30 s without audio. The fill only fills gaps: send the caller's audio as it arrives, in real time. It cannot repair jitter: audio more than 200 ms late gets silence added before it, and is then still sent. For a source that is bursty or runs ahead of real time, such as a file read without pacing, pass `{ silenceFill: false }` as the third argument. For eager replies that start while the caller pauses, see `turns.eager` in the [guide](https://docs.fish.audio/features/duplex-api?utm_source=sdk_readme&utm_medium=referral&utm_campaign=typescript&utm_content=duplex). Node.js only: keep your API key on your backend.
 
+For an LLM that takes audio, set `turns: { transcription: false }` in the request and `{ silenceFill: false }` in the options. Turn events then carry `audio_start_ms` and `audio_end_ms`, the turn's place in the caller audio you sent, and `text` is `null`. If your source can go quiet, send silence yourself (the session ends after 30 s without audio) and keep it in your copy, so that the offsets match it. Check the offsets with `!= null`: they can be absent as well as `null`.
+
 ## Coming from ElevenLabs?
 
 The [migration guide](https://docs.fish.audio/developer-guide/compat/migrate-from-elevenlabs?utm_source=sdk_readme&utm_medium=referral&utm_campaign=typescript&utm_content=migrate) shows how to point the official ElevenLabs SDK at Fish Audio by changing the base URL and API key. Your `modelId` values keep working; voice IDs become your Fish voice IDs (or `default`).

@@ -56,7 +56,10 @@ export interface DuplexTurns {
     speech_started?: boolean | undefined;
     /** Set to `false` for audio-only turn detection. The server skips transcription and sends no `turn.interim`. */
     transcription?: boolean | undefined;
-    /** The server accepts this preset only with `transcription: false`. */
+    /**
+     * Only with `transcription: false`: with transcription on, the server refuses the session (`invalid_session_start`).
+     * `"default"` ends a turn sooner; `"low"` waits longer.
+     */
     eagerness?: DuplexEagerness | undefined;
 }
 
@@ -193,8 +196,8 @@ export interface DuplexTurnEagerEvent {
     text: string | null;
     language?: string | null;
     /**
-     * Start in ms across all caller audio frames sent, including silence the SDK adds.
-     * To slice your own audio, set `silenceFill: false` in the request options or keep a copy of every frame sent.
+     * Start in ms across all caller audio frames sent, including silence the SDK adds; `null` or absent when transcription is on.
+     * To slice your own audio, set `silenceFill: false` in the request options and send any silence yourself: your code never sees the silence the SDK adds.
      */
     audio_start_ms?: number | null;
     /** End in ms from the same origin as `audio_start_ms`, including added silence. */
@@ -218,8 +221,8 @@ export interface DuplexTurnCommittedEvent {
     text: string | null;
     language?: string | null;
     /**
-     * Start in ms across all caller audio frames sent, including silence the SDK adds.
-     * To slice your own audio, set `silenceFill: false` in the request options or keep a copy of every frame sent.
+     * Start in ms across all caller audio frames sent, including silence the SDK adds; `null` or absent when transcription is on.
+     * To slice your own audio, set `silenceFill: false` in the request options and send any silence yourself: your code never sees the silence the SDK adds.
      */
     audio_start_ms?: number | null;
     /** End in ms from the same origin as `audio_start_ms`, including added silence. */
@@ -261,7 +264,10 @@ export interface DuplexTurnSpeechStartedEvent {
     seq: number;
     turn_id: string;
     at_ms: number;
-    /** Start in ms across all caller audio frames sent, including silence the SDK adds. See `DuplexTurnEagerEvent.audio_start_ms`. */
+    /**
+     * Start in ms across all caller audio frames sent, including silence the SDK adds. See `DuplexTurnEagerEvent.audio_start_ms`.
+     * `at_ms` is on the session's output clock instead.
+     */
     audio_start_ms?: number | null;
 }
 

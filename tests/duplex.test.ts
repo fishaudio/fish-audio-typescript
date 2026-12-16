@@ -690,7 +690,11 @@ describe("duplex events", () => {
             for (const event of sent) connection.send(event);
             connection.socket.close(1000);
         });
-        const { events, error } = await run(converse(server, new Source()));
+        const audioOnly: DuplexRequest = {
+            ...PCM16,
+            turns: { transcription: false, eager: true, backchannel: true, speech_started: true },
+        };
+        const { events, error } = await run(converse(server, new Source(), audioOnly, { silenceFill: false }));
         expect(error).toBeUndefined();
         expect(events.slice(1)).toStrictEqual(sent);
         for (const event of events) {
