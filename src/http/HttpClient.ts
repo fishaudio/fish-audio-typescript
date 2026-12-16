@@ -130,6 +130,9 @@ export class HttpClient {
             return { data: undefined as T, rawResponse };
         }
         const text = decode(body);
+        if (operation.text && credential === undefined) {
+            return { data: text as T, rawResponse };
+        }
         const data = parseJson(text);
         // A credential is checked whatever the operation's other modes say.
         if (operation.anyJson && credential === undefined) {

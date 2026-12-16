@@ -200,4 +200,42 @@ export class Sessions {
             options,
         );
     }
+
+    /**
+     * Delete sessions of your team together with their transcript, recording
+     * and post-call analysis. Send between 1 and 100 session IDs: one ID deletes
+     * one session, several delete a batch. Deletion cannot be undone.
+     *
+     * The call returns 200 with one result per ID, in `results`. Each result
+     * carries an `outcome`: `deleted` (also for a session deleted earlier),
+     * `not_found` (your team has no session with this ID), `in_progress` (the
+     * call, or the work that follows it, is still running: end the session
+     * first or try again shortly) or `failed` (the session was left unchanged,
+     * try again). One session that cannot be deleted does not stop the others.
+     *
+     * A deleted session stays in `GET /v1/agent/sessions` and in its `total`.
+     * The list and `GET /v1/agent/sessions/{session_id}` return it with
+     * `conversation_status` `deleted` and `deleted_at` set. It keeps
+     * `session_id`, `agent_id`, `agent_name`, `status`, `source`, `direction`,
+     * `created_at` and `campaign`, and every other field is null or empty. Its recording
+     * and an analysis rerun answer 410. A list filter on a field the deleted
+     * session no longer shows (`conversation_status`, `end_reason`,
+     * `rejection_reason`, `caller_number`, `end_user_id`, `sip_call_id`,
+     * `call_sid`) does not match it. Billing and usage records are kept:
+     * deleting a session does not change what the call cost.
+     */
+    delete(
+        request: types.AgentSessionDeletePayload,
+        options?: RequestOptions,
+    ): ResponsePromise<types.AgentSessionDeleteResult> {
+        return this._client.request(
+            {
+                method: "POST",
+                path: "/v1/agent/sessions/delete",
+                body: request,
+                retry: "never",
+            },
+            options,
+        );
+    }
 }

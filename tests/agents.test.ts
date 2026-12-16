@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ConflictError, FishAudioClient, FishAudioError, ServerError, UnprocessableEntityError } from "../src/index.js";
+import { ConflictError, FishAudioClient, FishAudioError, NotFoundError, ServerError, UnprocessableEntityError } from "../src/index.js";
 import type { agents } from "../src/index.js";
 
 type Answer = Response | Error | (() => Promise<Response>);
@@ -108,6 +108,32 @@ describe("client.agents: what is sent again", () => {
         answer(json(201, { session_id: "s" }));
         await settle(client.agents.calls.create(DIAL));
         expect(sent(3).headers.get("idempotency-key")).not.toBe(keys[0]);
+    });
+
+    it("creates a campaign again after a lost connection, with the same key and body", async () => {
+        answer(
+            new TypeError("fetch failed"),
+            json(409, { status: 409, reason: "idempotency_key_conflict", message: "in flight" }),
+            json(201, { id: "c" }),
+        );
+        const draft = { name: "Renewals", agent_id: "a", phone_number_ids: ["p"], calling_hours: { timezone: "UTC" } };
+        await settle(client.agents.campaigns.create(draft));
+        expect(fetchMock).toHaveBeenCalledTimes(3);
+        const keys = [0, 1, 2].map((call) => sent(call).headers.get("idempotency-key"));
+        expect(keys[0]).toBeTruthy();
+        expect(new Set(keys).size).toBe(1);
+        expect(new Set([0, 1, 2].map((call) => sent(call).body)).size).toBe(1);
+        expect(JSON.parse(String(sent(0).body))).toMatchObject({ name: "Renewals" });
+    });
+
+    it.each([
+        ["doNotCall.add", () => client.agents.doNotCall.add({ phone_numbers: ["+15555550123"] })],
+        ["doNotCall.remove", () => client.agents.doNotCall.remove({ phone_numbers: ["+15555550123"] })],
+        ["campaigns.contacts.delete", () => client.agents.campaigns.contacts.delete("c", "p")],
+    ])("sends %s once after a lost connection", async (_, write) => {
+        answer(new TypeError("fetch failed"));
+        await expect(settle(write())).rejects.toThrow(FishAudioError);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
     it("keeps a caller's key, from the option or a header function, and refuses an empty one", async () => {
@@ -246,6 +272,16 @@ describe("client.agents: responses", () => {
         answer(json(200, body));
         const preview: agents.AgentBackgroundSoundPreview = await client.agents.backgroundSounds.getPreview("c");
         expect([preview.url, preview.expires_at]).toEqual([body.url, body.expires_at]);
+    });
+
+    it("returns campaign CSV unchanged and maps an export error by status", async () => {
+        const csv = "name,status\nZoë,pending\n";
+        answer(
+            new Response(csv, { status: 200, headers: { "content-type": "text/csv" } }),
+            json(404, { message: "Campaign not found" }),
+        );
+        expect(await client.agents.campaigns.export("c")).toBe(csv);
+        await expect(client.agents.campaigns.export("missing")).rejects.toBeInstanceOf(NotFoundError);
     });
 
     it("lists the team's disclosure clips", async () => {

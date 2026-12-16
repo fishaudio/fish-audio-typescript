@@ -4,10 +4,8 @@
  * request was sent: one note per kind of write (`src/http/lostConnection.ts`).
  * Only the words depend on the kind; when the note appears does not.
  *
- * The tags of `client.agents` come from the live tests in the SDK notes
- * (lost-connection-ops.md): a create sent twice made two objects, an update
- * sent twice gave the same result, a delete sent twice answered 404 the second
- * time. Anything else, or not tested, is `other`.
+ * The tags follow the API reference and the live tests in the SDK notes
+ * (lost-connection-ops.md).
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
@@ -98,6 +96,15 @@ describe("each kind of write says its own sentence", () => {
 
     const DIAL = { agent_id: "a", phone_number_id: "p", to_number: "+14155550123" };
 
+    it("keyed: agents.campaigns.create with the caller's idempotencyKey", async () => {
+        const draft = { name: "Reminder", agent_id: "a", phone_number_ids: ["p"], calling_hours: { timezone: "UTC" } };
+        await expectNote(
+            client().agents.campaigns.create(draft, { idempotencyKey: "k1" }),
+            "POST /v1/agent/campaigns",
+            "Send it again with the same idempotency key and body within 24 hours: the API returns the campaign already created.",
+        );
+    });
+
     it("keyed: agents.calls.create with the caller's idempotencyKey", async () => {
         await expectNote(client().agents.calls.create(DIAL, { idempotencyKey: "k1" }), "POST /v1/agent/phone-calls", SENTENCE.keyed);
     });
@@ -151,7 +158,7 @@ describe("each kind of write says its own sentence", () => {
     });
 });
 
-/** The note of every write of `client.agents`, by SDK name, from the live tests (lost-connection-ops.md). */
+/** The note of every write of `client.agents`, by SDK name. */
 const create = (noun: string, plural: string): LostNote => ({ kind: "create", noun, plural });
 const UPDATE: LostNote = { kind: "update" };
 const DELETE: LostNote = { kind: "delete" };
@@ -168,6 +175,7 @@ const AGENT_WRITES: Record<string, [string, LostNote]> = {
     "agents.versions.rollback": ["POST /v1/agent/agents/{agent_id}/versions/{version_number}/rollback", OTHER],
     "agents.calls.create": ["POST /v1/agent/phone-calls", { kind: "keyed" }],
     "agents.sessions.create": ["POST /v1/agent/sessions", OTHER],
+    "agents.sessions.delete": ["POST /v1/agent/sessions/delete", UPDATE],
     "agents.sessions.end": ["POST /v1/agent/sessions/{session_id}/end", OTHER],
     "agents.sessions.listen": ["POST /v1/agent/sessions/{session_id}/listen", OTHER],
     "agents.sessions.rerun_analysis": ["POST /v1/agent/sessions/{session_id}/analysis/rerun", OTHER],
@@ -212,6 +220,19 @@ const AGENT_WRITES: Record<string, [string, LostNote]> = {
     "agents.phone_numbers.update_sip_config": ["PUT /v1/agent/phone-numbers/{phone_number_id}/sip-config", OTHER],
     "agents.whatsapp_accounts.create": ["POST /v1/agent/whatsapp-accounts", OTHER],
     "agents.whatsapp_accounts.delete": ["DELETE /v1/agent/whatsapp-accounts/{account_id}", OTHER],
+    "agents.campaigns.create": ["POST /v1/agent/campaigns", { kind: "keyed" }],
+    "agents.campaigns.update": ["PATCH /v1/agent/campaigns/{campaign_id}", UPDATE],
+    "agents.campaigns.delete": ["DELETE /v1/agent/campaigns/{campaign_id}", DELETE],
+    "agents.campaigns.start": ["POST /v1/agent/campaigns/{campaign_id}/start", UPDATE],
+    "agents.campaigns.pause": ["POST /v1/agent/campaigns/{campaign_id}/pause", OTHER],
+    "agents.campaigns.resume": ["POST /v1/agent/campaigns/{campaign_id}/resume", OTHER],
+    "agents.campaigns.stop": ["POST /v1/agent/campaigns/{campaign_id}/stop", OTHER],
+    "agents.campaigns.contacts.add": ["POST /v1/agent/campaigns/{campaign_id}/contacts", UPDATE],
+    "agents.campaigns.contacts.delete": ["DELETE /v1/agent/campaigns/{campaign_id}/contacts/{contact_id}", OTHER],
+    "agents.campaigns.contacts.clear": ["DELETE /v1/agent/campaigns/{campaign_id}/contacts", OTHER],
+    "agents.do_not_call.add": ["POST /v1/agent/do-not-call", UPDATE],
+    "agents.do_not_call.remove": ["POST /v1/agent/do-not-call/remove", OTHER],
+    "agents.do_not_call.delete": ["DELETE /v1/agent/do-not-call/{entry_id}", DELETE],
 };
 
 /** Every operation of `src/agents/` that is not a read, as "METHOD path" (they are generated, one block each). */
@@ -237,7 +258,7 @@ describe("the operation list: every write has its note", () => {
         expect(Object.keys(AGENT_WRITE_NOTES).sort()).toEqual(writes);
     });
 
-    it.each(Object.entries(AGENT_WRITES))("%s has the note of the live tests", (_name, [endpoint, note]) => {
+    it.each(Object.entries(AGENT_WRITES))("%s has its expected note", (_name, [endpoint, note]) => {
         expect(AGENT_WRITE_NOTES[endpoint]).toEqual(note);
     });
 

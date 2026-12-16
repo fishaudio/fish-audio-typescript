@@ -14,7 +14,7 @@ interface Fixture {
         json?: unknown;
         form?: Record<string, string>;
     };
-    response: { status: number; body?: Record<string, unknown>; items?: string };
+    response: { status: number; body?: Record<string, unknown> | string; items?: string };
 }
 
 const fixtures: Fixture[] = JSON.parse(readFileSync(new URL("./fixtures/agents.json", import.meta.url), "utf8"));
@@ -41,9 +41,8 @@ afterEach(() => {
 
 it.each(fixtures.map((fixture) => [fixture.name, fixture] as const))("%s sends what the API expects", async (_, fixture) => {
     const { request: expected, response } = fixture;
-    const fetchMock = vi.fn<typeof fetch>(
-        async () => new Response(response.body ? JSON.stringify(response.body) : null, { status: response.status }),
-    );
+    const reply = typeof response.body === "string" ? response.body : JSON.stringify(response.body);
+    const fetchMock = vi.fn<typeof fetch>(async () => new Response(reply, { status: response.status }));
     vi.stubGlobal("fetch", fetchMock);
 
     const request = { ...fixture.arguments };
@@ -68,7 +67,7 @@ it.each(fixtures.map((fixture) => [fixture.name, fixture] as const))("%s sends w
         ...(body instanceof FormData ? { form: await formFields(body) } : {}),
     }).toEqual(expected);
 
-    if (response.body && response.items) {
+    if (typeof response.body === "object" && response.items) {
         expect(result).toMatchObject({ items: response.body[response.items] });
     } else {
         expect(result).toEqual(response.body);

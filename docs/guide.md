@@ -35,7 +35,7 @@ import { FishAudioClient } from "fish-audio";
 const fishAudio = new FishAudioClient({apiKey: "your_api_key", baseUrl: "https://your-proxy-domain"});
 ```
 
-The last argument of an HTTP call takes its options, such as `timeoutInSeconds`, `abortSignal`, `headers` and `queryParams`. `additionalBodyParameters` adds top-level fields to the request body, such as one this version of the SDK does not have yet; each replaces the SDK's field of that name. The names are those of the ElevenLabs SDK, so request options written for it keep working; its `stream` option has no counterpart here, and `client.agents` calls that create or change something take no `maxRetries`, since they are sent once (except `calls.create`, which is sent again with its idempotency key):
+The last argument of an HTTP call takes its options, such as `timeoutInSeconds`, `abortSignal`, `headers` and `queryParams`. `additionalBodyParameters` adds top-level fields to the request body, such as one this version of the SDK does not have yet; each replaces the SDK's field of that name. The names are those of the ElevenLabs SDK, so request options written for it keep working; its `stream` option has no counterpart here, and `client.agents` calls that create or change something take no `maxRetries`, since they are sent once (except `calls.create` and `campaigns.create`, which reuse their idempotency keys on retries):
 
 ```typescript
 const audio = await fishAudio.textToSpeech.convert({ text: "Hello!" }, "s3-pro", {
@@ -587,7 +587,11 @@ fishAudio.user.get_package()
 | Test it | `tests`, `tests.batches`, `tests.runs`, `tests.folders`, `tests.settings`, `tests.tools` |
 | Let a user talk to it in the browser | `sessions.create` |
 | Read conversations and recordings, listen in, hang up | `sessions.list`, `sessions.get`, `sessions.getRecording`, `sessions.listen`, `sessions.end` |
+| Delete 1 to 100 sessions and get the outcome for each ID | `sessions.delete({ session_ids })` |
 | Call a phone number, or be called | `calls.create`, `phoneNumbers`, `whatsappAccounts` |
+| Run an outbound campaign and manage its contacts (Beta) | `campaigns`, `campaigns.contacts` |
+| Get a campaign's contacts as a CSV string (Beta) | `campaigns.export(campaignId)` |
+| Manage a workspace's do-not-call list | `doNotCall.list`, `doNotCall.add`, `doNotCall.remove` by number, `doNotCall.delete` by entry ID |
 
 What the docs call a conversation is a `session` here. `sessions.create` returns the token that the browser SDK takes.
 
@@ -855,7 +859,7 @@ try {
 
 #### Good to know
 
-- **Which writes are sent again:** `voices.ivc.create()`, `voices.update()`, `voices.delete()`, `speechToText.convert()` and `textToSpeech.convert()` are sent again after 408, 429 and 5xx, but not after a lost connection or a timeout before a status arrives; the API does not recognise a repeat, so a gateway error after the work was done can mean a second voice, transcription or synthesis (set `maxRetries: 0`, on the call or on `new FishAudioClient()`, to send once; see [Errors](#errors)). `fishAudio.agents` never resends a write, except `calls.create`, with its key. Node's fetch itself sends any request once more after a 421 (Misdirected Request), but a 421 means the server did not process the request, so the write still takes effect at most once. The API itself does not recognise a repeated create: after a `FishAudioTimeoutError` or `FishAudioConnectionError`, look whether it exists before you create it again, with the `list` beside the `create`, such as `agents.tools.list()`.
+- **Which writes are sent again:** `voices.ivc.create()`, `voices.update()`, `voices.delete()`, `speechToText.convert()` and `textToSpeech.convert()` are sent again after 408, 429 and 5xx, but not after a lost connection or a timeout before a status arrives; the API does not recognise a repeat, so a gateway error after the work was done can mean a second voice, transcription or synthesis (set `maxRetries: 0`, on the call or on `new FishAudioClient()`, to send once; see [Errors](#errors)). `fishAudio.agents` never resends a write, except `calls.create` and `campaigns.create`, each with its own key. Node's fetch itself sends any request once more after a 421 (Misdirected Request), but a 421 means the server did not process the request, so the write still takes effect at most once. For other creates, the API does not recognise a repeat (except `agents.create` with an `import_id`, which answers 409 to a repeat). After a `FishAudioTimeoutError` or `FishAudioConnectionError`, look whether it exists before you create it again, with the `list` beside the `create`, such as `agents.tools.list()`.
 - **Reads are sent again** after a failed connection, 408, 429 or 5xx (`maxRetries`, 2 by default), but not after a timeout or when the API asks for a wait of more than 60 s (`error.retryAfter`).
 - **`timeoutInSeconds` bounds one attempt**, to the last byte of the response: 240 by default, longer for a few slow operations. For the audio stream of `textToSpeech.convert()` it ends with the response headers.
 - **Options go in the last argument of a call**: `timeoutInSeconds`, `maxRetries`, `abortSignal` or `headers`. Pass the first two to `new FishAudioClient()` for every HTTP call, `textToSpeech.convert()` and `speechToText.convert()` included; an option on the call wins over the client's.
