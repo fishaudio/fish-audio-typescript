@@ -3,6 +3,18 @@
 All notable changes to the `fish-audio` npm package are listed here.
 This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a minor version may contain breaking changes; they are listed under "Upgrade notes".
 
+## [Unreleased]
+
+### Features
+
+- **`agents.campaigns` manages outbound campaigns.** Create a draft, add contacts with `campaigns.contacts.add()`, then start, pause, resume or stop the campaign. `campaigns.export(campaignId)` returns the contacts as a CSV string.
+- **`agents.doNotCall` manages a workspace's do-not-call list.** List entries, add or remove numbers, or delete one entry by ID.
+- **`agents.sessions.delete({ session_ids })` deletes 1 to 100 sessions** and returns an outcome for each ID in `results`. Deletion includes the transcript, recording and post-call analysis and cannot be undone.
+
+### Upgrade notes
+
+- **`WebhookSession` now requires `campaign`.** It identifies the campaign that placed the call and the contact it called. If you build webhook payloads yourself, set it to `null` for other sessions.
+
 ## [0.16.0] - 2026-12-15
 
 ### Features

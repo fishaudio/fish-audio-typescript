@@ -6,9 +6,11 @@ import type { ResponsePromise } from "../http/response.js";
 import type { RequestOptions, RetryableRequestOptions } from "../http/types.js";
 import { BackgroundSounds } from "./BackgroundSounds.js";
 import { Calls } from "./Calls.js";
+import { Campaigns } from "./Campaigns.js";
 import { Config } from "./Config.js";
 import { Deployments } from "./Deployments.js";
 import { DisclosureClips } from "./DisclosureClips.js";
+import { DoNotCall } from "./DoNotCall.js";
 import { Integrations } from "./Integrations.js";
 import { Knowledge } from "./Knowledge.js";
 import { LlmModels } from "./LlmModels.js";
@@ -35,6 +37,8 @@ export class Agents {
     readonly calls: Calls;
     readonly backgroundSounds: BackgroundSounds;
     readonly disclosureClips: DisclosureClips;
+    readonly campaigns: Campaigns;
+    readonly doNotCall: DoNotCall;
     readonly llmModels: LlmModels;
     readonly templates: Templates;
 
@@ -52,6 +56,8 @@ export class Agents {
         this.calls = new Calls(_client);
         this.backgroundSounds = new BackgroundSounds(_client);
         this.disclosureClips = new DisclosureClips(_client);
+        this.campaigns = new Campaigns(_client);
+        this.doNotCall = new DoNotCall(_client);
         this.llmModels = new LlmModels(_client);
         this.templates = new Templates(_client);
     }

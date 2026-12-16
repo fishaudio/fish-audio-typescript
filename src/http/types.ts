@@ -111,6 +111,8 @@ export interface Operation {
     timeoutInSeconds?: number;
     /** The response has no data: a JSON body is ignored. */
     noContent?: boolean;
+    /** The response is text, such as CSV: `data` is the body as a string. */
+    text?: boolean;
     /**
      * The response is any JSON, or empty: `data` is the parsed value, `undefined`
      * for an empty body. A body that is not JSON throws.

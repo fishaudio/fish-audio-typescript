@@ -257,6 +257,10 @@ export interface AgentConversationPatch {
 }
 
 export interface AgentCreatePayload {
+    /** Guard creation against a changed default workspace. A mismatch returns 409 before writing. */
+    expected_workspace_id?: string | null | undefined;
+    /** Optional random 32-character lowercase hex transfer ID. Reuse for retries. Only one agent can be created for this ID per team. Replays return 409. After a timeout, GET the first 32 hex digits of SHA-256 of the UTF-8 string agent-import-v1:{team_id}:{import_id} as the agent ID and verify the draft. */
+    import_id?: string | null | undefined;
     name: string;
     description?: string | undefined;
     /** Start from a published template. The agent's config is laid in this order, each layer over the one before: the platform defaults, the template's `config` in `template.language`, then this request's `config` (a setting you send replaces the template's setting, a list replaces the whole list, `variables.defaults` replaces the whole map, and `llm.custom`, `llm.fallback` and `webhooks.conversation_init` are replaced whole; a `null` means what it means in the config PATCH, which is to leave the template's value except where the PATCH clears the setting). The field values in `template.fields` are written into `variables.defaults` last, key by key. The result goes through the same checks as a `config` sent without a template, before anything is created. The agent records `{key, version}` and returns it as `template`. The console's own rules (speaking language, engine, voice, opener mode, summary language) are not added: write them in `config`. The template's test cases are not created. */
@@ -731,7 +735,7 @@ export interface AgentPromptConfigView {
 }
 
 export interface AgentPromptPatch {
-    /** Limited to 64000 tokens (o200k_base), 32000 when `llm.model` is `google/gemma-4-26b-a4b-it`; keeping it under 2000 tokens is recommended for latency and cost. */
+    /** Limited to 64000 tokens (o200k_base), 32000 when `llm.model` is `google/gemma-4-26b-a4b-it`, 32000 on `realtime-1-mini` when `mode` is `realtime`; keeping it under 2000 tokens is recommended for latency and cost. */
     system_prompt?: string | null | undefined;
     first_message_mode?: OpenEnum<"off" | "fixed" | "prompt"> | null | undefined;
     first_message?: string | null | undefined;
@@ -834,7 +838,7 @@ export interface AgentSession {
     end_user_id?: string | null | undefined;
     status: OpenEnum<"pending" | "active" | "completed" | "failed" | "unknown">;
     end_reason?: OpenEnum<"user_hangup" | "api_hangup" | "agent_hangup" | "escalated" | "conversation_timeout" | "heartbeat_timeout" | "agent_join_timeout" | "internal_error" | "llm_endpoint_failure" | "room_join_timeout" | "cancelled" | "dial_failed" | "call_rejected" | "out_of_credit"> | null | undefined;
-    /** How the conversation went, derived from `status` and `end_reason`. Current values: `active` is still going; `resolved` ended normally, which does not mean the caller's problem was solved; `escalated` was transferred to a person; `missed` is a call nobody connected to, or one the caller left before the agent started; `error` is a conversation the platform ended because something failed. New values may be added, so treat an unknown value as a status you do not recognise rather than an error. Filter the list with `conversation_status`, which accepts only the values above. */
+    /** How the conversation went, derived from `status` and `end_reason`. Current values: `active` is still going; `resolved` ended normally, which does not mean the caller's problem was solved; `escalated` was transferred to a person; `missed` is a call nobody connected to, or one the caller left before the agent started; `error` is a conversation the platform ended because something failed; `deleted` is a session your team deleted (see `deleted_at`). New values may be added, so treat an unknown value as a status you do not recognise rather than an error. Filter the list with `conversation_status`, which accepts every value above but `deleted`. */
     conversation_status: string;
     /** Why an inbound phone call was refused before entering a session (when end_reason is call_rejected). Null on all other sessions. */
     rejection_reason?: OpenEnum<"missing_dynamic_variables" | "agent_not_published" | "number_unassigned" | "number_not_active" | "out_of_credit" | "concurrency_limit_exceeded"> | null | undefined;
@@ -876,7 +880,11 @@ export interface AgentSession {
     agent_joined_at?: string | null | undefined;
     metadata?: Record<string, unknown> | undefined;
     content_purged_at?: string | null | undefined;
+    /** When your team deleted the session, as an RFC 3339 timestamp in UTC. Null on a session that was not deleted. A deleted session stays in the list and in `total`. Its `conversation_status` is `deleted` and it keeps `session_id`, `agent_id`, `agent_name`, `status`, `source`, `direction`, `created_at` and `campaign`. Every other field is null or empty, and its detail has no items, analysis or recording. */
+    deleted_at?: string | null | undefined;
     keypad_menu?: AgentSessionKeypadMenu | null | undefined;
+    /** The outbound campaign that placed this call and the contact it called. Null on every other session. */
+    campaign?: SessionCampaign | null | undefined;
     /** The stretches of the session that were billed at the silence rate, oldest first, never overlapping. Each lies inside the seconds billed at the agent rate. Their time adds up to silence_duration_seconds in whole seconds, except for a silence whose position was not recorded, which has no window. Empty when silence_duration_seconds is null. */
     silence_windows?: AgentSessionSilenceWindow[] | undefined;
     unattributed_llm_usage?: LLMMessageUsage[] | undefined;
@@ -950,6 +958,22 @@ export interface AgentSessionCreatePayload {
     llm_extra_body?: Record<string, unknown> | null | undefined;
     tool_events?: boolean | undefined;
     record_audio?: boolean | null | undefined;
+}
+
+export interface AgentSessionDeleteOutcome {
+    session_id: string;
+    /** What happened to this session. `deleted`: the session is deleted, by this request or an earlier one. `not_found`: your team has no session with this ID. `in_progress`: the call, or the work that follows it, is still running, so the session was not deleted. Send the request again shortly. `failed`: the session could not be deleted this time and was left unchanged. Treat a value you do not know as not deleted. */
+    outcome: OpenEnum<"deleted" | "not_found" | "in_progress" | "failed">;
+}
+
+export interface AgentSessionDeletePayload {
+    /** IDs of the sessions to delete, between 1 and 100. One ID deletes one session. An ID listed more than once is handled once. */
+    session_ids: string[];
+}
+
+export interface AgentSessionDeleteResult {
+    /** One result per requested session ID, in the order the IDs were first listed. */
+    results: AgentSessionDeleteOutcome[];
 }
 
 /**
@@ -1144,10 +1168,10 @@ export interface AgentSessionMessageItem {
 }
 
 /**
- * Wire twin of @fishaudio/agent-protocol `SessionOverrides` (session.ts).
- *
- * Every field must be allow-listed in Agent.overrides_allowed; unauthorized
- * fields fail session creation loudly rather than being silently dropped.
+ * Agent settings to change for this session only. The agent's
+ * `overrides_allowed` must cover each override; if one is not covered,
+ * session creation fails with 400. Without an API key, only `language` and
+ * `voice_id` can be overridden.
  */
 export interface AgentSessionOverridesPayload {
     first_message?: string | null | undefined;
@@ -1158,7 +1182,7 @@ export interface AgentSessionOverridesPayload {
     first_message_max_wait_ms?: number | null | undefined;
     /** Whether the caller can cut the opener off in this session, instead of the agent's `prompt.first_message_interruptible`. `false` protects it: it always plays to the end and what the caller says meanwhile is dropped. Omit it or send `null` to keep the agent's value. */
     first_message_interruptible?: boolean | null | undefined;
-    /** Limited to 64000 tokens (o200k_base), 32000 when `llm.model` is `google/gemma-4-26b-a4b-it` (the agent's), same budget as the configured prompt it replaces. */
+    /** Limited to 64000 tokens (o200k_base), 32000 when `llm.model` is `google/gemma-4-26b-a4b-it`, 32000 on `realtime-1-mini` when `mode` is `realtime` (the agent's), same budget as the configured prompt it replaces. */
     system_prompt?: string | null | undefined;
     /** The voice this session speaks instead of the agent's: a Voice Library voice or one of your clones by id, or one of the live3 speech model's own voices by its lowercase name (clara, nora, ...). A name on a session that runs on Fish TTS speaks the Voice Library counterpart of that voice. */
     voice_id?: string | null | undefined;
@@ -1209,7 +1233,7 @@ export interface AgentSessionSummary {
     end_user_id?: string | null | undefined;
     status: OpenEnum<"pending" | "active" | "completed" | "failed" | "unknown">;
     end_reason?: OpenEnum<"user_hangup" | "api_hangup" | "agent_hangup" | "escalated" | "conversation_timeout" | "heartbeat_timeout" | "agent_join_timeout" | "internal_error" | "llm_endpoint_failure" | "room_join_timeout" | "cancelled" | "dial_failed" | "call_rejected" | "out_of_credit"> | null | undefined;
-    /** How the conversation went, derived from `status` and `end_reason`. Current values: `active` is still going; `resolved` ended normally, which does not mean the caller's problem was solved; `escalated` was transferred to a person; `missed` is a call nobody connected to, or one the caller left before the agent started; `error` is a conversation the platform ended because something failed. New values may be added, so treat an unknown value as a status you do not recognise rather than an error. Filter the list with `conversation_status`, which accepts only the values above. */
+    /** How the conversation went, derived from `status` and `end_reason`. Current values: `active` is still going; `resolved` ended normally, which does not mean the caller's problem was solved; `escalated` was transferred to a person; `missed` is a call nobody connected to, or one the caller left before the agent started; `error` is a conversation the platform ended because something failed; `deleted` is a session your team deleted (see `deleted_at`). New values may be added, so treat an unknown value as a status you do not recognise rather than an error. Filter the list with `conversation_status`, which accepts every value above but `deleted`. */
     conversation_status: string;
     /** Why an inbound phone call was refused before entering a session (when end_reason is call_rejected). Null on all other sessions. */
     rejection_reason?: OpenEnum<"missing_dynamic_variables" | "agent_not_published" | "number_unassigned" | "number_not_active" | "out_of_credit" | "concurrency_limit_exceeded"> | null | undefined;
@@ -1251,10 +1275,14 @@ export interface AgentSessionSummary {
     agent_joined_at?: string | null | undefined;
     metadata?: Record<string, unknown> | undefined;
     content_purged_at?: string | null | undefined;
+    /** When your team deleted the session, as an RFC 3339 timestamp in UTC. Null on a session that was not deleted. A deleted session stays in the list and in `total`. Its `conversation_status` is `deleted` and it keeps `session_id`, `agent_id`, `agent_name`, `status`, `source`, `direction`, `created_at` and `campaign`. Every other field is null or empty, and its detail has no items, analysis or recording. */
+    deleted_at?: string | null | undefined;
     keypad_menu?: AgentSessionKeypadMenu | null | undefined;
+    /** The outbound campaign that placed this call and the contact it called. Null on every other session. */
+    campaign?: SessionCampaign | null | undefined;
 }
 
-/** Wire twin of @fishaudio/agent-protocol `SessionToken` (session.ts); keep in sync. */
+/** A created session and what a client needs to join it. */
 export interface AgentSessionToken {
     session_id: string;
     expires_at: string;
@@ -2202,14 +2230,16 @@ export interface AgentTransferDestination {
     mode?: OpenEnum<"cold" | "warm"> | undefined;
     warm_connect?: OpenEnum<"confirm" | "briefing" | "direct"> | undefined;
     warm_briefing_instructions?: string | undefined;
+    /** How `warm_briefing_instructions` is used. Applies to warm transfers whose warm_connect is `confirm` or `briefing`, and is ignored for cold transfers and `direct`. `prompt` (the default): the instructions guide the agent, which words the briefing itself and adds what it knows about the call. `fixed`: the instructions, with `{{variable}}` placeholders filled in, are exactly what the agent says to the person who answers, with nothing added. With `briefing`, the caller is connected once it is said. With `confirm`, the agent then waits for the person's answer and can still tell them more about the call if they ask. When `warm_briefing_instructions` is empty, or only whitespace once placeholders are filled in, `fixed` works like `prompt`. With `warm_press_keys` on and `warm_human_detection` off, the agent first gets through the phone menu and says the instructions once a person answers. */
+    warm_briefing_type?: OpenEnum<"prompt" | "fixed"> | undefined;
     warm_briefing_speed?: number | null | undefined;
     warm_ring_timeout_seconds?: number | undefined;
     warm_confirm_timeout_seconds?: number | undefined;
     /** Applies to warm transfers whose warm_connect is `confirm` or `briefing`, and is ignored for cold transfers and `direct`. When true, once the destination answers, the agent stays silent until the other side speaks, then classifies the pickup. A person is briefed as usual. Voicemail or an IVR (phone menu) ends the transfer as failed. A hold queue or silence keeps the agent waiting until `warm_confirm_timeout_seconds` ends the attempt as unreachable. A failed transfer follows `on_failure`. Leave it off for destinations whose people are only reachable through a phone menu, because the menu stops the transfer. */
     warm_human_detection?: boolean | undefined;
-    /** Beta. Key presses on the call in which the agent reaches this destination, for a number that an automated phone menu answers before a person does. Applies to warm transfers whose warm_connect is `confirm` or `briefing`, and is ignored for cold transfers and `direct`. It has no effect while warm_human_detection is true, because that setting ends the transfer when a phone menu answers. The time spent in the menu counts toward `warm_confirm_timeout_seconds`, so such a destination usually needs a longer one. Absent means off. The list of destinations is replaced as a whole, so a destination sent without the field has it off. */
+    /** Beta. Key presses on the call in which the agent reaches this destination, for a number that an automated phone menu answers before a person does. Applies to warm transfers whose warm_connect is `confirm` or `briefing`, and is ignored for cold transfers and `direct`. It has no effect while warm_human_detection is true, because that setting ends the transfer when a phone menu answers. With warm_briefing_type `fixed`, the agent gets through the menu first and says `warm_briefing_instructions` word for word once a person answers, unless that text is empty or only whitespace once placeholders are filled in, in which case it words the briefing itself as with `prompt`. The time spent in the menu counts toward `warm_confirm_timeout_seconds`, so such a destination usually needs a longer one. Absent means off. The list of destinations is replaced as a whole, so a destination sent without the field has it off. */
     warm_press_keys?: AgentTransferPressKeys | undefined;
-    /** Compatibility option for warm transfers whose warm_connect is `confirm` or `briefing`, ignored for cold transfers and `direct`. Absent or true (recommended): on the call in which the agent briefs the destination, the agent uses the same turn-taking (response timing: `eagerness`, `response_wait_ms` and `response_max_wait_ms`), interruption (`interruption_sensitivity` and `interruption_ignore_phrases`) and language (`voice.speaking_language`) settings as on the call with the caller. False: that call keeps the older fixed behavior. Destinations that existed before this setting were set to false so their behavior did not change. Either way the destination can always interrupt the agent on that call, whatever `interruptible` is set to. A destination sent without the field keeps the value of the existing destination it replaces (same label, else a renamed one with the same phone number or SIP URI) and is true when it is new. Send true to switch a destination to the agent's settings. */
+    /** Compatibility option for warm transfers whose warm_connect is `confirm` or `briefing`, ignored for cold transfers and `direct`. Absent or true (recommended): on the call in which the agent briefs the destination, the agent uses the same turn-taking (response timing: `eagerness`, `response_wait_ms` and `response_max_wait_ms`), interruption (`interruption_sensitivity` and `interruption_ignore_phrases`) and language (`voice.speaking_language`) settings as on the call with the caller. False: that call keeps the older fixed behavior. Destinations that existed before this setting were set to false so their behavior did not change. Either way the destination can interrupt the agent on that call, whatever `interruptible` is set to, except while the agent says `warm_briefing_instructions` word for word under warm_briefing_type `fixed`; talking over that line does not stop it. A destination sent without the field keeps the value of the existing destination it replaces (same label, else a renamed one with the same phone number or SIP URI) and is true when it is new. Send true to switch a destination to the agent's settings. */
     warm_consult_uses_agent_settings?: boolean | undefined;
     on_failure?: AgentTransferOnFailure | undefined;
     announcement_mode?: OpenEnum<"generated" | "fixed" | "off"> | undefined;
@@ -2231,14 +2261,16 @@ export interface AgentTransferDestinationPatch {
     mode?: OpenEnum<"cold" | "warm"> | undefined;
     warm_connect?: OpenEnum<"confirm" | "briefing" | "direct"> | undefined;
     warm_briefing_instructions?: string | undefined;
+    /** How `warm_briefing_instructions` is used. Applies to warm transfers whose warm_connect is `confirm` or `briefing`, and is ignored for cold transfers and `direct`. `prompt` (the default): the instructions guide the agent, which words the briefing itself and adds what it knows about the call. `fixed`: the instructions, with `{{variable}}` placeholders filled in, are exactly what the agent says to the person who answers, with nothing added. With `briefing`, the caller is connected once it is said. With `confirm`, the agent then waits for the person's answer and can still tell them more about the call if they ask. When `warm_briefing_instructions` is empty, or only whitespace once placeholders are filled in, `fixed` works like `prompt`. With `warm_press_keys` on and `warm_human_detection` off, the agent first gets through the phone menu and says the instructions once a person answers. */
+    warm_briefing_type?: OpenEnum<"prompt" | "fixed"> | undefined;
     warm_briefing_speed?: number | null | undefined;
     warm_ring_timeout_seconds?: number | undefined;
     warm_confirm_timeout_seconds?: number | undefined;
     /** Applies to warm transfers whose warm_connect is `confirm` or `briefing`, and is ignored for cold transfers and `direct`. When true, once the destination answers, the agent stays silent until the other side speaks, then classifies the pickup. A person is briefed as usual. Voicemail or an IVR (phone menu) ends the transfer as failed. A hold queue or silence keeps the agent waiting until `warm_confirm_timeout_seconds` ends the attempt as unreachable. A failed transfer follows `on_failure`. Leave it off for destinations whose people are only reachable through a phone menu, because the menu stops the transfer. */
     warm_human_detection?: boolean | undefined;
-    /** Beta. Key presses on the call in which the agent reaches this destination, for a number that an automated phone menu answers before a person does. Applies to warm transfers whose warm_connect is `confirm` or `briefing`, and is ignored for cold transfers and `direct`. It has no effect while warm_human_detection is true, because that setting ends the transfer when a phone menu answers. The time spent in the menu counts toward `warm_confirm_timeout_seconds`, so such a destination usually needs a longer one. Absent means off. The list of destinations is replaced as a whole, so a destination sent without the field has it off. */
+    /** Beta. Key presses on the call in which the agent reaches this destination, for a number that an automated phone menu answers before a person does. Applies to warm transfers whose warm_connect is `confirm` or `briefing`, and is ignored for cold transfers and `direct`. It has no effect while warm_human_detection is true, because that setting ends the transfer when a phone menu answers. With warm_briefing_type `fixed`, the agent gets through the menu first and says `warm_briefing_instructions` word for word once a person answers, unless that text is empty or only whitespace once placeholders are filled in, in which case it words the briefing itself as with `prompt`. The time spent in the menu counts toward `warm_confirm_timeout_seconds`, so such a destination usually needs a longer one. Absent means off. The list of destinations is replaced as a whole, so a destination sent without the field has it off. */
     warm_press_keys?: AgentTransferPressKeysPatch | undefined;
-    /** Compatibility option for warm transfers whose warm_connect is `confirm` or `briefing`, ignored for cold transfers and `direct`. Absent or true (recommended): on the call in which the agent briefs the destination, the agent uses the same turn-taking (response timing: `eagerness`, `response_wait_ms` and `response_max_wait_ms`), interruption (`interruption_sensitivity` and `interruption_ignore_phrases`) and language (`voice.speaking_language`) settings as on the call with the caller. False: that call keeps the older fixed behavior. Destinations that existed before this setting were set to false so their behavior did not change. Either way the destination can always interrupt the agent on that call, whatever `interruptible` is set to. A destination sent without the field keeps the value of the existing destination it replaces (same label, else a renamed one with the same phone number or SIP URI) and is true when it is new. Send true to switch a destination to the agent's settings. */
+    /** Compatibility option for warm transfers whose warm_connect is `confirm` or `briefing`, ignored for cold transfers and `direct`. Absent or true (recommended): on the call in which the agent briefs the destination, the agent uses the same turn-taking (response timing: `eagerness`, `response_wait_ms` and `response_max_wait_ms`), interruption (`interruption_sensitivity` and `interruption_ignore_phrases`) and language (`voice.speaking_language`) settings as on the call with the caller. False: that call keeps the older fixed behavior. Destinations that existed before this setting were set to false so their behavior did not change. Either way the destination can interrupt the agent on that call, whatever `interruptible` is set to, except while the agent says `warm_briefing_instructions` word for word under warm_briefing_type `fixed`; talking over that line does not stop it. A destination sent without the field keeps the value of the existing destination it replaces (same label, else a renamed one with the same phone number or SIP URI) and is true when it is new. Send true to switch a destination to the agent's settings. */
     warm_consult_uses_agent_settings?: boolean | undefined;
     on_failure?: AgentTransferOnFailurePatch | undefined;
     announcement_mode?: OpenEnum<"generated" | "fixed" | "off"> | undefined;
@@ -2538,6 +2570,222 @@ export interface CallLlmFallbackEvent {
     fallback: AgentSessionLlmFallback;
 }
 
+export interface CallingHours {
+    /** The campaign's time zone, an IANA name. */
+    timezone: string;
+    /** Which clock each contact's calling hours are read on. `infer`: the contact's own `timezone`, else the zones its number can be in, else the campaign's. `provided`: the contact's own `timezone`, else the campaign's. `campaign`: the campaign's for everyone. */
+    contact_timezone?: OpenEnum<"infer" | "provided" | "campaign"> | undefined;
+    windows?: CallingWindow[] | undefined;
+}
+
+/** Some weekdays, from `start` up to `end` on the local clock. */
+export interface CallingWindow {
+    days: OpenEnum<"mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun">[];
+    start: string;
+    /** Later than `start` on the same day. 24:00 is midnight. */
+    end: string;
+}
+
+export interface Campaign {
+    id: string;
+    workspace_id: string;
+    name: string;
+    agent_id: string;
+    phone_number_ids: string[];
+    start_at: string | null;
+    end_at: string | null;
+    calling_hours: CallingHours;
+    retries: CampaignRetry[];
+    max_concurrency: number;
+    voicemail_message_on: OpenEnum<"last_call" | "every_call">;
+    default_dynamic_variables: Record<string, string | number | boolean>;
+    status: OpenEnum<"draft" | "scheduled" | "running" | "paused" | "completed" | "stopped">;
+    /** Paused only: `manual`, or the reason a dial was refused with, as on the phone calls API. */
+    pause_reason?: string | null | undefined;
+    pause_details?: Record<string, unknown> | null | undefined;
+    /** Stopped only: `manual` or `end_at_reached`. */
+    stop_reason?: string | null | undefined;
+    counts: CampaignCounts;
+    /** Running with no call under way: the call the campaign waits for, the earliest one of the contacts still to call. Null when a contact is due now. Only the list and the read of one campaign work it out. */
+    next_call?: CampaignNextCall | null | undefined;
+    started_at: string | null;
+    finished_at: string | null;
+    created_at: string;
+    updated_at: string;
+}
+
+/** One call to a contact. The values are the session's. */
+export interface CampaignCall {
+    session_id: string;
+    attempt: number;
+    started_at?: string | null | undefined;
+    duration_seconds?: number | null | undefined;
+    dial_status?: string | null | undefined;
+    answered_by?: string | null | undefined;
+    callback_requested?: boolean | null | undefined;
+    callback_at?: string | null | undefined;
+    callback_time_stated?: boolean | null | undefined;
+    /** True when a voicemail answered and the agent said its voicemail message to it. False on a voicemail it hung up on and on every other answered call. Null on a call that was not answered or has not been read yet. */
+    voicemail_message_left?: boolean | null | undefined;
+}
+
+export interface CampaignContact {
+    id: string;
+    campaign_id: string;
+    to_number: string;
+    dynamic_variables: Record<string, string | number | boolean>;
+    metadata: Record<string, unknown>;
+    timezone: string | null;
+    start_at: string | null;
+    status: OpenEnum<"pending" | "in_progress" | "reached" | "not_reached" | "do_not_call" | "invalid" | "removed" | "canceled">;
+    attempt_count: number;
+    /** Pending only: the earliest instant of the next call, moved into the calling hours. */
+    next_attempt_at?: string | null | undefined;
+    next_attempt_callback?: boolean | undefined;
+    removal_pending?: boolean | undefined;
+    last_call?: CampaignCall | null | undefined;
+    created_at: string;
+    callback_summary?: string | null | undefined;
+    calls: CampaignCall[];
+}
+
+/**
+ * One contact to add. A row that cannot be called is left out and named
+ * in `rejected`, so `timezone` and `start_at` are checked row by row.
+ */
+export interface CampaignContactInput {
+    /** The number to call, in E.164. Spaces, brackets, dots and dashes in it are dropped. */
+    to_number: string;
+    dynamic_variables?: Record<string, string | number | boolean> | null | undefined;
+    /** Returned as is on the session of each call to this contact. */
+    metadata?: Record<string, unknown> | null | undefined;
+    /** The contact's time zone, an IANA name. */
+    timezone?: string | null | undefined;
+    /** The contact's earliest call, with an offset or Z. */
+    start_at?: string | null | undefined;
+}
+
+export interface CampaignContactRejection {
+    /** The row's position in `contacts`, from 0. */
+    index: number;
+    to_number: string;
+    reason: string;
+    /** `duplicate`: the contact already there. */
+    contact_id?: string | null | undefined;
+    /** `missing_dynamic_variables`: the names. */
+    variables?: string[] | null | undefined;
+}
+
+export interface CampaignContactSummary {
+    id: string;
+    campaign_id: string;
+    to_number: string;
+    dynamic_variables: Record<string, string | number | boolean>;
+    metadata: Record<string, unknown>;
+    timezone: string | null;
+    start_at: string | null;
+    status: OpenEnum<"pending" | "in_progress" | "reached" | "not_reached" | "do_not_call" | "invalid" | "removed" | "canceled">;
+    attempt_count: number;
+    /** Pending only: the earliest instant of the next call, moved into the calling hours. */
+    next_attempt_at?: string | null | undefined;
+    next_attempt_callback?: boolean | undefined;
+    removal_pending?: boolean | undefined;
+    last_call?: CampaignCall | null | undefined;
+    created_at: string;
+}
+
+export interface CampaignContactsAddPayload {
+    contacts: CampaignContactInput[];
+}
+
+export interface CampaignContactsAddResult {
+    added: number;
+    rejected: CampaignContactRejection[];
+}
+
+export interface CampaignCounts {
+    total?: number | undefined;
+    pending?: number | undefined;
+    in_progress?: number | undefined;
+    reached?: number | undefined;
+    not_reached?: number | undefined;
+    do_not_call?: number | undefined;
+    invalid?: number | undefined;
+    removed?: number | undefined;
+    canceled?: number | undefined;
+    calls_placed?: number | undefined;
+}
+
+export interface CampaignCreatePayload {
+    name: string;
+    agent_id: string;
+    /** The number the campaign calls from. One for now. */
+    phone_number_ids: string[];
+    /** The earliest call. Null starts as soon as `start` is called. */
+    start_at?: string | null | undefined;
+    /** No call is placed after it, and the campaign stops. */
+    end_at?: string | null | undefined;
+    calling_hours: CallingHours;
+    /** The redials after the first call, in order. Omitted: 1 hour, 1 day and 3 days. An empty list: no redial. */
+    retries?: CampaignRetry[] | null | undefined;
+    /** Calls of this campaign in progress at once. Omitted: half of the team's lines. */
+    max_concurrency?: number | null | undefined;
+    voicemail_message_on?: OpenEnum<"last_call" | "every_call"> | undefined;
+    default_dynamic_variables?: Record<string, string | number | boolean> | null | undefined;
+}
+
+export interface CampaignNextCall {
+    /** The earliest instant of the call, moved into the calling hours. */
+    at: string;
+    /** The contact asked to be called back. */
+    callback: boolean;
+}
+
+export interface CampaignRetry {
+    /** Seconds after the call before it ended. */
+    after_seconds: number;
+}
+
+/**
+ * Only the fields sent change. Which ones may change depends on the
+ * campaign's status.
+ */
+export interface CampaignUpdatePayload {
+    name?: string | null | undefined;
+    agent_id?: string | null | undefined;
+    phone_number_ids?: string[] | null | undefined;
+    start_at?: string | null | undefined;
+    end_at?: string | null | undefined;
+    calling_hours?: CallingHours | null | undefined;
+    retries?: CampaignRetry[] | null | undefined;
+    max_concurrency?: number | null | undefined;
+    voicemail_message_on?: OpenEnum<"last_call" | "every_call"> | null | undefined;
+    default_dynamic_variables?: Record<string, string | number | boolean> | null | undefined;
+}
+
+export interface CampaignsContactsListParams {
+    status?: OpenEnum<"pending" | "in_progress" | "reached" | "not_reached" | "do_not_call" | "invalid" | "removed" | "canceled"> | undefined;
+    /** A whole number in E.164 or its first digits. */
+    to_number?: string | undefined;
+    page_size?: number | undefined;
+    /** `next_cursor` of the page before. */
+    cursor?: string | undefined;
+}
+
+export interface CampaignsListParams {
+    /** Only the campaigns of this workspace. */
+    workspace_id?: string | undefined;
+    /** Only the campaigns of this agent. */
+    agent_id?: string | undefined;
+    /** Only the campaigns calling from this number. */
+    phone_number_id?: string | undefined;
+    /** Only campaigns in these statuses, comma separated. */
+    status?: string | undefined;
+    page_size?: number | undefined;
+    /** `next_cursor` of the page before. */
+    cursor?: string | undefined;
+}
+
 export interface ConversationInitWebhook {
     url: string;
     /** Whether a signing secret is configured; the value itself is never returned. */
@@ -2572,6 +2820,72 @@ export interface DeploymentsListParams {
 
 export interface DisclosureClipsCreateParams {
     file: File;
+}
+
+export interface DoNotCallAddParams {
+    /** The workspace whose list to use. Required when your team has more than one workspace. */
+    workspace_id?: string | undefined;
+    /** Numbers in E.164, e.g. +14155550123. Spaces, dashes, dots and parentheses are ignored. */
+    phone_numbers: string[];
+}
+
+export interface DoNotCallAddResult {
+    /** Numbers put on the list by this request. */
+    added: number;
+    /** Numbers that were on it already. */
+    already_listed: number;
+    /** Values that are not phone numbers in E.164, as sent. */
+    invalid: string[];
+}
+
+export interface DoNotCallDeleteParams {
+    /** The workspace whose list to use. Required when your team has more than one workspace. */
+    workspace_id?: string | undefined;
+}
+
+export interface DoNotCallEntry {
+    id: string;
+    /** The number, in E.164. */
+    phone_number: string;
+    /** How the number got on the list. `call`: the person asked not to be called again during an outbound call. `manual`: added in the console. `api`: added through this API. */
+    source: OpenEnum<"call" | "manual" | "api">;
+    /** The call the request was made in (`call`). */
+    session_id?: string | null | undefined;
+    /** The user who added it (`manual`). */
+    created_by?: string | null | undefined;
+    /** When it was added, UTC. */
+    created_at: string;
+}
+
+export interface DoNotCallListParams {
+    /** The workspace whose list to use. Required when your team has more than one workspace. */
+    workspace_id?: string | undefined;
+    /** A whole number in E.164 or its first digits, e.g. +1415. Returns the entries whose number starts with it. */
+    phone_number?: string | undefined;
+    page_size?: number | undefined;
+    /** `next_cursor` of the page before. */
+    cursor?: string | undefined;
+}
+
+export interface DoNotCallNumbersPayload {
+    /** Numbers in E.164, e.g. +14155550123. Spaces, dashes, dots and parentheses are ignored. */
+    phone_numbers: string[];
+}
+
+export interface DoNotCallRemoveParams {
+    /** The workspace whose list to use. Required when your team has more than one workspace. */
+    workspace_id?: string | undefined;
+    /** Numbers in E.164, e.g. +14155550123. Spaces, dashes, dots and parentheses are ignored. */
+    phone_numbers: string[];
+}
+
+export interface DoNotCallRemoveResult {
+    /** Numbers taken off the list. */
+    removed: number;
+    /** Numbers that were not on it. */
+    not_listed: number;
+    /** Values that are not phone numbers in E.164, as sent. */
+    invalid: string[];
 }
 
 export interface InboundCall {
@@ -2769,7 +3083,7 @@ export interface KnowledgeSourcesCreateParams {
     source: File;
     name?: string | undefined;
     description?: string | undefined;
-    /** Put the source in this knowledge folder, which must be in the workspace the source is created in (your default workspace). Omit it, or send `root` (or an empty value), to create it outside any folder. 404 if the folder does not exist there. Not allowed together with `agent_id`: a private knowledge source cannot be in a folder (400). */
+    /** If you pass `agent_id`, passing a folder ID returns 400. Omit `folder_id`, pass `root`, or pass an empty string to leave the source outside any folder. For a shared source, you can pass a folder ID from your default workspace. If the folder does not exist there, the request returns 404. */
     folder_id?: string | undefined;
     /** Create the source as a private knowledge source of this agent, in the agent's own workspace: it is appended to the agent's draft `knowledge_base.knowledge_source_ids` and the draft's `knowledge_base.enabled` is turned on. It reaches the live agent only after the next publish. 404 if the agent does not exist in your team; 400 if the draft already holds the maximum of 100 knowledge sources (nothing is created). Omit it to create a shared knowledge source in your default workspace. */
     agent_id?: string | undefined;
@@ -3040,9 +3354,9 @@ export interface PhoneNumberUpdatePayload {
 export interface PhoneNumbersAvailableListParams {
     /** ISO 3166-1 alpha-2 country code; `US` or `CA`. */
     country_code?: string | undefined;
-    /** Restrict to one area code, e.g. 415. */
+    /** Restrict to one area code, e.g. 415. With `toll_free`, one of the toll-free prefixes 800, 833, 844, 855, 866, 877 and 888. */
     area_code?: string | undefined;
-    /** The managed inventory is US/CA local numbers only; `toll_free` currently returns 400. */
+    /** `local` or `toll_free`. A toll-free number has a higher monthly price and a higher per-minute rate on the calls it receives. */
     number_type?: OpenEnum<"local" | "toll_free"> | undefined;
     /** Inventory to search. Only the managed `twilio` inventory (call-transfer support) is available; the parameter is kept so importing your own numbers can extend it later. */
     provider?: "twilio" | undefined;
@@ -3083,6 +3397,15 @@ export interface PressKeysPatch {
     enabled?: boolean | null | undefined;
 }
 
+export interface SessionCampaign {
+    id: string;
+    contact_id: string;
+    /** Which call to this contact this is, from 1. */
+    attempt: number;
+    /** A call to this contact before this one asked to be called back. */
+    callback: boolean;
+}
+
 export interface SessionsGetParams {
     /** Comma-separated extra sections to return. Allowed values: `turns` (per-turn latency; without it `turns` is null). Any other value answers 400. */
     include?: string | undefined;
@@ -3108,6 +3431,8 @@ export interface SessionsListParams {
     end_user_id?: string | undefined;
     /** Exact-match carrier call id (Twilio's CallSid on inbound calls through a Twilio number), the call_sid the conversation_init request carries, for finding the session behind that request. */
     call_sid?: string | undefined;
+    /** The calls one outbound campaign placed. */
+    campaign_id?: string | undefined;
     created_after?: string | undefined;
     created_before?: string | undefined;
     cursor?: string | undefined;
@@ -3373,6 +3698,8 @@ export interface WebhookSession {
     call_sid: string;
     /** Reserved. Always null today. */
     batch_call_id: string | null;
+    /** The campaign that placed the call. Null on every other session. */
+    campaign: SessionCampaign | null;
     /** UTC with a `Z` suffix. The sessions API writes the same instant with an offset. */
     started_at: string | null;
     ended_at: string | null;

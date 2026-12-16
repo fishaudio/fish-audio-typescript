@@ -86,6 +86,14 @@ describe("webhooks", () => {
         await expect(webhooks.verify(raw, signed(raw), { secret: secrets })).rejects.toThrow(/one in the list/);
     });
 
+    it("keeps the campaign on a dial_finished session", async () => {
+        const campaign = { id: "c", contact_id: "p", attempt: 1, callback: false };
+        const raw = Buffer.from(JSON.stringify({ event: "phone_call.dial_finished", session: { campaign } }));
+        const event = await webhooks.unwrap(raw, signed(raw), { secret: "secret" });
+        if (!webhooks.isKnownEvent(event) || event.kind !== "phone_call.dial_finished") throw new Error("unexpected event");
+        expect(event.payload.session.campaign).toEqual(campaign);
+    });
+
     it("knows the five events of the API reference, and passes any other one through", async () => {
         for (const kind of [
             "call.ended",

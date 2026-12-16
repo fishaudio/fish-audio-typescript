@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ConflictError, FishAudioClient, FishAudioError, ServerError, UnprocessableEntityError } from "../src/index.js";
+import { ConflictError, FishAudioClient, FishAudioError, NotFoundError, ServerError, UnprocessableEntityError } from "../src/index.js";
 import type { agents } from "../src/index.js";
 
 type Answer = Response | Error | (() => Promise<Response>);
@@ -246,6 +246,16 @@ describe("client.agents: responses", () => {
         answer(json(200, body));
         const preview: agents.AgentBackgroundSoundPreview = await client.agents.backgroundSounds.getPreview("c");
         expect([preview.url, preview.expires_at]).toEqual([body.url, body.expires_at]);
+    });
+
+    it("returns campaign CSV unchanged and maps an export error by status", async () => {
+        const csv = "name,status\nZoë,pending\n";
+        answer(
+            new Response(csv, { status: 200, headers: { "content-type": "text/csv" } }),
+            json(404, { message: "Campaign not found" }),
+        );
+        expect(await client.agents.campaigns.export("c")).toBe(csv);
+        await expect(client.agents.campaigns.export("missing")).rejects.toBeInstanceOf(NotFoundError);
     });
 
     it("lists the team's disclosure clips", async () => {

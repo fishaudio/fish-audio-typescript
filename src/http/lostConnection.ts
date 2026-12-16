@@ -12,6 +12,9 @@
  *   the caller passed the key; with a key the SDK made, the caller cannot send
  *   the same one again, so the note is that of `other`.
  * - `other`: anything else, and anything not tested against the API.
+ *
+ * The tags of the campaign, do-not-call and batch session delete writes come from
+ * what the API reference says of a second request; they are not yet tested against the API.
  */
 export type LostNote =
     | { readonly kind: "create"; readonly noun: string; readonly plural: string }
@@ -45,6 +48,7 @@ export const AGENT_WRITE_NOTES: Readonly<Record<string, LostNote>> = {
     "POST /v1/agent/agents/{agent_id}/versions/{version_number}/rollback": OTHER,
     "POST /v1/agent/phone-calls": KEYED,
     "POST /v1/agent/sessions": OTHER,
+    "POST /v1/agent/sessions/delete": UPDATE,
     "POST /v1/agent/sessions/{session_id}/end": OTHER,
     "POST /v1/agent/sessions/{session_id}/listen": OTHER,
     "POST /v1/agent/sessions/{session_id}/analysis/rerun": OTHER,
@@ -92,6 +96,19 @@ export const AGENT_WRITE_NOTES: Readonly<Record<string, LostNote>> = {
     "PUT /v1/agent/phone-numbers/{phone_number_id}/sip-config": OTHER,
     "POST /v1/agent/whatsapp-accounts": OTHER,
     "DELETE /v1/agent/whatsapp-accounts/{account_id}": OTHER,
+    "POST /v1/agent/campaigns": KEYED,
+    "PATCH /v1/agent/campaigns/{campaign_id}": UPDATE,
+    "DELETE /v1/agent/campaigns/{campaign_id}": DELETE,
+    "POST /v1/agent/campaigns/{campaign_id}/start": UPDATE,
+    "POST /v1/agent/campaigns/{campaign_id}/pause": OTHER,
+    "POST /v1/agent/campaigns/{campaign_id}/resume": OTHER,
+    "POST /v1/agent/campaigns/{campaign_id}/stop": OTHER,
+    "POST /v1/agent/campaigns/{campaign_id}/contacts": UPDATE,
+    "DELETE /v1/agent/campaigns/{campaign_id}/contacts/{contact_id}": DELETE,
+    "DELETE /v1/agent/campaigns/{campaign_id}/contacts": OTHER,
+    "POST /v1/agent/do-not-call": UPDATE,
+    "POST /v1/agent/do-not-call/remove": UPDATE,
+    "DELETE /v1/agent/do-not-call/{entry_id}": DELETE,
 };
 
 /**
@@ -116,6 +133,9 @@ export function lostNote(note: LostNote | undefined, endpoint: string, ownKey: b
                 : " The API may have transcribed the audio; sending it again is safe, but may bill it twice.";
         case "keyed":
             if (ownKey) {
+                if (endpoint === "POST /v1/agent/campaigns") {
+                    return " Send it again with the same body and idempotency key within 24 hours to get the campaign already created.";
+                }
                 return " Send it again with the same idempotency key within 24 hours: the API places the call once per key in that time.";
             }
             break;
