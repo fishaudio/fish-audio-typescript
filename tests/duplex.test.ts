@@ -302,6 +302,7 @@ describe("duplex session start", () => {
             audio: { encoding: "mulaw", sample_rate: 8000, output_sample_rate: 24000, noise_cancellation: true },
             voice: { reference_id: "1c8ce946e6c847e6a3b32a88cce2a1e4" },
             language: "de",
+            keyterms: ["Fish Audio", "小鱼"],
             turns: { eager: true, backchannel: false, interim: true, speech_started: true },
             own_speech: "quiet",
             backchannel: { strength: 3 },
@@ -313,6 +314,7 @@ describe("duplex session start", () => {
         await run(
             converse(server, new Source(), {
                 audio: { encoding: "pcm_s16le", sample_rate: 24000, extra: 1 },
+                keyterms: [],
                 turns: {},
                 backchannel: {},
                 playback: { delay_ms: undefined },
@@ -529,6 +531,23 @@ describe("duplex sending", () => {
         await stream.close();
     });
 
+    it("set keyterms replaces and clears", async () => {
+        const server = await serve(async (connection) => {
+            await accept(connection);
+        });
+        const stream = converse(server, new Source(), { ...PCM16, keyterms: ["Fish Audio"] }, { silenceFill: false });
+        await stream.next();
+        await stream.setKeyterms(["小鱼", "New York"]);
+        await stream.setKeyterms([]);
+        const connection = server.connections[0]!;
+        await until(() => connection.received.length === 3);
+        expect(connection.received.slice(1)).toStrictEqual([
+            { type: "session.keyterms", keyterms: ["小鱼", "New York"] },
+            { type: "session.keyterms", keyterms: [] },
+        ]);
+        await stream.close();
+    });
+
     it("flush and last only when true", async () => {
         const server = await serve(async (connection) => {
             await accept(connection);
@@ -612,6 +631,7 @@ describe("duplex sending", () => {
         const senders = (s: DuplexStream) => [
             s.replyText("r1", "Hi."),
             s.cancelReply("r1"),
+            s.setKeyterms([]),
             s.pauseListening(),
             s.resumeListening(),
         ];

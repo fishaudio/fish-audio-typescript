@@ -185,6 +185,7 @@ interface DuplexReplyTextOptions
 interface DuplexRequest
   audio: DuplexAudioConfig
   backchannel?: DuplexBackchannel | undefined
+  keyterms?: string[] | undefined
   language?: DuplexLanguage | undefined
   own_speech?: DuplexOwnSpeech | undefined
   playback?: DuplexPlayback | undefined
@@ -230,6 +231,7 @@ class DuplexStream
   replyText(replyId: string, text: string, options?: DuplexReplyTextOptions = {}): Promise<void>
   resumeListening(): Promise<void>
   return(): Promise<IteratorResult<DuplexEvent, any>>
+  setKeyterms(keyterms: string[]): Promise<void>
 
 interface DuplexTextRules
   ack_in_t?: boolean
