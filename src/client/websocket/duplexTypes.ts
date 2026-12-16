@@ -84,6 +84,8 @@ export interface DuplexRequest {
     voice?: DuplexVoice | undefined;
     /** The language the agent speaks. Server default: `en`. */
     language?: DuplexLanguage | undefined;
+    /** Words or phrases to help transcribe the caller. Empty lists are omitted. */
+    keyterms?: string[] | undefined;
     turns?: DuplexTurns | undefined;
     /** Server default: `natural`. */
     own_speech?: DuplexOwnSpeech | undefined;

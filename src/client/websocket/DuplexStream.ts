@@ -125,6 +125,11 @@ export class DuplexStream implements AsyncIterableIterator<DuplexEvent> {
         return this.#session.sendMessage({ type: "reply.cancel", reply_id: replyId });
     }
 
+    /** Replaces the caller's transcription hints (`session.keyterms`). Pass `[]` to clear them. */
+    public setKeyterms(keyterms: string[]): Promise<void> {
+        return this.#session.sendMessage({ type: "session.keyterms", keyterms });
+    }
+
     /**
      * Stops listening to the caller (`listen.pause`), for example during a hold or
      * transfer. Silence fill stops; your source's audio is still sent, so stop or gate
@@ -505,6 +510,7 @@ function sessionStartFrame(request: DuplexRequest): Uint8Array {
         }),
         voice: nonEmpty({ reference_id: request.voice?.reference_id }),
         language: request.language,
+        keyterms: request.keyterms?.length ? request.keyterms : undefined,
         turns: nonEmpty({
             eager: request.turns?.eager,
             backchannel: request.turns?.backchannel,
