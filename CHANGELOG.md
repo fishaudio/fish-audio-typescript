@@ -3,6 +3,18 @@
 All notable changes to the `fish-audio` npm package are listed here.
 This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a minor version may contain breaking changes; they are listed under "Upgrade notes".
 
+## [Unreleased]
+
+### Fixes
+
+- **Printing `client.duplex` or a realtime connection no longer shows the API key, also with `showHidden` or `%o`.** Before, `util.format("%o", client.duplex)` and `util.inspect(client.duplex, { showHidden: true })` printed `_options` with `apiKey` and the `Authorization` header, and a TTS realtime connection printed with `%o` showed the `Authorization: Bearer ...` line of its handshake request, while connecting, after a refused handshake or after `close()`. Now `client.duplex` prints `DuplexClient { baseUrl: '...' }` and a connection `RealtimeConnection { streaming: false }`. Neither class's TypeScript type changed, and requests are built exactly as before. ([#110](https://github.com/fishaudio/fish-audio-typescript/pull/110))
+- **A key read from `FISH_API_KEY` is no longer written into the options object you pass to `new FishAudioClient(options)`**, so printing your own options after creating the client no longer shows it. A key you pass yourself is sent exactly as before. ([#110](https://github.com/fishaudio/fish-audio-typescript/pull/110))
+- **`new FishAudioClient(options)` accepts a frozen options object and an `apiKey` getter with no setter.** Before, both threw `TypeError` when the constructor wrote the key back into your object. ([#110](https://github.com/fishaudio/fish-audio-typescript/pull/110))
+
+### Upgrade notes
+
+- **`options.apiKey` stays unset after `new FishAudioClient(options)` when the key comes from `FISH_API_KEY`.** Code that read the key back from its own options object after creating the client gets `undefined` now; read `process.env.FISH_API_KEY` instead. A second client made from the same options object takes the value `FISH_API_KEY` has at that moment, not the one the first client read. ([#110](https://github.com/fishaudio/fish-audio-typescript/pull/110))
+
 ## [0.16.0] - 2026-12-15
 
 ### Features
