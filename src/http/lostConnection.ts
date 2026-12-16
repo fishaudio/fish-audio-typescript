@@ -104,10 +104,14 @@ export const AGENT_WRITE_NOTES: Readonly<Record<string, LostNote>> = {
     "POST /v1/agent/campaigns/{campaign_id}/resume": OTHER,
     "POST /v1/agent/campaigns/{campaign_id}/stop": OTHER,
     "POST /v1/agent/campaigns/{campaign_id}/contacts": UPDATE,
-    "DELETE /v1/agent/campaigns/{campaign_id}/contacts/{contact_id}": DELETE,
+    // A contact on a call is removed when the call ends, and a removed contact
+    // stays listed: a second send may not answer 404.
+    "DELETE /v1/agent/campaigns/{campaign_id}/contacts/{contact_id}": OTHER,
     "DELETE /v1/agent/campaigns/{campaign_id}/contacts": OTHER,
     "POST /v1/agent/do-not-call": UPDATE,
-    "POST /v1/agent/do-not-call/remove": UPDATE,
+    // Not safe to send again: a number put back on the list in between would
+    // come off it again.
+    "POST /v1/agent/do-not-call/remove": OTHER,
     "DELETE /v1/agent/do-not-call/{entry_id}": DELETE,
 };
 
@@ -134,7 +138,7 @@ export function lostNote(note: LostNote | undefined, endpoint: string, ownKey: b
         case "keyed":
             if (ownKey) {
                 if (endpoint === "POST /v1/agent/campaigns") {
-                    return " Send it again with the same body and idempotency key within 24 hours to get the campaign already created.";
+                    return " Send it again with the same idempotency key and body within 24 hours: the API returns the campaign already created.";
                 }
                 return " Send it again with the same idempotency key within 24 hours: the API places the call once per key in that time.";
             }

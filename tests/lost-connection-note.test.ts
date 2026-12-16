@@ -101,7 +101,7 @@ describe("each kind of write says its own sentence", () => {
         await expectNote(
             client().agents.campaigns.create(draft, { idempotencyKey: "k1" }),
             "POST /v1/agent/campaigns",
-            "Send it again with the same body and idempotency key within 24 hours to get the campaign already created.",
+            "Send it again with the same idempotency key and body within 24 hours: the API returns the campaign already created.",
         );
     });
 
@@ -228,10 +228,10 @@ const AGENT_WRITES: Record<string, [string, LostNote]> = {
     "agents.campaigns.resume": ["POST /v1/agent/campaigns/{campaign_id}/resume", OTHER],
     "agents.campaigns.stop": ["POST /v1/agent/campaigns/{campaign_id}/stop", OTHER],
     "agents.campaigns.contacts.add": ["POST /v1/agent/campaigns/{campaign_id}/contacts", UPDATE],
-    "agents.campaigns.contacts.delete": ["DELETE /v1/agent/campaigns/{campaign_id}/contacts/{contact_id}", DELETE],
+    "agents.campaigns.contacts.delete": ["DELETE /v1/agent/campaigns/{campaign_id}/contacts/{contact_id}", OTHER],
     "agents.campaigns.contacts.clear": ["DELETE /v1/agent/campaigns/{campaign_id}/contacts", OTHER],
     "agents.do_not_call.add": ["POST /v1/agent/do-not-call", UPDATE],
-    "agents.do_not_call.remove": ["POST /v1/agent/do-not-call/remove", UPDATE],
+    "agents.do_not_call.remove": ["POST /v1/agent/do-not-call/remove", OTHER],
     "agents.do_not_call.delete": ["DELETE /v1/agent/do-not-call/{entry_id}", DELETE],
 };
 

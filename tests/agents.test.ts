@@ -110,6 +110,29 @@ describe("client.agents: what is sent again", () => {
         expect(sent(3).headers.get("idempotency-key")).not.toBe(keys[0]);
     });
 
+    it("creates a campaign again after a lost connection, with the same key and body", async () => {
+        answer(
+            new TypeError("fetch failed"),
+            json(409, { status: 409, reason: "idempotency_key_conflict", message: "in flight" }),
+            json(201, { id: "c" }),
+        );
+        const draft = { name: "Renewals", agent_id: "a", phone_number_ids: ["p"], calling_hours: { timezone: "UTC" } };
+        await settle(client.agents.campaigns.create(draft));
+        expect(fetchMock).toHaveBeenCalledTimes(3);
+        const keys = [0, 1, 2].map((call) => sent(call).headers.get("idempotency-key"));
+        expect(keys[0]).toBeTruthy();
+        expect(new Set(keys).size).toBe(1);
+        expect(new Set([0, 1, 2].map((call) => sent(call).body)).size).toBe(1);
+    });
+
+    it("sends the other new writes once after a lost connection", async () => {
+        answer(new TypeError("fetch failed"));
+        await expect(settle(client.agents.doNotCall.add({ phone_numbers: ["+15555550123"] }))).rejects.toThrow(
+            FishAudioError,
+        );
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
     it("keeps a caller's key, from the option or a header function, and refuses an empty one", async () => {
         answer(json(500, {}), json(201, {}), json(500, {}), json(201, {}));
         let calls = 0;
