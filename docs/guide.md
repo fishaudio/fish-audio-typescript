@@ -589,8 +589,8 @@ fishAudio.user.get_package()
 | Read conversations and recordings, listen in, hang up | `sessions.list`, `sessions.get`, `sessions.getRecording`, `sessions.listen`, `sessions.end` |
 | Delete 1 to 100 sessions and get the outcome for each ID | `sessions.delete({ session_ids })` |
 | Call a phone number, or be called | `calls.create`, `phoneNumbers`, `whatsappAccounts` |
-| Run an outbound campaign and manage its contacts | `campaigns`, `campaigns.contacts` |
-| Get the contacts as a CSV string | `campaigns.export(campaignId)` |
+| Run an outbound campaign and manage its contacts (Beta) | `campaigns`, `campaigns.contacts` |
+| Get a campaign's contacts as a CSV string (Beta) | `campaigns.export(campaignId)` |
 | Manage a workspace's do-not-call list | `doNotCall.list`, `doNotCall.add`, `doNotCall.remove` by number, `doNotCall.delete` by entry ID |
 
 What the docs call a conversation is a `session` here. `sessions.create` returns the token that the browser SDK takes.
