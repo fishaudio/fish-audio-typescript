@@ -206,6 +206,8 @@ const EVERY_EVENT: Message[] = [
         turn_id: "t_01",
         text: "Can I get a burger meal",
         language: "en",
+        audio_start_ms: null,
+        audio_end_ms: null,
         agent: { reply_id: null, state: "idle", heard_text: "", basis: "aligned" },
     },
     { type: "turn.resumed", eager_id: "e_01" },
@@ -214,6 +216,8 @@ const EVERY_EVENT: Message[] = [
         turn_id: "t_01",
         text: "Can I get a burger meal",
         language: "en",
+        audio_start_ms: null,
+        audio_end_ms: null,
         kind: "turn",
         approved_eager_id: "e_01",
         lead_ms: 280,
@@ -227,7 +231,7 @@ const EVERY_EVENT: Message[] = [
     },
     { type: "turn.backchannel", text: "mm-hmm", at_ms: 3120 },
     { type: "turn.interim", turn_id: "t_03", text: "and a", language: "en" },
-    { type: "turn.speech_started", turn_id: "t_03", at_ms: 4000 },
+    { type: "turn.speech_started", turn_id: "t_03", at_ms: 4000, audio_start_ms: null },
     { type: "turn.speech_ended", turn_id: "t_03" },
     { type: "reply.started", reply_id: "r-1-9f3a", at_ms: 1200 },
     { type: "reply.progress", reply_id: "r-1-9f3a", spoken_chars: 12, basis: "aligned" },
@@ -257,6 +261,33 @@ const EVERY_EVENT: Message[] = [
 ];
 
 describe("duplex session start", () => {
+    it("transcribed session start bytes are unchanged", async () => {
+        const server = await serve(async (connection) => {
+            await connection.next();
+            connection.socket.close(1000);
+        });
+        await run(converse(server, new Source()));
+        const turns = { eager: true, backchannel: false, interim: true, speech_started: true };
+        await run(converse(server, new Source(), { ...PCM16, turns }));
+        const frames = server.connections.map((c) => Buffer.from(c.frames[0]!).toString("hex"));
+        expect(frames).toEqual([
+            "82a474797065ad73657373696f6e2e7374617274a5617564696f82a8656e636f64696e67a970636d5f7331366c65ab73616d706c655f72617465cd3e80",
+            "83a474797065ad73657373696f6e2e7374617274a5617564696f82a8656e636f64696e67a970636d5f7331366c65ab73616d706c655f72617465cd3e80" +
+                "a57475726e7384a56561676572c3ab6261636b6368616e6e656cc2a7696e746572696dc3ae7370656563685f73746172746564c3",
+        ]);
+    });
+
+    it("session start sends transcription and eagerness", async () => {
+        const server = await serve(async (connection) => {
+            await connection.next();
+            connection.socket.close(1000);
+        });
+        const turns = { transcription: false, eagerness: "low", eager: true } satisfies DuplexRequest["turns"];
+        await run(converse(server, new Source(), { ...PCM16, turns }));
+        await run(converse(server, new Source(), { ...PCM16, turns: { eager: true } }));
+        expect(server.connections.map((c) => c.received[0]!.turns)).toStrictEqual([turns, { eager: true }]);
+    });
+
     it("session start is the first frame with only given fields", async () => {
         const starts: Message[] = [];
         const server = await serve(async (connection) => {
@@ -319,6 +350,10 @@ describe("duplex session start", () => {
             audio: { encoding: "mulaw", sample_rate: 16000 },
             language: "xx",
         });
+
+        const turns = { eagerness: "medium" };
+        await run(converse(server, new Source(), { ...PCM16, turns } as unknown as DuplexRequest));
+        expect(server.connections[1]!.received[0]!.turns).toEqual(turns);
     });
 
     it("close before session started is an error", async () => {
@@ -611,6 +646,64 @@ describe("duplex events", () => {
         expect(audio.type === "audio" && audio.data).toBeInstanceOf(Uint8Array);
         const plain = events.map((e) => (e.type === "audio" ? { ...e, data: new Uint8Array(e.data) } : e));
         expect(plain).toEqual(EVERY_EVENT.map((event, seq) => ({ seq, ...event })));
+        for (const event of events) {
+            if (event.type === "turn.eager" || event.type === "turn.committed") {
+                expect(event.audio_start_ms).toBeNull();
+                expect(event.audio_end_ms).toBeNull();
+            } else if (event.type === "turn.speech_started") {
+                expect(event.audio_start_ms).toBeNull();
+            }
+        }
+    });
+
+    it("audio only turn events decode", async () => {
+        const sent = [
+            { seq: 41, type: "turn.speech_started", turn_id: "t_01", at_ms: 2000, audio_start_ms: 1920 },
+            {
+                seq: 42,
+                type: "turn.eager",
+                eager_id: "e_01",
+                turn_id: "t_01",
+                text: null,
+                language: null,
+                audio_start_ms: 1920,
+                audio_end_ms: 10720,
+                agent: { reply_id: null, state: "idle", heard_text: "", basis: "aligned" },
+            },
+            {
+                seq: 49,
+                type: "turn.committed",
+                turn_id: "t_01",
+                text: null,
+                language: null,
+                audio_start_ms: 1920,
+                audio_end_ms: 11200,
+                kind: "turn",
+                approved_eager_id: "e_01",
+                lead_ms: 480,
+                agent: { reply_id: "r-1-9f3a", state: "pending", heard_text: "", basis: "aligned" },
+            },
+            { seq: 50, type: "turn.backchannel", text: null, at_ms: 12000 },
+        ] satisfies DuplexEvent[];
+        const server = await serve(async (connection) => {
+            await accept(connection);
+            for (const event of sent) connection.send(event);
+            connection.socket.close(1000);
+        });
+        const { events, error } = await run(converse(server, new Source()));
+        expect(error).toBeUndefined();
+        expect(events.slice(1)).toStrictEqual(sent);
+        for (const event of events) {
+            if (event.type === "turn.eager" || event.type === "turn.committed") {
+                expectTypeOf(event.text).toEqualTypeOf<string | null>();
+                expectTypeOf(event.audio_start_ms).toEqualTypeOf<number | null | undefined>();
+                expectTypeOf(event.audio_end_ms).toEqualTypeOf<number | null | undefined>();
+            } else if (event.type === "turn.speech_started") {
+                expectTypeOf(event.audio_start_ms).toEqualTypeOf<number | null | undefined>();
+            } else if (event.type === "turn.backchannel") {
+                expectTypeOf(event.text).toEqualTypeOf<string | null>();
+            }
+        }
     });
 
     it("omitted and null fields are none", async () => {
@@ -637,6 +730,15 @@ describe("duplex events", () => {
                 audio_end_ms: null,
             },
             { type: "error", code: "invalid_message", message: "m", recoverable: true },
+            {
+                type: "turn.committed",
+                turn_id: "t_02",
+                text: null,
+                kind: "turn",
+                audio_start_ms: null,
+                audio_end_ms: null,
+                agent: { state: "idle", heard_text: "", basis: "aligned" },
+            },
         ];
         const server = await serve(async (connection) => {
             await connection.next();
@@ -661,6 +763,13 @@ describe("duplex events", () => {
         expect(done.by).toBeUndefined();
         expect(done.audio_end_ms).toBeNull();
         expect(error.lane).toBeUndefined();
+        expect(committed.audio_start_ms).toBeUndefined();
+        expect(committed.audio_end_ms).toBeUndefined();
+        const turn = events[5]!;
+        expect.assert(turn.type === "turn.committed");
+        expect(turn.text).toBeNull();
+        expect(turn.audio_start_ms).toBeNull();
+        expect(turn.audio_end_ms).toBeNull();
     });
 
     it("unknown event type is yielded as unknown", async () => {
@@ -691,6 +800,7 @@ describe("duplex events", () => {
                     expectTypeOf(event).toEqualTypeOf<DuplexAudioEvent>();
                     return "audio";
                 case "turn.committed":
+                    if (event.text === null) return event.type;
                     expectTypeOf(event.text).toEqualTypeOf<string>();
                     return event.text;
                 case "unknown":

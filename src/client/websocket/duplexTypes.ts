@@ -19,11 +19,14 @@ export type DuplexEncoding = "pcm_s16le" | "mulaw";
 /** Sample rates the endpoint accepts, in Hz. */
 export type DuplexSampleRate = 8000 | 16000 | 24000 | 44100 | 48000;
 
-/** The language the agent speaks. Callers are transcribed in the language they speak. */
+/** The language the agent speaks. When transcription is on, callers are transcribed in the language they speak. */
 export type DuplexLanguage = "en" | "zh" | "ja" | "es" | "pt" | "fr" | "de" | "ko";
 
 /** `natural`: conversational breaths and sounds. `quiet`: none of the agent's own sounds. */
 export type DuplexOwnSpeech = "natural" | "quiet";
+
+/** For audio-only turns, `"low"` waits longer than `"default"` before ending a turn. */
+export type DuplexEagerness = "default" | "low";
 
 export interface DuplexAudioConfig {
     /** The encoding of the caller's audio. `mulaw` is 8-bit G.711 at 8000 Hz only. */
@@ -41,7 +44,7 @@ export interface DuplexVoice {
     reference_id: string;
 }
 
-/** Which turn events the server sends. Each defaults to `false` on the server. */
+/** The server defaults all turn flags to `false` except `transcription`, which defaults to `true`. */
 export interface DuplexTurns {
     /** `turn.eager` and `turn.resumed`: start your LLM while the caller pauses. Recommended. */
     eager?: boolean | undefined;
@@ -51,6 +54,10 @@ export interface DuplexTurns {
     interim?: boolean | undefined;
     /** `turn.speech_started` and `turn.speech_ended`: any sound the server tracks, not only turns. */
     speech_started?: boolean | undefined;
+    /** Set to `false` for audio-only turn detection. The server skips transcription and sends no `turn.interim`. */
+    transcription?: boolean | undefined;
+    /** The server accepts this preset only with `transcription: false`. */
+    eagerness?: DuplexEagerness | undefined;
 }
 
 export interface DuplexBackchannel {
@@ -176,14 +183,22 @@ export interface DuplexAudioEvent {
     data: Uint8Array;
 }
 
-/** The caller paused: start your LLM on `text`, and send the reply with `for: eager_id`. */
+/** The caller paused. Start your LLM with the transcript or caller audio and reply with `for: eager_id`. */
 export interface DuplexTurnEagerEvent {
     type: "turn.eager";
     seq: number;
     eager_id: string;
     turn_id: string;
-    text: string;
+    /** The caller's transcript, or `null` when transcription is off. */
+    text: string | null;
     language?: string | null;
+    /**
+     * Start in ms across all caller audio frames sent, including silence the SDK adds.
+     * To slice your own audio, set `silenceFill: false` in the request options or keep a copy of every frame sent.
+     */
+    audio_start_ms?: number | null;
+    /** End in ms from the same origin as `audio_start_ms`, including added silence. */
+    audio_end_ms?: number | null;
     agent: DuplexAgentSnapshot;
 }
 
@@ -199,8 +214,16 @@ export interface DuplexTurnCommittedEvent {
     type: "turn.committed";
     seq: number;
     turn_id: string;
-    text: string;
+    /** The caller's transcript, or `null` when transcription is off. */
+    text: string | null;
     language?: string | null;
+    /**
+     * Start in ms across all caller audio frames sent, including silence the SDK adds.
+     * To slice your own audio, set `silenceFill: false` in the request options or keep a copy of every frame sent.
+     */
+    audio_start_ms?: number | null;
+    /** End in ms from the same origin as `audio_start_ms`, including added silence. */
+    audio_end_ms?: number | null;
     /** `aside`: speech directed away from the phone. */
     kind: "turn" | "aside" | (string & {});
     approved_eager_id?: string | null;
@@ -220,7 +243,8 @@ export interface DuplexTurnDroppedEvent {
 export interface DuplexTurnBackchannelEvent {
     type: "turn.backchannel";
     seq: number;
-    text: string;
+    /** The caller's transcript, or `null` when transcription is off. */
+    text: string | null;
     at_ms: number;
 }
 
@@ -237,6 +261,8 @@ export interface DuplexTurnSpeechStartedEvent {
     seq: number;
     turn_id: string;
     at_ms: number;
+    /** Start in ms across all caller audio frames sent, including silence the SDK adds. See `DuplexTurnEagerEvent.audio_start_ms`. */
+    audio_start_ms?: number | null;
 }
 
 export interface DuplexTurnSpeechEndedEvent {

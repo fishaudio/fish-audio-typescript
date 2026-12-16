@@ -62,6 +62,7 @@ export async function main(): Promise<void> {
                     break;
                 }
                 case "turn.committed":
+                    if (event.text === null) break;
                     call.replyText(\`r\${event.seq}\`, event.text, { for: event.approved_eager_id ?? undefined, last: true }).catch(console.error);
                     break;
                 case "unknown": {

@@ -99,7 +99,7 @@ for await (const event of call) {
         phoneLine.play(event.data); // 16-bit PCM at 8 kHz, a steady stream with silence included
     } else if (event.type === "reply.interrupted") {
         phoneLine.stopPlayback(); // the caller talked over the agent: drop the audio still queued
-    } else if (event.type === "turn.committed" && event.kind === "turn") {
+    } else if (event.type === "turn.committed" && event.kind === "turn" && event.text !== null) {
         // A turn for the agent; an "aside" is the caller talking to someone else.
         history.push({ role: "user", content: event.text });
         // Not awaited: never await slow work in this loop. The agent's audio keeps coming,

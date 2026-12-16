@@ -3,6 +3,16 @@
 All notable changes to the `fish-audio` npm package are listed here.
 This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a minor version may contain breaking changes; they are listed under "Upgrade notes".
 
+## [Unreleased]
+
+### Features
+
+- **Duplex can detect turns without transcribing speech.** Set `turns.transcription` to `false` to get caller audio offsets on `turn.eager` and `turn.committed` and the start offset on `turn.speech_started`. Set `turns.eagerness` to `"low"` to wait longer before ending a turn. Transcription stays on by default.
+
+### Upgrade notes
+
+- **`text` on `turn.eager`, `turn.committed` and `turn.backchannel` is now `string | null`.** Check for `null` before calling `event.text.trim()`.
+
 ## [0.16.0] - 2026-12-15
 
 ### Features
