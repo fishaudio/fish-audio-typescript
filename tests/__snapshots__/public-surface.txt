@@ -95,6 +95,8 @@ class DuplexClient
   new(options?: Options = {}): DuplexClient
   converse(request: DuplexRequest, audioStream: AsyncIterable<ArrayBuffer | ArrayBufferView<ArrayBufferLike>> | Iterable<ArrayBuffer | ArrayBufferView<ArrayBufferLike>>, requestOptions?: DuplexRequestOptions = {}): DuplexStream
 
+type DuplexEagerness = "default" | "low"
+
 type DuplexEncoding = "mulaw" | "pcm_s16le"
 
 class DuplexError extends FishAudioError
@@ -237,17 +239,19 @@ interface DuplexTextRules
 interface DuplexTurnBackchannelEvent
   at_ms: number
   seq: number
-  text: string
+  text: string | null
   type: "turn.backchannel"
 
 interface DuplexTurnCommittedEvent
   agent: DuplexAgentSnapshot
   approved_eager_id?: string | null
+  audio_end_ms?: number | null
+  audio_start_ms?: number | null
   kind: "aside" | "turn" | (string & {})
   language?: string | null
   lead_ms?: number | null
   seq: number
-  text: string
+  text: string | null
   turn_id: string
   type: "turn.committed"
 
@@ -260,10 +264,12 @@ interface DuplexTurnDroppedEvent
 
 interface DuplexTurnEagerEvent
   agent: DuplexAgentSnapshot
+  audio_end_ms?: number | null
+  audio_start_ms?: number | null
   eager_id: string
   language?: string | null
   seq: number
-  text: string
+  text: string | null
   turn_id: string
   type: "turn.eager"
 
@@ -286,6 +292,7 @@ interface DuplexTurnSpeechEndedEvent
 
 interface DuplexTurnSpeechStartedEvent
   at_ms: number
+  audio_start_ms?: number | null
   seq: number
   turn_id: string
   type: "turn.speech_started"
@@ -293,8 +300,10 @@ interface DuplexTurnSpeechStartedEvent
 interface DuplexTurns
   backchannel?: boolean | undefined
   eager?: boolean | undefined
+  eagerness?: DuplexEagerness | undefined
   interim?: boolean | undefined
   speech_started?: boolean | undefined
+  transcription?: boolean | undefined
 
 interface DuplexUnknownEvent
   raw: Record<string, unknown>

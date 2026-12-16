@@ -510,6 +510,8 @@ function sessionStartFrame(request: DuplexRequest): Uint8Array {
             backchannel: request.turns?.backchannel,
             interim: request.turns?.interim,
             speech_started: request.turns?.speech_started,
+            transcription: request.turns?.transcription,
+            eagerness: request.turns?.eagerness,
         }),
         own_speech: request.own_speech,
         backchannel: nonEmpty({ strength: request.backchannel?.strength }),
