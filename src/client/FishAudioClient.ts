@@ -70,21 +70,25 @@ export class FishAudioClient {
 
     constructor(_options: FishAudioClient.Options = {}) {
         handleRejectionsLater(_options.headers, _options.apiKey);
-        const apiKey = _options.apiKey ?? process.env.FISH_API_KEY;
+        const given = _options.apiKey;
+        const apiKey = given ?? process.env.FISH_API_KEY;
         if (apiKey == null) {
             throw new errors.FishAudioError({
                 message: "Please pass in your FishAudio API Key or export FISH_API_KEY in your environment.",
             });
         }
-        _options.apiKey = apiKey;
+        // A key from FISH_API_KEY goes into the client's copy only, not into the caller's
+        // object, where printing the caller's options would show it. An inherited key is
+        // copied too, as the assignment to the caller's object used to make it its own.
+        const options = given == null || !Object.hasOwn(_options, "apiKey") ? { ..._options, apiKey } : { ..._options };
+        // A getter can give a new promise on each read: neither read may go unhandled.
+        handleRejectionsLater(undefined, given);
+        handleRejectionsLater(undefined, options.apiKey);
         this._options = {
-            ..._options,
+            ...options,
             // User-Agent is added to every request and handshake by withUserAgent();
             // a User-Agent in these headers is appended to it.
-            headers: mergeHeaders(
-                typeof _options?.apiKey === "string" ? { Authorization: `Bearer ${_options.apiKey}` } : {},
-                _options?.headers,
-            ),
+            headers: mergeHeaders(typeof apiKey === "string" ? { Authorization: `Bearer ${apiKey}` } : {}, _options?.headers),
         };
         unlisted(this, "_options");
     }

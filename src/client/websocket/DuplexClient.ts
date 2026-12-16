@@ -8,7 +8,7 @@ import { DuplexStream } from "./DuplexStream.js";
 import type { DuplexRequest, DuplexRequestOptions } from "./duplexTypes.js";
 import { handshakeHeaders } from "./handshakeHeaders.js";
 import { realtimeUrl } from "./realtimeUrl.js";
-import { unlisted } from "../../http/credentials.js";
+import { INSPECT, inspected, unlisted } from "../../http/credentials.js";
 
 /**
  * The Duplex API: the voice layer of a voice agent whose LLM and tools you run.
@@ -23,6 +23,18 @@ export class DuplexClient {
         this._options = options;
         // Not listed, so loggers skip it; an ordinary field, so a Proxy around this works.
         unlisted(this, "_options");
+    }
+
+    static {
+        // Printed without the API key or headers: the class and where it sends. Set on the
+        // prototype, not declared, so the class's type does not change.
+        Object.defineProperty(DuplexClient.prototype, INSPECT, {
+            value(this: DuplexClient, _depth: number, _options: unknown, inspect: (value: unknown) => string): string {
+                return inspected(this, this._options, inspect);
+            },
+            configurable: true,
+            writable: true,
+        });
     }
 
     /**

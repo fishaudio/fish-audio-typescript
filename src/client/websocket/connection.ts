@@ -1,4 +1,4 @@
-import { unlisted } from "../../http/credentials.js";
+import { INSPECT, unlisted } from "../../http/credentials.js";
 import { onAbort } from "./abortListener.js";
 import WebSocket from "ws";
 import type { ClientRequest, IncomingMessage } from "node:http";
@@ -138,6 +138,18 @@ export class RealtimeConnection {
         // The socket holds its handshake request, with the Authorization header, and so does a
         // refusal: not listed, so loggers skip them.
         unlisted(this, "websocket", "refusal");
+    }
+
+    static {
+        // Printed without the socket, whose handshake request holds the Authorization header.
+        // Set on the prototype, not declared, so the class's type does not change.
+        Object.defineProperty(RealtimeConnection.prototype, INSPECT, {
+            value(this: RealtimeConnection): string {
+                return `RealtimeConnection { streaming: ${this.streaming} }`;
+            },
+            configurable: true,
+            writable: true,
+        });
     }
 
     /**
