@@ -49,7 +49,10 @@ export interface RetryableRequestOptions extends RequestOptions {
     /**
      * How many times to send the request again. Defaults to the client's, else 2. When the API asks
      * for a wait of more than 60 seconds, the call fails at once and the error's
-     * `retryAfter` has the wait.
+     * `retryAfter` has the wait. A request made with a one-time `ek-fish-` token
+     * is sent once, whatever this says: its first attempt spends the token, also
+     * when it then fails, so another attempt would only get 401
+     * `ephemeral_token_already_used` in place of the first error.
      */
     maxRetries?: number | undefined;
 }
@@ -72,7 +75,8 @@ export interface IdempotentRequestOptions extends RetryableRequestOptions {
  * create, update and delete, speech to text, text to speech) have always been
  * sent. A timeout is
  * never followed by another attempt, and a body that cannot be sent a second
- * time (a stream) is sent once, whatever the class.
+ * time (a stream) is sent once, whatever the class. So is a request whose
+ * credential is a one-time `ek-fish-` token (see `maxRetries`).
  *
  * One case is outside the SDK: Node's fetch itself sends any request once more,
  * on a new connection, when the answer is 421 (Misdirected Request). A 421 means
