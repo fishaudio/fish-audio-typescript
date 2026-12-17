@@ -5,12 +5,20 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-17
+
 ### Features
 
-- **Duplex can detect turns without transcribing speech.** Set `turns.transcription` to `false` to get caller audio offsets on `turn.eager` and `turn.committed` and the start offset on `turn.speech_started`. Set `turns.eagerness` to `"low"` to wait longer before ending a turn. Transcription stays on by default. ([#112](https://github.com/fishaudio/fish-audio-typescript/pull/112))
+- **Duplex can detect turns without transcribing speech.** Set `turns.transcription` to `false` to get caller audio offsets on `turn.eager` and `turn.committed` and the start offset on `turn.speech_started` (as before, `turn.eager` and `turn.speech_started` come only when `turns.eager` and `turns.speech_started` are `true`). With transcription off, set `turns.eagerness` to `"low"` to wait longer before ending a turn; with transcription on, the server refuses a session that sets it. Transcription stays on by default. ([#112](https://github.com/fishaudio/fish-audio-typescript/pull/112))
+- **Duplex takes keyterms, words or phrases that help transcribe the caller.** Set `keyterms` in the `client.duplex.converse()` request, for example `keyterms: ["Fish Audio"]`; an empty list is left out of `session.start`. After `session.started`, `await call.setKeyterms(["New York"])` replaces the whole list and `await call.setKeyterms([])` clears it; like `cancelReply()`, it rejects when the session is not open. The server checks and normalizes the terms: up to 100, each 1 to 32 characters after normalization. ([#114](https://github.com/fishaudio/fish-audio-typescript/pull/114))
 - **`agents.campaigns` manages outbound campaigns.** Create a draft, add contacts with `campaigns.contacts.add()`, then start, pause, resume or stop the campaign. `campaigns.export(campaignId)` returns the contacts as a CSV string. ([#113](https://github.com/fishaudio/fish-audio-typescript/pull/113))
 - **`agents.doNotCall` manages a workspace's do-not-call list.** List entries, add or remove numbers, or delete one entry by ID. ([#113](https://github.com/fishaudio/fish-audio-typescript/pull/113))
 - **`agents.sessions.delete({ session_ids })` deletes 1 to 100 sessions** and returns an outcome for each ID in `results`. Deletion includes the transcript, recording and post-call analysis and cannot be undone. ([#113](https://github.com/fishaudio/fish-audio-typescript/pull/113))
+- **Agent types follow the API reference**: a deleted session stays in `agents.sessions.list()` with `deleted_at` set and `conversation_status` `deleted`; sessions have `campaign` (`SessionCampaign`) and `agents.sessions.list()` takes `campaign_id`; transfer destinations have `warm_briefing_type` (`prompt` or `fixed`); `agents.create()` takes `import_id` and `expected_workspace_id`; `agents.phoneNumbers.available.list()` describes toll-free numbers. ([#113](https://github.com/fishaudio/fish-audio-typescript/pull/113))
+
+### Changed
+
+- **The doc comment on `TTSRequest.latency` says what `"low"` does on `s3-pro-free`**: the API accepts it without error and runs the request at `balanced` latency, where the comment said it was not available. Doc text only: no type, signature or behaviour changed. ([#116](https://github.com/fishaudio/fish-audio-typescript/pull/116))
 
 ### Fixes
 
@@ -23,6 +31,7 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 - **`options.apiKey` stays unset after `new FishAudioClient(options)` when the key comes from `FISH_API_KEY`.** Code that read the key back from its own options object after creating the client gets `undefined` now; read `process.env.FISH_API_KEY` instead. A second client made from the same options object takes the value `FISH_API_KEY` has at that moment, not the one the first client read. ([#110](https://github.com/fishaudio/fish-audio-typescript/pull/110))
 - **`text` on `turn.eager`, `turn.committed` and `turn.backchannel` is now `string | null`.** Check for `null` before calling `event.text.trim()`. ([#112](https://github.com/fishaudio/fish-audio-typescript/pull/112))
 - **`WebhookSession` now requires `campaign`.** It identifies the campaign that placed the call and the contact it called. If you build webhook payloads yourself, set it to `null` for other sessions. ([#113](https://github.com/fishaudio/fish-audio-typescript/pull/113))
+- **`DuplexRequest`, `DuplexTurns`, `DuplexTurnEagerEvent`, `DuplexTurnCommittedEvent`, `DuplexTurnSpeechStartedEvent`, `AgentSession`, `AgentSessionSummary`, `AgentCreatePayload`, `AgentTransferDestination`, `AgentTransferDestinationPatch` and `SessionsListParams` have new optional fields.** A type that extends one of them, or a value assigned to it, with one of the new names and an incompatible type no longer compiles, and code that goes over every key, such as `Record<keyof DuplexRequest, …>` or `Required<DuplexRequest>`, must account for them. ([#112](https://github.com/fishaudio/fish-audio-typescript/pull/112), [#113](https://github.com/fishaudio/fish-audio-typescript/pull/113), [#114](https://github.com/fishaudio/fish-audio-typescript/pull/114))
 
 ## [0.16.0] - 2026-12-15
 
@@ -366,6 +375,7 @@ All for `user.get_package()`, `user.get_api_credit()`, `voices.get()` and `voice
 
 - Default TTS model `s2-pro` in the source; the package published to npm sends `s1`.
 
+[0.17.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.13.2...v0.14.0
