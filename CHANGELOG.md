@@ -5,6 +5,12 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ## [Unreleased]
 
+## [0.17.1] - 2026-12-17
+
+### Changed
+
+- **The doc comments on `DuplexStream.setKeyterms()` and `ModelListResponse.total` say more exactly what happens.** `setKeyterms()`: the new list replaces the whole list; the promise resolves when the frame is written and rejects with `DuplexError` before the session has started or after it ended; the server sends no acknowledgement, and an update it refuses comes back later as a recoverable `error` event with the code `invalid_message` while the previous list stays; with `turns.transcription` off the server ignores the terms. `total`: the limit of 200 matches applies to a title search of the public library sorted by `"score"`, the API's default for a title search; sorted by `"task_count"`, `total` is a paging hint that stops at about 1,000. Doc text only: no type, signature or behaviour changed. ([#119](https://github.com/fishaudio/fish-audio-typescript/pull/119))
+
 ### Fixes
 
 - **The SDK no longer sends a request made with a one-time `ek-fish-` token a second time, so its first error reaches you as it came.** The API spends the token on the first request, also when that request then fails. Before, `textToSpeech.convert()`, `speechToText.convert()`, the voice writes and the reads sent such a request again after a 408, 429 or 5xx (and a read also after a lost connection), so the caller got a 401 `ephemeral_token_already_used` in place of the real error, such as a 429 `concurrency_limit_exceeded`. Now the SDK does not send it again, whatever `maxRetries` says, wherever the token comes from (`apiKey`, `FISH_API_KEY`, an `apiKey` function, a call's `apiKey`, an `Authorization` or `api-key` header, or a `token` query parameter). Retry with a new token. Requests made with any other key are sent again as before, and realtime connections are unchanged. No type or signature changed. ([#118](https://github.com/fishaudio/fish-audio-typescript/pull/118))
@@ -379,6 +385,7 @@ All for `user.get_package()`, `user.get_api_credit()`, `voices.get()` and `voice
 
 - Default TTS model `s2-pro` in the source; the package published to npm sends `s1`.
 
+[0.17.1]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.14.0...v0.15.0
