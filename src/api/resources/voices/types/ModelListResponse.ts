@@ -7,9 +7,10 @@ import { ModelEntity } from "./ModelEntity.js";
 export interface ModelListResponse {
     /**
      * The number of voices in this result, only when `total_is_exact` is `true` (a title search of the public
-     * library keeps at most its 200 best matches, and counts those). Otherwise it is a paging hint, not a count:
-     * when you browse the public voice library it stops at about 1,000 (for example 1020 with `page_size: 30`),
-     * however many voices match.
+     * library sorted by `"score"`, the API's default for a title search, keeps at most its 200 best matches, and
+     * counts those). Otherwise it is a paging hint, not a count: when you browse the public voice library, or search
+     * it sorted by `"task_count"`, it stops at about 1,000 (for example 1020 with `page_size: 30`), however many
+     * voices match.
      */
     total: number;
     items: ModelEntity[];
