@@ -127,9 +127,10 @@ export class DuplexStream implements AsyncIterableIterator<DuplexEvent> {
 
     /**
      * Sends a new list of the caller's transcription hints (`session.keyterms`), which replaces the whole list.
-     * Pass `[]` to clear them. The promise settles when the frame is written. The server sends no acknowledgement:
-     * an update it refuses (invalid or too frequent) comes back later among the events, as a recoverable `error`
-     * event with the code `invalid_message`, not as a rejection of this promise, and the previous list stays. With
+     * Pass `[]` to clear them. The promise resolves when the frame is written, and rejects with `DuplexError`
+     * before the session has started or after it ended. The server sends no acknowledgement: an update it refuses
+     * (invalid or too frequent) comes back later among the events, as a recoverable `error` event with the code
+     * `invalid_message`, not as a rejection of this promise, and the previous list stays. With
      * `turns.transcription` off the server ignores the terms.
      */
     public setKeyterms(keyterms: string[]): Promise<void> {
