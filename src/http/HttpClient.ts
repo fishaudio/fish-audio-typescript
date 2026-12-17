@@ -845,22 +845,24 @@ function retryDelay(error: unknown, call: Call, retries: number): number | undef
 const SINGLE_USE_PREFIX = "ek-fish-";
 
 /**
- * Whether a request is authenticated with a single-use `ek-fish-` token, in any
- * place the API reads one: the `api-key` header, the `Authorization` bearer, or
- * the `token` query parameter. The API spends such a token on its first
- * request, before it checks limits or forwards it, so a request that then fails
- * with 408, 429 or 5xx, or whose connection breaks, cannot be sent again with
- * it. Such a request is sent once, whatever `maxRetries` says.
+ * Whether a request is authenticated with a single-use `ek-fish-` token, read as
+ * the API reads its credential: the `api-key` header when it is not empty, else
+ * the `Authorization` bearer; or a `token` query parameter. Values are trimmed,
+ * as `fetch` sends them. The API spends such a token on its first request,
+ * before it checks limits or forwards it, so a request that then fails with
+ * 408, 429 or 5xx, or whose connection breaks, cannot be sent again with it.
+ * The SDK does not send it again, whatever `maxRetries` says.
  */
 function singleUse(headers: Record<string, string>, url: string): boolean {
-    const bearer = /^bearer\s+(.*)$/is.exec(headers["authorization"] ?? "")?.[1];
+    const apiKey = headers["api-key"]?.trim();
+    const bearer = /^bearer\s+(.*)$/is.exec(headers["authorization"]?.trim() ?? "")?.[1];
     let tokens: string[] = [];
     try {
         tokens = new URL(url, "http://localhost").searchParams.getAll("token");
     } catch {
         // A URL fetch cannot parse is refused before anything is sent.
     }
-    return [headers["api-key"], bearer, ...tokens].some((value) => value?.trim().startsWith(SINGLE_USE_PREFIX) === true);
+    return [apiKey || bearer, ...tokens].some((value) => value?.trim().startsWith(SINGLE_USE_PREFIX) === true);
 }
 
 /**

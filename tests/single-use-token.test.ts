@@ -120,6 +120,7 @@ describe("a request made with an ek-fish- token", () => {
         ["the call's apiKey, on a client with another key", () => client({ apiKey: SK }), { apiKey: EK }],
         ["an apiKey function", () => client({ apiKey: async () => EK }), undefined],
         ["the call's Authorization header", () => client({ apiKey: SK }), { headers: { Authorization: `bearer  ${EK}` } }],
+        ["an Authorization header with whitespace before it", () => client({ apiKey: SK }), { headers: { Authorization: `\t Bearer ${EK}` } }],
         ["the call's api-key header", () => client({ apiKey: SK }), { headers: { "Api-Key": EK } }],
         ["a token query parameter", () => client({ apiKey: SK }), { queryParams: { token: EK } }],
     ] as const)("is sent once when the token comes from %s", async (_name, make, options) => {
@@ -140,6 +141,11 @@ describe("a request made with any other key is sent again as before", () => {
         await failure(client().textToSpeech.convert({ text: "hi" }, "s3-pro", { apiKey: SK }));
         expect(seen).toHaveLength(3);
         expect(seen.every(({ headers }) => headers.authorization === `Bearer ${SK}`)).toBe(true);
+    });
+
+    it("an ek-fish- bearer under a long-lived api-key header, which the API reads first", async () => {
+        await failure(client().textToSpeech.convert({ text: "hi" }, "s3-pro", { headers: { "Api-Key": SK } }));
+        expect(seen).toHaveLength(3);
     });
 
     it("a key function that changes to an ek-fish- token stops at the attempt that sent it", async () => {
