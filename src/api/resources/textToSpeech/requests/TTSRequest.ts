@@ -48,8 +48,8 @@ export interface TTSRequest {
     opus_bitrate?: -1000 | 24000 | 32000 | 48000 | 64000;
     /**
      * Generation mode. Default `balanced`. `normal` favours quality. `low`
-     * gives earlier first audio on `s3-pro`. It is not available on
-     * `s3-pro-free`, which accepts it without a speed-up; `s2.1-pro` showed no
+     * gives earlier first audio on `s3-pro`. On `s3-pro-free` it is accepted
+     * without error and runs at `balanced` latency; `s2.1-pro` showed no
      * speed-up either.
      */
     latency?: 'low' | 'normal' | 'balanced';
