@@ -31,6 +31,7 @@ export declare namespace FishAudioClient {
         /**
          * How many times an HTTP call is sent again after a failure that allows it (see the guide). Defaults to 2. A call's own `maxRetries` wins. Writes of
          * `client.agents` (except `calls.create()`) and `client.request()` with a method other than GET are never sent again.
+         * Nor is any call made with a one-time `ek-fish-` token: its first attempt spends the token, also when it fails.
          */
         maxRetries?: number | undefined;
     }

@@ -420,13 +420,18 @@ export class HttpClient {
             headers["idempotency-key"] = checkedHeader("idempotency-key", call.idempotencyKey);
         }
 
+        let url: string;
         if (relativeUrl(operation, call.baseUrl)) {
             const joined = joinAsText(call.baseUrl, path);
-            return { url: call.query ? `${joined}?${call.query}` : joined, headers: withUserAgent(headers) };
+            url = call.query ? `${joined}?${call.query}` : joined;
+        } else {
+            const joined = joinUrl(call.baseUrl, path);
+            joined.search = joinQuery(joined.search.slice(1), call.query);
+            url = joined.href;
         }
-        const url = joinUrl(call.baseUrl, path);
-        url.search = joinQuery(url.search.slice(1), call.query);
-        return { url: url.href, headers: withUserAgent(headers) };
+        // Decided from what this attempt sends, wherever the key came from.
+        call.singleUse = singleUse(headers, url);
+        return { url, headers: withUserAgent(headers) };
     }
 
     private authorization(callKey: string | undefined): HeaderValues | undefined {
@@ -462,6 +467,8 @@ interface Call {
     mayHaveReached?: boolean;
     /** Whether a success's body is handed over as a stream (see `HttpClient.stream`). */
     readonly stream: boolean;
+    /** Whether the last attempt was authenticated with a single-use token (see `singleUse`). */
+    singleUse?: boolean;
 }
 
 type Received = Pick<WithBody<unknown>, "rawResponse" | "body"> & { stream?: ReadableStream<Uint8Array> | undefined };
@@ -803,6 +810,11 @@ function retryDelay(error: unknown, call: Call, retries: number): number | undef
     if (!(error instanceof FishAudioError) || !call.answered.has(error)) {
         return undefined;
     }
+    if (call.singleUse) {
+        // The first attempt spent the token, also when it then failed: another
+        // would only get 401 `ephemeral_token_already_used` and hide this error.
+        return undefined;
+    }
     if (error.cause instanceof FishAudioTimeoutError) {
         // The response came, but its body did not within the timeout.
         return undefined;
@@ -827,6 +839,28 @@ function retryDelay(error: unknown, call: Call, retries: number): number | undef
         return wait <= MAX_RETRY_AFTER_SECONDS ? wait * 1000 : undefined;
     }
     return 500 * 2 ** Math.min(retries, 4) * (1 - Math.random() / 4);
+}
+
+/** The prefix of the API's single-use ephemeral tokens, minted with `client.auth.tokens.create()`. */
+const SINGLE_USE_PREFIX = "ek-fish-";
+
+/**
+ * Whether a request is authenticated with a single-use `ek-fish-` token, in any
+ * place the API reads one: the `api-key` header, the `Authorization` bearer, or
+ * the `token` query parameter. The API spends such a token on its first
+ * request, before it checks limits or forwards it, so a request that then fails
+ * with 408, 429 or 5xx, or whose connection breaks, cannot be sent again with
+ * it. Such a request is sent once, whatever `maxRetries` says.
+ */
+function singleUse(headers: Record<string, string>, url: string): boolean {
+    const bearer = /^bearer\s+(.*)$/is.exec(headers["authorization"] ?? "")?.[1];
+    let tokens: string[] = [];
+    try {
+        tokens = new URL(url, "http://localhost").searchParams.getAll("token");
+    } catch {
+        // A URL fetch cannot parse is refused before anything is sent.
+    }
+    return [headers["api-key"], bearer, ...tokens].some((value) => value?.trim().startsWith(SINGLE_USE_PREFIX) === true);
 }
 
 /**
