@@ -13,11 +13,11 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
     - `speechToText.convertRealtime()`: `results: { speaker_turns: true }` adds a `speaker_turns` list to `draft`, `eager_end_of_turn` and `committed`.
     - `voices.search()`: `licensed` and `source` (`pvc`, `licensed`, `voice_design`, `normal`, one or several).
     - `voices.ivc.create()`: `generate_sample`.
-    - Agents: transfer destinations take `post_dial_digits` (keys pressed once the destination answers, to reach an extension), `warm_connected_tone` and `warm_connected_announcement_mode`, `_instructions` and `_message`; a campaign's `calling_hours` takes `excluded_dates`. The phone-number doc comments describe the monthly fee, paid in advance, instead of a daily charge.
+    - Agents: transfer destinations take `post_dial_digits` (keys pressed once the destination answers, to reach an extension), `warm_connected_tone` and `warm_connected_announcement_mode`, `_instructions` and `_message`; a campaign's `calling_hours` takes `excluded_dates`. The phone-number doc comments describe the monthly fee, paid in advance, instead of a daily charge. ([#121](https://github.com/fishaudio/fish-audio-typescript/pull/121))
 
 ### Changed
 
-- **The live-transcription examples name `transcribe-stream-2`.** The guide, the example script and the doc comments of `speechToText.convertRealtime()` pass `model: "transcribe-stream-2"`. It is the SDK's default since 0.9.0; the API serves a connection that names no model with `transcribe-stream-1`, so copied code now gets the same model everywhere.
+- **The live-transcription examples name `transcribe-stream-2`.** The guide, the example script and the doc comments of `speechToText.convertRealtime()` pass `model: "transcribe-stream-2"`. It is the SDK's default since 0.9.0; the API serves a connection that names no model with `transcribe-stream-1`, so copied code now gets the same model everywhere. ([#121](https://github.com/fishaudio/fish-audio-typescript/pull/121))
 
 ## [0.17.1] - 2026-12-17
 
