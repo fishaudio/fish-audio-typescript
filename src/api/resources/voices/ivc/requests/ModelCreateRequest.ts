@@ -9,4 +9,6 @@ export interface ModelCreateRequest {
     texts?: string[];
     tags?: string[];
     enhance_audio_quality?: boolean;
+    /** `true` generates a new sample for the voice. Not sent when left out. */
+    generate_sample?: boolean;
 }

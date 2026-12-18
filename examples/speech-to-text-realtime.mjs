@@ -33,7 +33,7 @@ async function* microphone() {
 
 const fishAudio = new FishAudioClient(); // reads FISH_API_KEY
 const stream = fishAudio.speechToText.convertRealtime(
-    { sample_rate: sampleRate, drafts: true, eager: true, diarize: false },
+    { model: "transcribe-stream-2", sample_rate: sampleRate, drafts: true, eager: true, diarize: false },
     microphone(),
 );
 

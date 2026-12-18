@@ -10,6 +10,31 @@ export interface ProsodyControl {
     normalize_loudness?: boolean;
 }
 
+/** One entry of a pronunciation dictionary: every occurrence of `key` in the text is spoken as `value`. */
+export interface PronunciationItem {
+    /** The text to replace: a plain substring (no regex); overlapping matches resolve leftmost-longest. 1 to 256 characters. */
+    key: string;
+    /** What is spoken instead, 1 to 1024 characters: a phonetic form with `type: "phoneme"`, plain text with `type: "alias"`. */
+    value: string;
+    /** `phoneme` (the default) speaks `value` as a phonetic form; `alias` substitutes it as text, which is then normalized with the rest. */
+    type?: 'phoneme' | 'alias' | null;
+    /** `true` matches case-sensitively. Defaults to `false`: ASCII case is ignored. */
+    case_sensitive?: boolean;
+}
+
+/** A pronunciation dictionary given in the request itself. */
+export interface PronunciationDictionaryInline {
+    /** At most 5000 entries. */
+    items: PronunciationItem[];
+}
+
+/** A pronunciation dictionary saved on the platform, by id and version. */
+export interface PronunciationDictionaryRef {
+    id: string;
+    /** Required: there is no implicit latest version. */
+    version: string;
+}
+
 export interface TTSRequest {
     text: string;
     temperature?: number;
@@ -59,4 +84,13 @@ export interface TTSRequest {
     condition_on_previous_chunks?: boolean;
     early_stop_threshold?: number;
     features?: string[];
+    /**
+     * Up to 3 pronunciation dictionaries applied during synthesis: either saved dictionaries
+     * (`{ id, version }`) or dictionaries given inline (`{ items }`), not both in one request.
+     * Matching is case-insensitive unless an entry sets `case_sensitive`. A reference that cannot be
+     * resolved is dropped without an error. Billing counts the text actually synthesized: an alias
+     * that makes the text longer costs more; phoneme entries never change the cost. Documented for
+     * `convert()` (`POST /v1/tts`); the realtime protocol does not list it.
+     */
+    pronunciation_dictionary?: PronunciationDictionaryRef[] | PronunciationDictionaryInline[] | null;
 }

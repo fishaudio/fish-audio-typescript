@@ -57,6 +57,12 @@ export interface RealtimeSTTResults {
      * with a `configured` event with `ok: false`.
      */
     primary_speaker?: boolean;
+    /**
+     * `true` adds a `speaker_turns` list to `draft`, `eager_end_of_turn` and `committed`: one
+     * entry per speaker tag in the text, in order. Sent only while `diarize` is not `false`.
+     * Defaults to `false`.
+     */
+    speaker_turns?: boolean;
     /** Send `vad` events. Defaults to `false`. */
     vad_events?: boolean;
     /** Send `eot_prob` events. Defaults to `false`. */
@@ -247,6 +253,44 @@ export interface RealtimeSTTUserTurnTakenEvent {
     audio_ms: number;
 }
 
+/** One speaker's part of a `draft` (with `results.speaker_turns: true`). */
+export interface RealtimeSTTDraftSpeakerTurn {
+    /** Speaker label such as `speaker:0`. */
+    speaker: string;
+    /** Confidence in the speaker label, 0 to 1. Left out when unscored. */
+    confidence?: number;
+    /** `true` the first time this speaker number appears in any text of the session. */
+    new: boolean;
+}
+
+/** One speaker's part of an `eager_end_of_turn` (with `results.speaker_turns: true`). */
+export interface RealtimeSTTEagerSpeakerTurn {
+    /** Speaker label such as `speaker:0`. */
+    speaker: string;
+    /** This speaker's part of `text`. */
+    text: string;
+    /** Confidence in the speaker label, 0 to 1. Left out when unscored. */
+    confidence?: number;
+    /** `true` the first time this speaker number appears in any text of the session. */
+    new: boolean;
+}
+
+/** One speaker's part of a `committed` turn (with `results.speaker_turns: true`). */
+export interface RealtimeSTTCommittedSpeakerTurn {
+    /** Speaker label such as `speaker:0`. */
+    speaker: string;
+    /** This speaker's part of `text`. */
+    text: string;
+    /** Start in seconds, when `results.ignore_timestamps` is `false` and words fall in this part. */
+    start?: number;
+    /** End in seconds, present with `start`. */
+    end?: number;
+    /** Confidence in the speaker label, 0 to 1. Left out when unscored. */
+    confidence?: number;
+    /** `true` the first time this speaker number appears in any text of the session. */
+    new: boolean;
+}
+
 /** Live draft of the open turn (with `drafts: true`). Not final. */
 export interface RealtimeSTTDraftEvent extends RealtimeSTTWatermarks {
     type: "draft";
@@ -256,6 +300,8 @@ export interface RealtimeSTTDraftEvent extends RealtimeSTTWatermarks {
     text: string;
     /** The beginning of `text` that the server is confident will not change. Often empty. */
     settled_text: string;
+    /** With `results.speaker_turns: true` and `diarize` not `false`: one entry per speaker tag in `text`. */
+    speaker_turns?: RealtimeSTTDraftSpeakerTurn[];
     language?: string;
     language_code?: string;
     audio_ms: number;
@@ -268,6 +314,8 @@ export interface RealtimeSTTEagerEndOfTurnEvent {
     turn_index: number;
     /** Exactly what `committed` will say unless `turn_resumed` follows. */
     text: string;
+    /** With `results.speaker_turns: true` and `diarize` not `false`: as `committed` will give it, without `start` and `end`. */
+    speaker_turns?: RealtimeSTTEagerSpeakerTurn[];
     language?: string;
     language_code?: string;
     audio_ms?: number;
@@ -316,6 +364,11 @@ export interface RealtimeSTTCommittedEvent extends RealtimeSTTWatermarks {
     text: string;
     /** Present when `results.ignore_timestamps` is `false` and the commit is not degraded. */
     words?: RealtimeSTTWord[];
+    /**
+     * With `results.speaker_turns: true`, `diarize` not `false` and a commit that is not degraded:
+     * one entry per speaker tag in `text`, in order.
+     */
+    speaker_turns?: RealtimeSTTCommittedSpeakerTurn[];
     language?: string;
     language_code?: string;
     audio_start_ms: number;

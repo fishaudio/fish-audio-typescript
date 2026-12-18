@@ -1,10 +1,10 @@
 export * from "./resources/index.js";
 export * from "./errors/index.js";
-export type { ReferenceAudio, TTSRequest, ProsodyControl } from "./resources/textToSpeech/requests/TTSRequest.js";
+export type { ReferenceAudio, TTSRequest, ProsodyControl, PronunciationItem, PronunciationDictionaryInline, PronunciationDictionaryRef } from "./resources/textToSpeech/requests/TTSRequest.js";
 export type { Backends } from "./resources/textToSpeech/Client.js";
 export type { STTRequest, STTModel, STTDiarize, STTTextFormat } from "./resources/speechToText/requests/STTRequest.js";
 export type { STTResponse, STTSpeakerTurn } from "./resources/speechToText/types/STTResponse.js";
-export type { ModelListRequest } from "./resources/voices/requests/ModelListRequest.js";
+export type { ModelListRequest, ModelSource } from "./resources/voices/requests/ModelListRequest.js";
 export type { UpdateModelRequest } from "./resources/voices/requests/UpdateModelRequest.js";
 export type { ModelEntity, ModelSample } from "./resources/voices/types/ModelEntity.js";
 export type { ModelListResponse } from "./resources/voices/types/ModelListResponse.js";

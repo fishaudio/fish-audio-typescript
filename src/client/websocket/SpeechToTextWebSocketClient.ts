@@ -41,7 +41,10 @@ export class SpeechToTextWebSocket extends SpeechToText {
      *
      * @example
      * ```typescript
-     * const stream = client.speechToText.convertRealtime({ drafts: true, diarize: false }, microphone());
+     * const stream = client.speechToText.convertRealtime(
+     *     { model: "transcribe-stream-2", drafts: true, diarize: false },
+     *     microphone(),
+     * );
      * for await (const event of stream) {
      *     if (event.type === "draft") console.log("...", event.text);
      *     if (event.type === "committed") console.log(event.text);
