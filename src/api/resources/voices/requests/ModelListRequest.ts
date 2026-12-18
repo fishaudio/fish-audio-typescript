@@ -9,7 +9,7 @@ export interface ModelListRequest {
     self?: boolean;
     author_id?: string;
     language?: string | string[];
-    title_language?: string | string[];
+    title_language?: string;
     /** Only voices licensed by Fish Audio (rights secured from the voice owner). Ignored with `self: true`. */
     licensed?: boolean;
     /**

@@ -25,7 +25,7 @@ export const badType: TTSRequest = { text: "Hi", pronunciation_dictionary: [{ it
 
 export const code = (r: STTResponse): string | null | undefined => r.language_code;
 
-export const search: ModelListRequest = { licensed: true, source: ["pvc", "normal"], title_language: ["en"] };
+export const search: ModelListRequest = { licensed: true, source: ["pvc", "normal"] };
 // @ts-expect-error source is one of pvc, licensed, voice_design, normal
 export const badSource: ModelListRequest = { source: "cloned" };
 

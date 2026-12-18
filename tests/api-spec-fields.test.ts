@@ -51,11 +51,10 @@ describe("speechToText.convert: language_code and language", () => {
 describe("voices.search: licensed and source", () => {
     it("sends licensed, and one source parameter per value", async () => {
         stubFetch({ total: 0, items: [] });
-        await client.voices.search({ licensed: true, source: ["pvc", "voice_design"], title_language: ["en", "ja"] }, { maxRetries: 0 });
+        await client.voices.search({ licensed: true, source: ["pvc", "voice_design"] }, { maxRetries: 0 });
         const { searchParams } = sent().url;
         expect(searchParams.get("licensed")).toBe("true");
         expect(searchParams.getAll("source")).toEqual(["pvc", "voice_design"]);
-        expect(searchParams.getAll("title_language")).toEqual(["en", "ja"]);
     });
 
     it("sends a single source as one parameter", async () => {
@@ -137,5 +136,12 @@ describe("agents: transfer destination and calling hours fields", () => {
         };
         await client.agents.config.update("a", { conversation: { transfer_destinations: [destination] } }, { maxRetries: 0 });
         expect(JSON.parse(String(sent().body))).toEqual({ conversation: { transfer_destinations: [destination] } });
+    });
+
+    it("sends a campaign's excluded_dates as given", async () => {
+        stubFetch({});
+        const calling_hours = { timezone: "America/New_York", excluded_dates: ["2026-12-25", "2027-01-01"] };
+        await client.agents.campaigns.update("c", { calling_hours }, { maxRetries: 0 });
+        expect(JSON.parse(String(sent().body))).toEqual({ calling_hours });
     });
 });

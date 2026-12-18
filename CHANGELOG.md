@@ -11,7 +11,7 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
     - `textToSpeech.convert()`: `pronunciation_dictionary`, up to 3 saved dictionaries (`{ id, version }`) or dictionaries given inline (`{ items: [{ key, value, type, case_sensitive }] }`), with the types `PronunciationDictionaryRef`, `PronunciationDictionaryInline` and `PronunciationItem`.
     - `speechToText.convert()` returns `language_code` (such as `en`) and `language` (such as `English`).
     - `speechToText.convertRealtime()`: `results: { speaker_turns: true }` adds a `speaker_turns` list to `draft`, `eager_end_of_turn` and `committed`.
-    - `voices.search()`: `licensed` and `source` (`pvc`, `licensed`, `voice_design`, `normal`, one or several), and `title_language` takes several languages.
+    - `voices.search()`: `licensed` and `source` (`pvc`, `licensed`, `voice_design`, `normal`, one or several).
     - `voices.ivc.create()`: `generate_sample`.
     - Agents: transfer destinations take `post_dial_digits` (keys pressed once the destination answers, to reach an extension), `warm_connected_tone` and `warm_connected_announcement_mode`, `_instructions` and `_message`; a campaign's `calling_hours` takes `excluded_dates`. The phone-number doc comments describe the monthly fee, paid in advance, instead of a daily charge.
 
