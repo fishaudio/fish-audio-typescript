@@ -5,19 +5,21 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-18
+
 ### Added
 
-- **Fields of the API that the SDK did not have yet.** All optional; nothing existing changes.
-    - `textToSpeech.convert()`: `pronunciation_dictionary`, up to 3 saved dictionaries (`{ id, version }`) or dictionaries given inline (`{ items: [{ key, value, type, case_sensitive }] }`), with the types `PronunciationDictionaryRef`, `PronunciationDictionaryInline` and `PronunciationItem`.
-    - `speechToText.convert()` returns `language_code` (such as `en`) and `language` (such as `English`).
-    - `speechToText.convertRealtime()`: `results: { speaker_turns: true }` adds a `speaker_turns` list to `draft`, `eager_end_of_turn` and `committed`.
-    - `voices.search()`: `licensed` and `source` (`pvc`, `licensed`, `voice_design`, `normal`, one or several).
-    - `voices.ivc.create()`: `generate_sample`.
-    - Agents: transfer destinations take `post_dial_digits` (keys pressed once the destination answers, to reach an extension), `warm_connected_tone` and `warm_connected_announcement_mode`, `_instructions` and `_message`; a campaign's `calling_hours` takes `excluded_dates`. The phone-number doc comments describe the monthly fee, paid in advance, instead of a daily charge. ([#121](https://github.com/fishaudio/fish-audio-typescript/pull/121))
+- **Agent transfers can dial an extension.** Set `post_dial_digits` on a transfer destination (such as `"204"` or `"ww1w204#"`) and the agent presses those keys once the main number answers. Warm transfers can also play a short tone (`warm_connected_tone`) and a line to both sides (`warm_connected_announcement_mode`, with `_instructions` or `_message`) when the caller is connected. ([#121](https://github.com/fishaudio/fish-audio-typescript/pull/121))
+- **Campaigns can skip dates.** `calling_hours.excluded_dates` lists days (`YYYY-MM-DD`) on which no call is placed. ([#121](https://github.com/fishaudio/fish-audio-typescript/pull/121))
+- **Text to speech takes pronunciation dictionaries.** `pronunciation_dictionary` on `textToSpeech.convert()` takes up to 3 saved dictionaries (`{ id, version }`) or dictionaries written inline (`{ items: [{ key, value, type }] }`), for example to say "FA" as "Fish Audio". ([#121](https://github.com/fishaudio/fish-audio-typescript/pull/121))
+- **A transcript tells you its language.** `speechToText.convert()` returns `language_code` (such as `en`) and `language` (such as `English`). ([#121](https://github.com/fishaudio/fish-audio-typescript/pull/121))
+- **Live transcription can split the text by speaker.** With `results: { speaker_turns: true }`, `draft`, `eager_end_of_turn` and `committed` events carry a `speaker_turns` list. ([#121](https://github.com/fishaudio/fish-audio-typescript/pull/121))
+- **Voice search filters by how a voice was made.** `voices.search()` takes `source` (`pvc`, `licensed`, `voice_design`, `normal`, one or several) and `licensed: true`. ([#121](https://github.com/fishaudio/fish-audio-typescript/pull/121))
+- **Voice cloning can create a sample.** `voices.ivc.create()` takes `generate_sample`. ([#121](https://github.com/fishaudio/fish-audio-typescript/pull/121))
 
 ### Changed
 
-- **The live-transcription examples name `transcribe-stream-2`.** The guide, the example script and the doc comments of `speechToText.convertRealtime()` pass `model: "transcribe-stream-2"`. It is the SDK's default since 0.9.0; the API serves a connection that names no model with `transcribe-stream-1`, so copied code now gets the same model everywhere. ([#121](https://github.com/fishaudio/fish-audio-typescript/pull/121))
+- **The live-transcription examples name `transcribe-stream-2`.** The SDK already uses it by default; the examples now name it, so code copied from them gets the same model in any SDK version. The phone-number doc comments now describe the monthly fee, paid in advance. ([#121](https://github.com/fishaudio/fish-audio-typescript/pull/121))
 
 ## [0.17.1] - 2026-12-17
 
@@ -399,6 +401,7 @@ All for `user.get_package()`, `user.get_api_credit()`, `voices.get()` and `voice
 
 - Default TTS model `s2-pro` in the source; the package published to npm sends `s1`.
 
+[0.18.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.17.1...v0.18.0
 [0.17.1]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.15.0...v0.16.0
