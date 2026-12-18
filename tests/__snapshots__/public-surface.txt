@@ -424,6 +424,7 @@ interface ModelCreateRequest
   cover_image?: File
   description?: string
   enhance_audio_quality?: boolean
+  generate_sample?: boolean
   tags?: string[]
   texts?: string[]
   title: string
@@ -459,10 +460,12 @@ interface ModelEntity
 interface ModelListRequest
   author_id?: string
   language?: string | string[]
+  licensed?: boolean
   page_number?: number
   page_size?: number
   self?: boolean
   sort_by?: "created_at" | "score" | "task_count"
+  source?: ModelSource[] | ModelSource
   tag?: string | string[]
   title?: string
   title_language?: string
@@ -481,6 +484,8 @@ interface ModelSample
   task_id: string
   text: string
   title: string
+
+type ModelSource = "licensed" | "normal" | "pvc" | "voice_design"
 
 class NotFoundError extends FishAudioError
   new(body?: unknown, rawResponse?: RawResponse | undefined): NotFoundError
@@ -518,6 +523,19 @@ class PaymentRequiredError extends FishAudioError
   readonly requestId?: string | undefined
   readonly retryAfter?: number | undefined
   readonly statusCode?: number | undefined
+
+interface PronunciationDictionaryInline
+  items: PronunciationItem[]
+
+interface PronunciationDictionaryRef
+  id: string
+  version: string
+
+interface PronunciationItem
+  case_sensitive?: boolean
+  key: string
+  type?: "alias" | "phoneme" | null
+  value: string
 
 interface ProsodyControl
   normalize_loudness?: boolean
@@ -564,12 +582,21 @@ interface RealtimeSTTCommittedEvent
   language_code?: string
   reason: RealtimeSTTCommitReason
   seq: number
+  speaker_turns?: RealtimeSTTCommittedSpeakerTurn[]
   text: string
   turn_index: number
   turn_kind: RealtimeSTTTurnKind
   type: "committed"
   user_turn: boolean
   words?: RealtimeSTTWord[]
+
+interface RealtimeSTTCommittedSpeakerTurn
+  confidence?: number
+  end?: number
+  new: boolean
+  speaker: string
+  start?: number
+  text: string
 
 interface RealtimeSTTConfigureMessage
   context?: { terms?: string[]; }
@@ -613,18 +640,31 @@ interface RealtimeSTTDraftEvent
   language_code?: string
   seq: number
   settled_text: string
+  speaker_turns?: RealtimeSTTDraftSpeakerTurn[]
   text: string
   turn_index: number
   type: "draft"
+
+interface RealtimeSTTDraftSpeakerTurn
+  confidence?: number
+  new: boolean
+  speaker: string
 
 interface RealtimeSTTEagerEndOfTurnEvent
   audio_ms?: number
   language?: string
   language_code?: string
   seq: number
+  speaker_turns?: RealtimeSTTEagerSpeakerTurn[]
   text: string
   turn_index: number
   type: "eager_end_of_turn"
+
+interface RealtimeSTTEagerSpeakerTurn
+  confidence?: number
+  new: boolean
+  speaker: string
+  text: string
 
 interface RealtimeSTTEotProbEvent
   audio_ms: number
@@ -705,6 +745,7 @@ interface RealtimeSTTResults
   eot_events?: boolean
   ignore_timestamps?: boolean
   primary_speaker?: boolean
+  speaker_turns?: boolean
   tag_audio_events?: boolean
   text_format?: RealtimeSTTTextFormat
   vad_events?: boolean
@@ -847,6 +888,8 @@ interface STTRequest
 
 interface STTResponse
   duration: number
+  language?: string | null
+  language_code?: string | null
   request_id?: string
   segments: ASRSegment[]
   speaker_turns?: STTSpeakerTurn[]
@@ -896,6 +939,7 @@ interface TTSRequest
   mp3_bitrate?: 64 | 128 | 192
   normalize?: boolean
   opus_bitrate?: -1000 | 24000 | 32000 | 48000 | 64000
+  pronunciation_dictionary?: PronunciationDictionaryInline[] | PronunciationDictionaryRef[] | null
   prosody?: ProsodyControl
   reference_id?: string | string[]
   references?: ReferenceAudio[][] | ReferenceAudio[]
@@ -1003,6 +1047,8 @@ interface speechToText.STTRequest
   verbatim?: boolean
 interface speechToText.STTResponse
   duration: number
+  language?: string | null
+  language_code?: string | null
   request_id?: string
   segments: ASRSegment[]
   speaker_turns?: STTSpeakerTurn[]
@@ -1016,6 +1062,16 @@ type speechToText.STTTextFormat = "spoken" | "written"
 
 namespace textToSpeech
 type textToSpeech.Backends = "drama-3" | "s1" | "s2-pro" | "s2.1-pro" | "s2.1-pro-free" | "s3-pro" | "s3-pro-free" | (string & {})
+interface textToSpeech.PronunciationDictionaryInline
+  items: PronunciationItem[]
+interface textToSpeech.PronunciationDictionaryRef
+  id: string
+  version: string
+interface textToSpeech.PronunciationItem
+  case_sensitive?: boolean
+  key: string
+  type?: "alias" | "phoneme" | null
+  value: string
 interface textToSpeech.ProsodyControl
   normalize_loudness?: boolean
   speed?: number
@@ -1036,6 +1092,7 @@ interface textToSpeech.TTSRequest
   mp3_bitrate?: 64 | 128 | 192
   normalize?: boolean
   opus_bitrate?: -1000 | 24000 | 32000 | 48000 | 64000
+  pronunciation_dictionary?: PronunciationDictionaryInline[] | PronunciationDictionaryRef[] | null
   prosody?: ProsodyControl
   reference_id?: string | string[]
   references?: ReferenceAudio[][] | ReferenceAudio[]
@@ -1091,10 +1148,12 @@ interface voices.ModelEntity
 interface voices.ModelListRequest
   author_id?: string
   language?: string | string[]
+  licensed?: boolean
   page_number?: number
   page_size?: number
   self?: boolean
   sort_by?: "created_at" | "score" | "task_count"
+  source?: ModelSource[] | ModelSource
   tag?: string | string[]
   title?: string
   title_language?: string
@@ -1111,6 +1170,7 @@ interface voices.ModelSample
   task_id: string
   text: string
   title: string
+type voices.ModelSource = "licensed" | "normal" | "pvc" | "voice_design"
 interface voices.UpdateModelRequest
   cover_image?: File
   description?: string
@@ -1123,6 +1183,7 @@ interface voices.ivc.ModelCreateRequest
   cover_image?: File
   description?: string
   enhance_audio_quality?: boolean
+  generate_sample?: boolean
   tags?: string[]
   texts?: string[]
   title: string

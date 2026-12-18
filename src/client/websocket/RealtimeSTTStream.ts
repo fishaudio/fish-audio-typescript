@@ -147,7 +147,10 @@ export function decodeServerEvent(frame: Uint8Array): RealtimeSTTEvent | undefin
  *
  * @example
  * ```typescript
- * const stream = client.speechToText.convertRealtime({ drafts: true, diarize: false }, microphone());
+ * const stream = client.speechToText.convertRealtime(
+ *     { model: "transcribe-stream-2", drafts: true, diarize: false },
+ *     microphone(),
+ * );
  * for await (const event of stream) {
  *     if (event.type === "committed") console.log(event.text);
  * }

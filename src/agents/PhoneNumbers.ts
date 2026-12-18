@@ -41,9 +41,10 @@ export class PhoneNumbers {
     /**
      * `provider` discriminates two variants. `twilio` buys a number from the
      * managed inventory: it lands in your default workspace, any `agent_id` you
-     * bind must live there too, and billing is the monthly price charged in
-     * daily slices; the first day is charged before anything is bought (402
-     * costs you nothing) and the daily run advances it from there. `sip`
+     * bind must live there too, and its monthly fee is paid in advance. A whole
+     * month is charged before anything is bought (402 costs you nothing). From
+     * the next calendar month on the fee is charged on the 1st (UTC), the first
+     * time only for the part of that month the purchase has not paid. `sip`
      * imports a number you already own at your carrier: point your trunk's
      * origination at our SIP host, provide inbound authentication (digest
      * and/or source CIDRs) and optionally a termination host so the number can
@@ -143,8 +144,8 @@ export class PhoneNumbers {
     }
 
     /**
-     * Release a number back to the provider's inventory and stop its daily
-     * billing. This is irreversible: anyone — including other platforms — can
+     * Release a number back to the provider's inventory and stop its monthly
+     * fee. What was already paid is not refunded. This is irreversible: anyone — including other platforms — can
      * buy the number afterwards, so callers who saved it may reach a stranger.
      * The number disappears from this API immediately. 409 while a SIP config
      * update of an imported number is still running, retry shortly.

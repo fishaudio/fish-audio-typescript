@@ -377,7 +377,7 @@ async function* audioChunks() {
 
 // diarize: false gives plain text. By default the text starts with a speaker tag: "<|speaker:0|> Hello."
 const stream = fishAudio.speechToText.convertRealtime(
-    { sample_rate: 16000, drafts: true, diarize: false },
+    { model: "transcribe-stream-2", sample_rate: 16000, drafts: true, diarize: false },
     audioChunks(),
 );
 
@@ -393,7 +393,7 @@ for await (const event of stream) {
 }
 ```
 
-`transcribe-stream-2` is the default; pass `model: "transcribe-stream-1"` for the earlier model. `transcribe-stream-2` also takes `text_format`, the style for numbers, amounts and times: `"written"` (the default, "$25 at 3:30 PM") or `"spoken"` ("twenty-five dollars at three thirty PM"). `transcribe-stream-1` refuses `text_format`.
+`transcribe-stream-2` is the SDK's default since 0.9.0. The examples name it anyway, so that code copied from them gets the same model everywhere: the API serves a connection that names no model with `transcribe-stream-1`, and SDK versions before 0.9.0 send `transcribe-stream-1` by default. Pass `model: "transcribe-stream-1"` for the earlier model. `transcribe-stream-2` also takes `text_format`, the style for numbers, amounts and times: `"written"` (the default, "$25 at 3:30 PM") or `"spoken"` ("twenty-five dollars at three thirty PM"). `transcribe-stream-1` refuses `text_format`.
 
 Two more options are `transcribe-stream-2` only:
 
@@ -405,7 +405,7 @@ An option you leave out is not sent. `session_started` shows the settings in eff
 <!-- example: skip replaces the call of the example above and uses its audioChunks() -->
 ```typescript
 const stream = fishAudio.speechToText.convertRealtime(
-    { text_format: "spoken", primary_speaker: true, language_hints: ["en"] },
+    { model: "transcribe-stream-2", text_format: "spoken", primary_speaker: true, language_hints: ["en"] },
     audioChunks(),
 );
 
@@ -452,7 +452,10 @@ async function* microphone(signal: AbortSignal) {
 }
 
 const controller = new AbortController();
-const stream = fishAudio.speechToText.convertRealtime({ diarize: false }, microphone(controller.signal));
+const stream = fishAudio.speechToText.convertRealtime(
+    { model: "transcribe-stream-2", diarize: false },
+    microphone(controller.signal),
+);
 try {
     for await (const event of stream) {
         if (event.type === "committed") console.log(event.text);
@@ -487,7 +490,7 @@ An error the session survives arrives as an `error` event with `recoverable: tru
 
 <!-- example: skip uses audioChunks() of the first realtime example -->
 ```typescript
-const stream = fishAudio.speechToText.convertRealtime({ diarize: false }, audioChunks(), {
+const stream = fishAudio.speechToText.convertRealtime({ model: "transcribe-stream-2", diarize: false }, audioChunks(), {
     abortSignal: AbortSignal.timeout(60_000), // the whole session, in milliseconds
 });
 ```
@@ -1079,5 +1082,5 @@ Or per call. A per-call header replaces the client's header written the same way
 ```typescript
 await fishAudio.textToSpeech.convert(request, "s3-pro", { headers: { traceparent } });
 await fishAudio.textToSpeech.convertRealtime(request, textStream, "s3-pro", { headers: { traceparent } });
-fishAudio.speechToText.convertRealtime({}, audio, { headers: { traceparent } });
+fishAudio.speechToText.convertRealtime({ model: "transcribe-stream-2" }, audio, { headers: { traceparent } });
 ```
