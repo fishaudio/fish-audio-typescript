@@ -20,8 +20,9 @@ export interface ModelEntity {
     };
     train_mode?: "fast" | "full";
     /**
-     * Sample clips of the voice. Can be empty: `voices.ivc.create()` returns `[]`,
-     * as it does not ask the API to generate a sample.
+     * Sample clips of the voice. Can be empty: `voices.ivc.create()` returns `[]`
+     * unless it asks for a sample with `generate_sample: true`; then it returns the
+     * generated sample, whose `audio` is a storage key (see {@link ModelSample.audio}).
      */
     samples?: ModelSample[];
     languages?: string[];
