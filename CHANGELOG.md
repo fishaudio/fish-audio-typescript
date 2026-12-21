@@ -7,9 +7,9 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ### Added
 
-- **Agents: data retention.** `agents.dataRetention.get(agentId)` reads how long an agent keeps its session content (transcripts, recordings, analysis, caller details) and the team policy that bounds it; `agents.dataRetention.update(agentId, { hours })` sets it (`0` deletes after each call, `null` follows the team default; outside the policy it is an `UnprocessableEntityError`).
-- **Agents: knowledge from a web page.** `agents.knowledge.sources.create({ url, refresh_frequency })` imports a public page instead of a file; `agents.knowledge.sources.refresh(sourceId)` reads it again. Sources carry `source_url`, `last_fetched_at`, `refresh_frequency`, `next_refresh_at` and `refresh_error`.
-- **Campaigns:** `next_call.reason` and `next_call.timezone`, and a contact's `resolved_timezone`.
+- **Agents: data retention.** `agents.dataRetention.get(agentId)` reads how long an agent keeps its session content (transcripts, recordings, analysis, caller details) and the team policy that bounds it; `agents.dataRetention.update(agentId, { hours })` sets it (`0` deletes after each call, `null` follows the team default; outside the policy it is an `UnprocessableEntityError`). ([#127](https://github.com/fishaudio/fish-audio-typescript/pull/127))
+- **Agents: knowledge from a web page.** `agents.knowledge.sources.create({ url, refresh_frequency })` imports a public page instead of a file; `agents.knowledge.sources.refresh(sourceId)` reads it again. Sources carry `source_url`, `last_fetched_at`, `refresh_frequency`, `next_refresh_at` and `refresh_error`. ([#127](https://github.com/fishaudio/fish-audio-typescript/pull/127))
+- **Campaigns:** `next_call.reason` and `next_call.timezone`, and a contact's `resolved_timezone`. ([#127](https://github.com/fishaudio/fish-audio-typescript/pull/127))
 
 ### Security
 
