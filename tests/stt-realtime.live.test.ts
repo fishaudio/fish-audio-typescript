@@ -76,8 +76,8 @@ describe.skipIf(!live)("realtime speech to text live", () => {
         expect(results.diarization_mode).toBe("pro");
         // A's two lines share one label and B's two lines another; which number each voice
         // gets is up to the server.
-        const segments = [...committed.join(" ").matchAll(/<\|speaker:(\d+)\|>([^<]*)/g)];
-        const speakerOf = (word: string) => segments.find((m) => m[2].toLowerCase().includes(word))?.[1];
+        const segments = committed.flatMap((text) => [...text.matchAll(/<\|speaker:(\d+)\|>([^<]*)/g)]);
+        const speakerOf = (word: string) => segments.find((m) => (m[2] ?? "").toLowerCase().includes(word))?.[1];
         const [a, b] = [speakerOf("calling"), speakerOf("delivery")];
         expect(a).toBeDefined();
         expect(b).toBeDefined();
