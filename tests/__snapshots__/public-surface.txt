@@ -1056,7 +1056,7 @@ interface TTSTimestampSegment
   text: string
 
 class TTSTimestampStream  (type-only export)
-  new(body: ReadableStream<Uint8Array<ArrayBufferLike>> | undefined, rawResponse: RawResponse, abortSignal?: AbortSignal | undefined): TTSTimestampStream
+  new(body: ResponseBody, rawResponse: RawResponse, abortSignal?: AbortSignal | undefined): TTSTimestampStream
   [Symbol.asyncIterator](): TTSTimestampStream
   close(): Promise<void>
   collect(): Promise<TTSTimestampResult>
@@ -1238,7 +1238,7 @@ interface textToSpeech.TTSTimestampSegment
   start: number
   text: string
 class textToSpeech.TTSTimestampStream  (type-only export)
-  new(body: ReadableStream<Uint8Array<ArrayBufferLike>> | undefined, rawResponse: RawResponse, abortSignal?: AbortSignal | undefined): TTSTimestampStream
+  new(body: ResponseBody, rawResponse: RawResponse, abortSignal?: AbortSignal | undefined): TTSTimestampStream
   [Symbol.asyncIterator](): TTSTimestampStream
   close(): Promise<void>
   collect(): Promise<TTSTimestampResult>
@@ -1538,6 +1538,8 @@ type HeaderValues = { [x: string]: Supplier<string | null | undefined>; }
 type OpenEnum<T extends string> = T | (string & {})
 
 type RawResponse = { readonly headers: Headers; readonly redirected: boolean; readonly status: number; readonly statusText: string; readonly type: ResponseType; readonly url: string; }
+
+type ResponseBody = AsyncIterable<Uint8Array<ArrayBufferLike>> | ReadableStream<Uint8Array<ArrayBufferLike>> | undefined
 
 type Supplier<T> = T | Promise<T> | (() => T | Promise<T>)
 

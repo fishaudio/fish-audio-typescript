@@ -5,7 +5,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { decode } from "@msgpack/msgpack";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
     BadRequestError,
     FishAudioClient,
@@ -16,7 +16,8 @@ import {
     type TTSTimestampEvent,
 } from "../src/index.js";
 import { serializeTtsRequest } from "../src/api/resources/textToSpeech/serialize.js";
-import { SSEDecoder, parseTimestampEvent } from "../src/api/resources/textToSpeech/timestamps.js";
+import { SSEDecoder, TTSTimestampStream, parseTimestampEvent } from "../src/api/resources/textToSpeech/timestamps.js";
+import type { RawResponse } from "../src/core/index.js";
 
 interface Seen {
     method: string;
@@ -559,32 +560,58 @@ describe("collect() is the only reader and never returns part of the audio", () 
 
 describe("the answer must be an event stream", () => {
     it.each([
-        ["200 application/json", 200, { "Content-Type": "application/json" }, '{"message":"failed"}\n'],
-        ["200 text/html", 200, { "Content-Type": "text/html" }, "<html>proxy error</html>\n"],
-        ["204", 204, {}, ""],
-        ["304", 304, {}, ""],
-    ])("%s is a FishAudioError with the status, and the body is closed", async (_name, status, headers, body) => {
+        ["200 application/json", 200, { "Content-Type": "application/json" }, '{"message":"failed"}\n', "content type application/json"],
+        ["200 text/html", 200, { "Content-Type": "text/html" }, "<html>proxy error</html>\n", "content type text/html"],
+        ["200 with 1 MiB of text", 200, { "Content-Type": "text/plain" }, "x".repeat(1 << 20), "content type text/plain"],
+        ["204", 204, {}, "", "no body"],
+    ])("%s is a FishAudioError with status and headers, the body unread and closed", async (_name, status, headers, body, problem) => {
         reply = (_q, r) => {
-            r.writeHead(status, headers);
+            r.writeHead(status, { ...headers, "X-Request-Id": "req-1", "X-Fish-Trace-Id": "trace-1" });
             r.end(body);
         };
         const error = await client().textToSpeech.convertWithTimestamps({ text: "Hi" }).catch((err: unknown) => err);
         expect(error).toBeInstanceOf(FishAudioError);
+        expect(error).not.toBeInstanceOf(TTSStreamError);
         expect((error as FishAudioError).statusCode).toBe(status);
-        if (body !== "" && status === 200) {
-            expect((error as FishAudioError).body).toBe(body);
-            expect((error as Error).message).toContain("not an event stream");
-        }
+        expect((error as FishAudioError).body).toBeUndefined();
+        expect((error as FishAudioError).requestId).toBe("req-1");
+        expect((error as FishAudioError).rawResponse?.headers.get("x-fish-trace-id")).toBe("trace-1");
+        expect((error as Error).message).toBe(`POST /v1/tts/stream/with-timestamp answered ${status} with ${problem}, not an event stream.`);
         await closed[0];
     });
 
-    it("a 200 that holds its non-event-stream body open is still refused and closed", async () => {
+    it("a 200 that sends its headers and then nothing is refused at once and closed", async () => {
         reply = (_q, r) => {
             r.writeHead(200, { "Content-Type": "application/json" });
-            r.write('{"message":"failed"}');
+            r.flushHeaders();
         };
+        const started = performance.now();
         await expect(client().textToSpeech.convertWithTimestamps({ text: "Hi" })).rejects.toThrow("not an event stream");
+        expect(performance.now() - started).toBeLessThan(1000);
         await closed[0];
+    });
+
+    it.each([
+        ["304", 304, {}],
+        ["302 without Location", 302, { "Content-Type": "text/plain" }],
+        ["307 with Location", 307, { Location: "/other" }],
+    ])("%s is handled as convert() handles it", async (_name, status, headers) => {
+        reply = (_q, r) => {
+            r.writeHead(status, headers);
+            r.end("busy\n");
+        };
+        const fromConvert = await client().textToSpeech.convert({ text: "Hi" }).catch((err: unknown) => err);
+        const fromTimestamps = await client().textToSpeech.convertWithTimestamps({ text: "Hi" }).catch((err: unknown) => err);
+        expect(seen).toHaveLength(2); // neither follows a redirect
+        if (!(fromConvert instanceof Error)) {
+            // convert() resolves with no audio (304 has no body); so does this, with an empty result.
+            expect(fromConvert).toBeUndefined();
+            expect(fromTimestamps).toEqual({ audio: new Uint8Array(0), segments: [], duration: null });
+            return;
+        }
+        expect(fromTimestamps).toBeInstanceOf((fromConvert as object).constructor);
+        expect((fromTimestamps as Error).message).toBe((fromConvert as Error).message.replace("/v1/tts", "/v1/tts/stream/with-timestamp"));
+        expect((fromTimestamps as FishAudioError).statusCode).toBe((fromConvert as FishAudioError).statusCode);
     });
 
     it("the media type is read without its parameters and case", async () => {
@@ -646,5 +673,112 @@ describe("the abort signal", () => {
         setTimeout(() => controller.abort(reason), 20);
         await expect(stream.next()).rejects.toBe(reason);
         await closed[0];
+    });
+});
+
+describe("the signal itself decides, also when a listener stops the abort event", () => {
+    function stoppedSignal(): AbortController {
+        const controller = new AbortController();
+        // Registered before the SDK's own listeners: they never hear the abort.
+        controller.signal.addEventListener("abort", (e) => e.stopImmediatePropagation());
+        return controller;
+    }
+
+    it("collect() after an abort throws the reason, not the audio", async () => {
+        reply = oneWrite([...TWO_CHUNKS]);
+        const controller = stoppedSignal();
+        const stream = await client().textToSpeech.streamWithTimestamps({ text: "Hi" }, "s3-pro", { abortSignal: controller.signal });
+        controller.abort("stop");
+        await expect(stream.collect()).rejects.toBe("stop");
+        await closed[0];
+    });
+
+    it("after an abort, a received event is not delivered", async () => {
+        reply = oneWrite(TWO_CHUNKS);
+        const controller = stoppedSignal();
+        const stream = await client().textToSpeech.streamWithTimestamps({ text: "Hi" }, "s3-pro", { abortSignal: controller.signal });
+        expect((await stream.next()).done).toBe(false);
+        controller.abort("stop");
+        await expect(stream.next()).rejects.toBe("stop");
+        expect((await stream.next()).done).toBe(true);
+        await closed[0];
+    });
+});
+
+describe("many events in one chunk", () => {
+    it("150,000 small events in a single chunk arrive in linear time", async () => {
+        const body = new TextEncoder().encode(`data: {"audio_base64":"YQ=="}\n\n`.repeat(150_000));
+        const rawResponse = { headers: new Headers({ "x-fish-trace-id": "trace-1" }), status: 200 } as unknown as RawResponse;
+        const one = new ReadableStream<Uint8Array>({
+            start(controller) {
+                controller.enqueue(body);
+                controller.close();
+            },
+        });
+        const started = performance.now();
+        const result = await new TTSTimestampStream(one, rawResponse).collect();
+        expect(result.audio.byteLength).toBe(150_000);
+        expect(performance.now() - started).toBeLessThan(3000);
+    });
+});
+
+describe("misuse errors carry the response headers", () => {
+    it("next() during collect(), a second collect() and collect() after next() are FishAudioErrors with rawResponse", async () => {
+        reply = sse(TWO_CHUNKS);
+        const stream = await client().textToSpeech.streamWithTimestamps({ text: "Hi" });
+        const collecting = stream.collect();
+        for (const error of [await stream.next().catch((e: unknown) => e), await stream.collect().catch((e: unknown) => e)]) {
+            expect(error).toBeInstanceOf(FishAudioError);
+            expect((error as FishAudioError).rawResponse?.headers.get("x-fish-trace-id")).toBe("trace-1");
+        }
+        await collecting;
+        reply = sse(TWO_CHUNKS);
+        const other = await client().textToSpeech.streamWithTimestamps({ text: "Hi" });
+        await other.next();
+        const error = await other.collect().catch((e: unknown) => e);
+        expect(error).toBeInstanceOf(FishAudioError);
+        expect((error as Error).message).toMatch(/^collect\(\) must be called before iterating/);
+        expect((error as FishAudioError).rawResponse?.headers.get("x-fish-trace-id")).toBe("trace-1");
+        await other.close();
+    });
+});
+
+describe("a fetch whose body is a Node.js stream (node-fetch)", () => {
+    async function withNodeFetch(run: () => Promise<void>): Promise<void> {
+        const nodeFetch = (await import("node-fetch")).default;
+        vi.stubGlobal("fetch", nodeFetch);
+        vi.stubGlobal("Response", undefined);
+        try {
+            await run();
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    }
+
+    it("reads the event stream", async () => {
+        await withNodeFetch(async () => {
+            reply = sse(TWO_CHUNKS);
+            const result = await client().textToSpeech.convertWithTimestamps({ text: "Hi" });
+            expect(Buffer.from(result.audio).toString()).toBe("aabbccdd");
+            expect(result.segments.map((s) => s.text)).toEqual(["Hello", "world", "Bye"]);
+        });
+    });
+
+    it("closes it on close(), and refuses a body that is not an event stream with its headers", async () => {
+        await withNodeFetch(async () => {
+            reply = sse(TWO_CHUNKS, { end: false });
+            const stream = await client().textToSpeech.streamWithTimestamps({ text: "Hi" });
+            expect((await stream.next()).done).toBe(false);
+            await stream.close();
+            await closed[0];
+            reply = (_q, r) => {
+                r.writeHead(200, { "Content-Type": "text/plain", "X-Fish-Trace-Id": "trace-1" });
+                r.write("busy");
+            };
+            const error = await client().textToSpeech.convertWithTimestamps({ text: "Hi" }).catch((e: unknown) => e);
+            expect((error as Error).message).toContain("not an event stream");
+            expect((error as FishAudioError).rawResponse?.headers.get("x-fish-trace-id")).toBe("trace-1");
+            await closed[1];
+        });
     });
 });

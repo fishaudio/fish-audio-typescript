@@ -120,14 +120,15 @@ export class TextToSpeech {
      * Sent again, as `convert()` is, after 408, 429 or 5xx (up to `maxRetries`, 2 by default), but not
      * after a lost connection or a timeout before a status arrives. The API does not recognise a
      * repeat: a gateway error after the synthesis was done can mean a second synthesis, billed again.
-     * Pass `maxRetries: 0`, on the call or on `new FishAudioClient()`, to send it once.
+     * Pass `maxRetries: 0`, on the call or on `new FishAudioClient()`, to send it once. Redirects are not
+     * followed, so they never resend it.
      *
      * The timeout ends with the response headers; after them, `abortSignal` stops the stream, and so
      * does leaving the loop or `stream.close()`, which frees the connection.
      * @throws {@link errors.FishAudioError} or a subclass, from this call: one per HTTP status (such as
      * {@link apiErrors.BadRequestError} for an unknown `reference_id`), {@link errors.FishAudioConnectionError}
      * when the connection fails, {@link errors.FishAudioTimeoutError} on a timeout, and a `FishAudioError`
-     * with `statusCode` when the answer is not an event stream. While iterating: see {@link TTSTimestampStream}.
+     * with `statusCode` and `requestId` when a success answer is not an event stream (its body unread). While iterating: see {@link TTSTimestampStream}.
      * @example
      * import { FishAudioClient } from "fish-audio";
      *
@@ -183,7 +184,7 @@ export class TextToSpeech {
         // Each option is read once, here, so the stream listens to the very signal the request uses.
         const options = writeOptions(requestOptions, false);
         const { data, rawResponse } = await this.__convert(TIMESTAMP_PATH, backend, request, options as TextToSpeech.RequestOptions);
-        await checkEventStream(data, rawResponse);
+        checkEventStream(data, rawResponse);
         return { data: new TTSTimestampStream(data, rawResponse, options.abortSignal), rawResponse };
     }
 

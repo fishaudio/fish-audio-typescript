@@ -210,8 +210,8 @@ for await (const event of stream) {
 - Read `stream.segments` again after each event instead of keeping an earlier copy: later events can still correct the last entries. An event is yours to change; that does not change `stream.segments`.
 - Leaving the loop (`break`, an error), `stream.close()` or the call's `abortSignal` closes the connection; no more events arrive after it, also none already received. It works in Node.js and in browsers.
 - `stream.collect()` returns the same result as `convertWithTimestamps`; call it instead of iterating, not after. Called after iterating has started, it throws and leaves the stream open, so close it. A stream closed or aborted before its end never gives a result from `collect()`: it throws.
-- Errors after the response headers carry them (`x-fish-trace-id`) in `rawResponse`. A `TTSStreamError` tells by its `kind` what happened: `"server_error"` (the API reported an error inside the stream), `"malformed_event"` (an event the SDK cannot read), `"incomplete"` (the stream stopped in the middle of an event) or `"closed"` (`collect()` on a stream closed before its end). A lost connection throws `FishAudioConnectionError`; your `abortSignal` throws its reason. An answer that is not an event stream throws a `FishAudioError` with its `statusCode`.
-- Both calls are sent again, as `convert()` is, after 408, 429 and 5xx, but not after a lost connection or a timeout before a status arrives. A resend after the synthesis began can be billed again; pass `maxRetries: 0` to send once. The timeout ends with the response headers.
+- Errors after the response headers carry them (`x-fish-trace-id`) in `rawResponse`. A `TTSStreamError` tells by its `kind` what happened: `"server_error"` (the API reported an error inside the stream), `"malformed_event"` (an event the SDK cannot read), `"incomplete"` (the stream stopped in the middle of an event) or `"closed"` (`collect()` on a stream closed before its end). A lost connection throws `FishAudioConnectionError`; your `abortSignal` throws its reason. A success answer that is not an event stream throws a `FishAudioError` with its `statusCode`, `requestId` and `rawResponse`; its body is not read. A wrong use of the stream (`next()` during `collect()`, `collect()` twice or after iterating) throws a `FishAudioError` with `rawResponse` too.
+- Both calls are sent again, as `convert()` is, after 408, 429 and 5xx, but not after a lost connection or a timeout before a status arrives. A resend after the synthesis began can be billed again; pass `maxRetries: 0` to send once. The SDK does not follow redirects, so a redirect never sends the request again: it throws a `FishAudioError` with the status. The timeout ends with the response headers.
 
 #### WebSocket
 
@@ -1110,7 +1110,7 @@ const { data: audio, rawResponse } = await fishAudio.textToSpeech
 const traceId = rawResponse.headers.get("x-fish-trace-id"); // null if not sent
 ```
 
-`speechToText.convert()` works the same way; its result has `request_id` when the API returns one. A realtime transcription stream has the handshake response as `stream.rawResponse` once the first event has arrived; it stays there after the session has ended or failed. On `textToSpeech.convertRealtime()`, a `RealtimeTTSError` carries it as `error.rawResponse`.
+`speechToText.convert()`, `textToSpeech.streamWithTimestamps()` and `convertWithTimestamps()` work the same way (the stream also has `stream.rawResponse`, and its errors carry it); the result of `speechToText.convert()` has `request_id` when the API returns one. A realtime transcription stream has the handshake response as `stream.rawResponse` once the first event has arrived; it stays there after the session has ended or failed. On `textToSpeech.convertRealtime()`, a `RealtimeTTSError` carries it as `error.rawResponse`.
 
 ## Tracing
 

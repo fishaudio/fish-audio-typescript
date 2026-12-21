@@ -2,6 +2,7 @@ import type * as core from "../../../core/index.js";
 import { FishAudioError } from "../../../errors/FishAudioError.js";
 import { FishAudioConnectionError } from "../../../errors/FishAudioConnectionError.js";
 import { TTSStreamError, type TTSStreamErrorKind } from "../../../errors/TTSStreamError.js";
+import { withResponse } from "../../../errors/httpErrorMessage.js";
 import { lostNote } from "../../../http/lostConnection.js";
 
 /** The endpoint of `streamWithTimestamps()` and `convertWithTimestamps()`. */
@@ -297,38 +298,81 @@ class Timeline {
 }
 
 /**
- * Checks that a timestamp response is an event stream. Anything else (another content type, 204,
- * 304, a redirect) is a `FishAudioError` with the status and the start of the body, which is then
- * cancelled. An empty `200 text/event-stream` is a stream without events.
+ * The body of a response as fetch gives it: a web `ReadableStream`, or a Node.js stream from a
+ * fetch such as node-fetch, which `convert()` also hands over as it is.
  */
-export async function checkEventStream(
-    body: ReadableStream<Uint8Array> | undefined,
-    rawResponse: core.RawResponse,
-): Promise<void> {
+export type ResponseBody = ReadableStream<Uint8Array> | AsyncIterable<Uint8Array> | undefined;
+
+/** Reads either kind of body. */
+interface BodyReader {
+    read(): Promise<ReadableStreamReadResult<Uint8Array>>;
+    cancel(reason?: unknown): void;
+    readonly closed: Promise<unknown>;
+}
+
+function readerOf(body: ResponseBody): BodyReader | undefined {
+    if (body === undefined || body === null) {
+        return undefined;
+    }
+    if (typeof (body as ReadableStream<Uint8Array>).getReader === "function") {
+        const reader = (body as ReadableStream<Uint8Array>).getReader();
+        return {
+            read: () => reader.read(),
+            cancel: (reason) => void reader.cancel(reason).catch(() => {}),
+            closed: reader.closed,
+        };
+    }
+    const destroy = () => (body as { destroy?: () => void }).destroy?.();
+    if (typeof (body as AsyncIterable<Uint8Array>)[Symbol.asyncIterator] !== "function") {
+        destroy();
+        throw new TypeError("the response body is neither a ReadableStream nor an async iterable");
+    }
+    const iterator = (body as AsyncIterable<Uint8Array>)[Symbol.asyncIterator]();
+    return {
+        read: async () => {
+            const result = await iterator.next();
+            return result.done ? { done: true, value: undefined } : { done: false, value: result.value };
+        },
+        cancel: () => destroy(),
+        closed: Promise.resolve(),
+    };
+}
+
+/** Frees a body that will not be read, of either kind. */
+function discard(body: ResponseBody): void {
+    try {
+        if (body !== undefined && body !== null && typeof (body as ReadableStream).cancel === "function") {
+            void (body as ReadableStream).cancel().catch(() => {});
+        } else {
+            (body as { destroy?: () => void } | undefined)?.destroy?.();
+        }
+    } catch {
+        // Freeing the connection is best effort; the error to report is the caller's.
+    }
+}
+
+/**
+ * Checks that a success response is an event stream. A 2xx with another content type, or with no
+ * body (such as 204), is a `FishAudioError` with its status and headers (`requestId` and the trace
+ * id as on any API error); the body is cancelled at once, unread. An empty `200 text/event-stream`
+ * is a stream without events. Other statuses are handled as for `convert()`, before this.
+ */
+export function checkEventStream(body: ResponseBody, rawResponse: core.RawResponse): void {
     const type = rawResponse.headers.get("content-type") ?? "";
-    const ok = rawResponse.status >= 200 && rawResponse.status < 300 && rawResponse.status !== 204 && rawResponse.status !== 205;
-    if (ok && body !== undefined && type.split(";")[0]!.trim().toLowerCase() === "text/event-stream") {
+    if (rawResponse.status < 200 || rawResponse.status >= 300) {
         return;
     }
-    let excerpt = "";
-    if (body !== undefined) {
-        const reader = body.getReader();
-        try {
-            const first = await reader.read();
-            if (!first.done) {
-                excerpt = new TextDecoder().decode(first.value.subarray(0, 200));
-            }
-        } catch {
-            // The start of the body is only for the message.
-        }
-        await reader.cancel().catch(() => {});
+    if (body !== undefined && body !== null && type.split(";")[0]!.trim().toLowerCase() === "text/event-stream") {
+        return;
     }
-    throw new FishAudioError({
-        message: `${ENDPOINT} answered ${rawResponse.status} with ${type === "" ? "no content type" : `content type ${type}`}, not an event stream.`,
-        statusCode: rawResponse.status,
-        body: excerpt,
+    discard(body);
+    const problem = body === undefined || body === null ? "no body" : type === "" ? "no content type" : `content type ${type}`;
+    throw withResponse(
+        new FishAudioError({ message: `${ENDPOINT} answered ${rawResponse.status} with ${problem}, not an event stream.` }),
+        rawResponse.status,
+        undefined,
         rawResponse,
-    });
+    );
 }
 
 type State = "open" | "done" | "closed" | "aborted" | "failed";
@@ -352,12 +396,14 @@ type State = "open" | "done" | "closed" | "aborted" | "failed";
 export class TTSTimestampStream implements AsyncIterableIterator<TTSTimestampEvent> {
     /** The response headers and status. */
     public readonly rawResponse: core.RawResponse;
-    readonly #reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+    readonly #reader: BodyReader | undefined;
     readonly #abortSignal: AbortSignal | undefined;
     readonly #onAbort = () => this.#stop("aborted");
     readonly #decoder = new SSEDecoder();
     readonly #timeline = new Timeline();
+    /** Events received and not yet read, from `#head` on: no `shift()`, which is slow on a long queue. */
     #queue: ServerSentEvent[] = [];
+    #head = 0;
     #eof = false;
     #state: State = "open";
     #started = false;
@@ -365,9 +411,13 @@ export class TTSTimestampStream implements AsyncIterableIterator<TTSTimestampEve
     #turn: Promise<unknown> = Promise.resolve();
 
     /** @internal Made by `textToSpeech.streamWithTimestamps()`. */
-    constructor(body: ReadableStream<Uint8Array> | undefined, rawResponse: core.RawResponse, abortSignal?: AbortSignal) {
+    constructor(body: ResponseBody, rawResponse: core.RawResponse, abortSignal?: AbortSignal) {
         this.rawResponse = rawResponse;
-        this.#reader = body?.getReader();
+        try {
+            this.#reader = readerOf(body);
+        } catch (cause) {
+            throw this.#misuse(`${ENDPOINT} gave a response body the SDK cannot read`, cause);
+        }
         this.#abortSignal = abortSignal;
         if (abortSignal?.aborted) {
             this.#stop("aborted");
@@ -392,7 +442,7 @@ export class TTSTimestampStream implements AsyncIterableIterator<TTSTimestampEve
     /** The next event. Calls made at the same time get the events in order. Refused once `collect()` was called. */
     public next(): Promise<IteratorResult<TTSTimestampEvent, undefined>> {
         if (this.#collecting) {
-            return Promise.reject(new Error("next() cannot be used once collect() was called: collect() is then the only reader of the stream."));
+            return Promise.reject(this.#misuse("next() cannot be used once collect() was called: collect() is then the only reader of the stream."));
         }
         this.#started = true;
         return this.#inTurn(() => this.#nextEvent());
@@ -424,10 +474,10 @@ export class TTSTimestampStream implements AsyncIterableIterator<TTSTimestampEve
      */
     public async collect(): Promise<TTSTimestampResult> {
         if (this.#collecting) {
-            throw new Error("collect() was already called: it reads the whole stream, so call it once.");
+            throw this.#misuse("collect() was already called: it reads the whole stream, so call it once.");
         }
         if (this.#started) {
-            throw new Error(
+            throw this.#misuse(
                 "collect() must be called before iterating: events already read are no longer available. Join event.audio yourself and read stream.segments.",
             );
         }
@@ -439,6 +489,9 @@ export class TTSTimestampStream implements AsyncIterableIterator<TTSTimestampEve
                 break;
             }
             parts.push(result.value.audio);
+        }
+        if (this.#abortSignal?.aborted) {
+            throw this.#abortSignal.reason; // also when a listener kept the SDK from hearing it
         }
         if (this.#state !== "done") {
             throw this.#error("closed", "The text-to-speech stream was closed before its end; the audio is incomplete.");
@@ -461,15 +514,17 @@ export class TTSTimestampStream implements AsyncIterableIterator<TTSTimestampEve
 
     async #nextEvent(): Promise<IteratorResult<TTSTimestampEvent, undefined>> {
         while (true) {
-            if (this.#state === "aborted" && this.#abortSignal?.aborted) {
+            // Read the signal itself: a listener before ours can stop the abort event.
+            if (this.#abortSignal?.aborted && (this.#state === "open" || this.#state === "aborted")) {
+                this.#stop("aborted");
                 this.#state = "failed";
                 throw this.#abortSignal.reason;
             }
             if (this.#state !== "open") {
                 return { done: true, value: undefined };
             }
-            const sse = this.#queue.shift();
-            if (sse !== undefined) {
+            if (this.#head < this.#queue.length) {
+                const sse = this.#queue[this.#head++]!;
                 if (sse.event === "error") {
                     throw this.#fail(this.#error("server_error", `Text-to-speech stream failed: ${sse.data}`));
                 }
@@ -481,6 +536,9 @@ export class TTSTimestampStream implements AsyncIterableIterator<TTSTimestampEve
                     event = parseTimestampEvent(sse.data);
                 } catch (cause) {
                     throw this.#fail(this.#error("malformed_event", `Unexpected event in text-to-speech stream: ${sse.data.slice(0, 200)}`, cause));
+                }
+                if (this.#abortSignal?.aborted) {
+                    continue; // aborted while the event was decoded: it is not delivered
                 }
                 this.#timeline.add(event);
                 return { done: false, value: event };
@@ -513,7 +571,9 @@ export class TTSTimestampStream implements AsyncIterableIterator<TTSTimestampEve
             if (chunk.done) {
                 this.#eof = true;
             } else {
-                this.#queue.push(...this.#decoder.feed(chunk.value));
+                // The previous chunk's events are all read here, so the queue is replaced, not grown.
+                this.#queue = this.#decoder.feed(chunk.value);
+                this.#head = 0;
             }
         }
     }
@@ -525,12 +585,22 @@ export class TTSTimestampStream implements AsyncIterableIterator<TTSTimestampEve
         }
         this.#state = state;
         this.#queue = [];
+        this.#head = 0;
         this.#abortSignal?.removeEventListener("abort", this.#onAbort);
-        this.#reader?.cancel(state === "aborted" ? this.#abortSignal?.reason : undefined).catch(() => {});
+        this.#reader?.cancel(state === "aborted" ? this.#abortSignal?.reason : undefined);
     }
 
     #fail(error: unknown): unknown {
         this.#stop("failed");
+        return error;
+    }
+
+    /** An error of the caller's use of the stream, with the response headers. */
+    #misuse(message: string, cause?: unknown): FishAudioError {
+        const error = new FishAudioError({ message, rawResponse: this.rawResponse });
+        if (cause !== undefined) {
+            error.cause = cause;
+        }
         return error;
     }
 
