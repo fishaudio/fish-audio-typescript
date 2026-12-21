@@ -35,6 +35,47 @@ async function formFields(form: FormData): Promise<Record<string, string>> {
     return fields;
 }
 
+/**
+ * The methods whose request is all query: each is called with one more,
+ * undeclared field, which must stay out of the URL (`Operation.queryFields`).
+ */
+const QUERY_ONLY = [
+    "agents.list",
+    "agents.versions.list",
+    "agents.deployments.list",
+    "agents.tools.list",
+    "agents.knowledge.sources.list",
+    "agents.knowledge.folders.list",
+    "agents.tests.list",
+    "agents.tests.settings.get",
+    "agents.tests.folders.list",
+    "agents.tests.batches.list",
+    "agents.tests.batches.get",
+    "agents.tests.runs.list",
+    "agents.phone_numbers.available.list",
+    "agents.phone_numbers.list",
+    "agents.integrations.connections.list",
+    "agents.sessions.list",
+    "agents.sessions.get",
+    "agents.campaigns.list",
+    "agents.campaigns.contacts.list",
+    "agents.do_not_call.list",
+    "agents.do_not_call.delete",
+];
+
+/**
+ * The methods whose request is query and body: the undeclared field stays out
+ * of the URL and goes in the body, as `const { workspace_id, ...body } = request` sent it.
+ */
+const QUERY_AND_BODY = ["agents.tests.settings.update", "agents.do_not_call.add", "agents.do_not_call.remove"];
+
+it("every query-bearing method has a fixture", () => {
+    const names = new Set(fixtures.map((fixture) => fixture.name));
+    expect([...QUERY_ONLY, ...QUERY_AND_BODY].filter((name) => !names.has(name))).toEqual([]);
+    expect(QUERY_ONLY).toHaveLength(21);
+    expect(QUERY_AND_BODY).toHaveLength(3);
+});
+
 afterEach(() => {
     vi.unstubAllGlobals();
 });
@@ -45,7 +86,15 @@ it.each(fixtures.map((fixture) => [fixture.name, fixture] as const))("%s sends w
     const fetchMock = vi.fn<typeof fetch>(async () => new Response(reply, { status: response.status }));
     vi.stubGlobal("fetch", fetchMock);
 
-    const request = { ...fixture.arguments };
+    const request: Record<string, unknown> = { ...fixture.arguments };
+    let wanted: Fixture["request"] = expected;
+    if (QUERY_ONLY.includes(fixture.name)) {
+        request.not_a_query_field = "must not be sent";
+    }
+    if (QUERY_AND_BODY.includes(fixture.name)) {
+        request.not_a_query_field = "sent in the body";
+        wanted = { ...expected, json: { ...(expected.json as object), not_a_query_field: "sent in the body" } };
+    }
     for (const [name, value] of Object.entries(expected.form ?? {})) {
         if (value.startsWith("content of ")) {
             request[name] = new File([value], "file.txt");
@@ -65,7 +114,7 @@ it.each(fixtures.map((fixture) => [fixture.name, fixture] as const))("%s sends w
         query: Object.fromEntries(url.searchParams),
         ...(typeof body === "string" ? { json: JSON.parse(body) } : {}),
         ...(body instanceof FormData ? { form: await formFields(body) } : {}),
-    }).toEqual(expected);
+    }).toEqual(wanted);
 
     if (typeof response.body === "object" && response.items) {
         expect(result).toMatchObject({ items: response.body[response.items] });

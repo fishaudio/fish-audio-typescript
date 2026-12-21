@@ -14,6 +14,7 @@ import { lostNote } from "./lostConnection.js";
 import { ResponsePromise, type RawResponse, type WithBody, type WithRawResponse } from "./response.js";
 import { encodeUpload } from "./upload.js";
 import type {
+    FormOnly,
     HeaderValues,
     HttpClientOptions,
     IdempotentRequestOptions,
@@ -97,7 +98,7 @@ export class HttpClient {
         if (!Array.isArray(data[itemsKey])) {
             throw unexpected(operation, `no list in "${itemsKey}"`, rawResponse, data);
         }
-        const { cursor: firstCursor } = { ...operation.query, ...options.queryParams } as { cursor?: unknown };
+        const { cursor: firstCursor } = { ...queryOf(operation), ...options.queryParams } as { cursor?: unknown };
         const page = new Page<Item>(data, itemsKey, firstCursor, async (cursor) => {
             // `cursor` and `page` exclude each other.
             const queryParams = { ...options.queryParams, cursor, page: undefined };
@@ -181,7 +182,7 @@ export class HttpClient {
             (source) => (source === undefined ? undefined : { ...source }),
         );
         const pairs: string[] = [];
-        for (const [name, value] of Object.entries({ ...operation.query, ...options.queryParams })) {
+        for (const [name, value] of Object.entries({ ...queryOf(operation), ...options.queryParams })) {
             appendQuery(pairs, name, value);
         }
         const body = operation.upload !== undefined ? await encodeUploadBody(operation, options) : encodeBody(operation, options);
@@ -624,7 +625,10 @@ function mergeHeaders(...sources: (HeaderValues | undefined)[]): Map<string, Sup
  * and a call that sends no body ignore it, `null` counts as not given, and a JSON
  * body that is not an object, such as an array, is sent unchanged.
  */
-function encodeBody({ method, body, form, raw }: Operation, options: BodyFieldOptions): string | FormData | Uint8Array | undefined {
+function encodeBody({ method, path, body, form: given, raw, only }: Operation, options: BodyFieldOptions): string | FormData | Uint8Array | undefined {
+    // A method with `only` checks its own fields, also when no request is given;
+    // the extra body fields are merged in afterwards, unchecked, as for every call.
+    const form = only === undefined ? given : checkOnly(`${method} ${path}`, only, { ...given });
     if (body !== undefined && form !== undefined) {
         throw new FishAudioError({ message: "Pass body (sent as JSON) or form (sent as multipart/form-data), not both." });
     }
@@ -701,6 +705,59 @@ async function encodeUploadBody(operation: Operation, options: BodyFieldOptions)
         setFormFields(data, extra);
     }
     return data;
+}
+
+/**
+ * The query of an operation. With `queryFields`, the query holds the declared
+ * names of the request's own enumerable properties, in the caller's order
+ * (`undefined` and `null` give none, as a spread does). Read inside the
+ * asynchronous call, so a getter that throws rejects its promise; a list reads
+ * the request again for its first cursor.
+ */
+function queryOf({ query, queryFields }: Operation): object | undefined {
+    if (queryFields === undefined) {
+        return query;
+    }
+    const given: Record<string, unknown> = { ...query };
+    return Object.fromEntries(Object.entries(given).filter(([name]) => queryFields.includes(name)));
+}
+
+/** The method that passes `Operation.only`, and where its refused fields belong instead, by operation, for the message. */
+const ONLY_CALLS: Readonly<Record<string, readonly [string, string]>> = {
+    "POST /v1/agent/knowledge-sources": ["createFromUrl", "to upload a file use create"],
+};
+
+/**
+ * The fields of a form whose method passes `only`, as the call gives them
+ * (`{}` when it gives no request): throws when a required field is missing or
+ * blank, a refused field is given, or any field is a file, before any attempt.
+ * The form is built from what is left: the fields the call gives, without the
+ * refused ones. The extra body fields are not checked: as on every other call,
+ * a caller who overrides fields owns the result.
+ */
+function checkOnly(operation: string, only: FormOnly, fields: Record<string, unknown>): Record<string, unknown> {
+    const [name, instead] = Object.prototype.hasOwnProperty.call(ONLY_CALLS, operation)
+        ? (ONLY_CALLS[operation] as readonly [string, string])
+        : ["This call", ""];
+    const advice = instead === "" ? "" : `; ${instead}`;
+    for (const field of only.require ?? []) {
+        const value = Object.prototype.hasOwnProperty.call(fields, field) ? fields[field] : undefined;
+        if (value == null || (typeof value === "string" && value.trim() === "")) {
+            throw new FishAudioError({ message: `${field} is required and cannot be blank` });
+        }
+    }
+    for (const field of only.refuse ?? []) {
+        if (fields[field] !== undefined) {
+            throw new FishAudioError({ message: `${name} takes no ${field}${advice}` });
+        }
+    }
+    for (const [field, value] of Object.entries(fields)) {
+        if (value instanceof Blob || ArrayBuffer.isView(value) || value instanceof ArrayBuffer) {
+            throw new FishAudioError({ message: `${name} takes no file in ${field}${advice}` });
+        }
+    }
+    const refused = new Set(only.refuse ?? []);
+    return Object.fromEntries(Object.entries(fields).filter(([field]) => !refused.has(field)));
 }
 
 function encodeForm(fields: Record<string, unknown>): FormData {

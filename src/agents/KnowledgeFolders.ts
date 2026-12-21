@@ -28,6 +28,7 @@ export class KnowledgeFolders {
                 method: "GET",
                 path: "/v1/agent/knowledge-folders",
                 query: request,
+                queryFields: ["cursor", "page", "include_total", "page_size"],
                 retry: "read",
             },
             "folders",

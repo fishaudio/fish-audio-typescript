@@ -144,7 +144,7 @@ export interface AgentConfig {
     agent_id: string;
     /** Opaque content hash of this configuration as stored. On a draft it is the config_hash the next publish gives the version, so it equals the live version's config_hash when nothing is unpublished. Pass it to Publish Agent as expected_config_hash. */
     config_hash: string;
-    /** What runs the agent's voice calls. pipeline, the default, chains the agent's speech recognition (asr), language model (llm) and speech model (voice.engine). realtime (preview) puts Fish Audio's realtime voice model, realtime-1-mini, on the call. One model listens, takes turns, writes the replies and speaks them in the agent's voice (voice.voice_id), with the agent's prompt and tools. Under realtime the agent keeps its llm, asr, voice.engine, voice.tts_model and turn-taking settings. They do not act on a realtime call and run the agent's text conversations, its tests and the calls the realtime model does not take. It runs sessions in every language. A call it cannot take runs as pipeline with the agent's text-to-speech model. Knowledge base documents are not used on realtime calls. */
+    /** What runs the agent's voice calls. pipeline, the default, chains the agent's speech recognition (asr), language model (llm) and speech model (voice.engine). realtime puts Fish Audio's realtime voice model, realtime-1-mini, on the call. One model listens, takes turns, writes the replies and speaks them in the agent's voice (voice.voice_id), with the agent's prompt and tools. Under realtime the agent keeps its llm, asr, voice.engine, voice.tts_model and turn-taking settings. They do not act on a realtime call and run the agent's text conversations, its tests and the calls the realtime model does not take. It runs sessions in every language. A call it cannot take runs as pipeline with the agent's text-to-speech model. Knowledge base documents are not used on realtime calls. */
     mode?: OpenEnum<"pipeline" | "realtime"> | undefined;
     prompt: AgentPromptConfigView;
     voice: AgentVoiceConfig;
@@ -162,7 +162,7 @@ export interface AgentConfig {
 }
 
 export interface AgentConfigPatch {
-    /** What runs the agent's voice calls. pipeline, the default, chains the agent's speech recognition (asr), language model (llm) and speech model (voice.engine). realtime (preview) puts Fish Audio's realtime voice model, realtime-1-mini, on the call. One model listens, takes turns, writes the replies and speaks them in the agent's voice (voice.voice_id), with the agent's prompt and tools. Under realtime the agent keeps its llm, asr, voice.engine, voice.tts_model and turn-taking settings. They do not act on a realtime call and run the agent's text conversations, its tests and the calls the realtime model does not take. It runs sessions in every language. A call it cannot take runs as pipeline with the agent's text-to-speech model. Knowledge base documents are not used on realtime calls. */
+    /** What runs the agent's voice calls. pipeline, the default, chains the agent's speech recognition (asr), language model (llm) and speech model (voice.engine). realtime puts Fish Audio's realtime voice model, realtime-1-mini, on the call. One model listens, takes turns, writes the replies and speaks them in the agent's voice (voice.voice_id), with the agent's prompt and tools. Under realtime the agent keeps its llm, asr, voice.engine, voice.tts_model and turn-taking settings. They do not act on a realtime call and run the agent's text conversations, its tests and the calls the realtime model does not take. It runs sessions in every language. A call it cannot take runs as pipeline with the agent's text-to-speech model. Knowledge base documents are not used on realtime calls. */
     mode?: OpenEnum<"pipeline" | "realtime"> | null | undefined;
     prompt?: AgentPromptPatch | null | undefined;
     voice?: AgentVoicePatch | null | undefined;
@@ -313,6 +313,48 @@ export interface AgentCustomLLMTestResult {
     reason?: OpenEnum<"dns_failed" | "connection_refused" | "connection_reset" | "tls_failed" | "address_not_allowed" | "not_event_stream" | "stream_incomplete" | "empty_reply" | "refused" | "unknown"> | null | undefined;
 }
 
+/** An agent's data retention setting together with the team policy that bounds it. */
+export interface AgentDataRetention {
+    /** The agent ID. */
+    agent_id: string;
+    /** The agent's configured retention in hours. Null follows the team default. 0 deletes session content right after each call. */
+    hours: number | null;
+    /** The retention in hours applied to new sessions after enforcing the team policy. Null means content is kept indefinitely. */
+    effective_hours: number | null;
+    /** The team policy that determines defaults and allowed bounds. */
+    policy: AgentDataRetentionPolicy;
+}
+
+/** The team policy bounding how long an agent may keep session content. */
+export interface AgentDataRetentionPolicy {
+    /** Whether the team has Zero Data Retention enabled. */
+    zero_data_retention: boolean;
+    /** The team's default retention in hours when an agent leaves `hours` as null. Null means content is kept indefinitely. */
+    default_hours: number | null;
+    /** Shortest retention in hours an agent may choose. 0 deletes session content right after each call. */
+    min_hours: number;
+    /** Longest retention in hours an agent may choose under the team's current policy. */
+    max_hours: number;
+}
+
+export interface AgentDataRetentionUpdatePayload {
+    /** Data retention duration in integer hours, bounded by `policy.min_hours` and `policy.max_hours`. Pass `0` to delete session content right after each call, or `null` to reset the agent to the team default. */
+    hours: number | null;
+}
+
+export interface AgentDataRetentionUpdateResult {
+    /** The agent ID. */
+    agent_id: string;
+    /** The agent's configured retention in hours. Null follows the team default. 0 deletes session content right after each call. */
+    hours: number | null;
+    /** The retention in hours applied to new sessions after enforcing the team policy. Null means content is kept indefinitely. */
+    effective_hours: number | null;
+    /** The team policy that determines defaults and allowed bounds. */
+    policy: AgentDataRetentionPolicy;
+    /** Number of existing unpurged sessions whose retention this change shortened. Their content is deleted once the new period has passed since each call ended. */
+    rescheduled_sessions?: number | undefined;
+}
+
 /** One change of the live version. */
 export interface AgentDeployment {
     deployment_id: string;
@@ -342,7 +384,7 @@ export interface AgentDisclosureConfig {
     mode?: OpenEnum<"off" | "text" | "audio"> | undefined;
     /** With `mode` `text`, the words the agent says. With `mode` `audio`, what the clip says, which is what the transcript shows. Takes `{{variables}}` like `first_message`. Required when `mode` is `text` or `audio`. Up to 2,000 characters. */
     text?: string | undefined;
-    /** `text` mode: the voice the notice is said in. A Voice Library voice or one of your clones by id, or one of the live3 speech model's own voices by its lowercase name (clara, nora, owen, marco, milo, jonah, harper, patricia, maddie, ethan, tyler, brianna), whatever `voice.engine` is: the notice is then said in that voice's Voice Library counterpart. `null` (default): the agent's voice. */
+    /** `text` mode: the voice the notice is said in. A Voice Library voice or one of your clones by id, or one of the live3 speech model's own voices by its lowercase name (clara, nora, owen, marco, milo, jonah, harper, patricia, maddie, ethan, tyler, brianna), whatever `voice.engine` is: the notice is then said in that voice's Voice Library counterpart. `null` (default): the agent's voice. An id your workspace cannot use is rejected with 422, as `voice.voice_id` is, when the notice starts to use it. */
     voice_id?: string | null | undefined;
     /** `text` mode: speaking rate of the notice, 0.5 to 2.0. It takes the place of `voice.speed` for the notice, it does not multiply it. `null` (default): `voice.speed`. */
     speed?: number | null | undefined;
@@ -355,7 +397,7 @@ export interface AgentDisclosurePatch {
     mode?: OpenEnum<"off" | "text" | "audio"> | null | undefined;
     /** With `mode` `text`, the words the agent says. With `mode` `audio`, what the clip says, which is what the transcript shows. Takes `{{variables}}` like `first_message`. Required when `mode` is `text` or `audio`. Up to 2,000 characters. */
     text?: string | null | undefined;
-    /** `text` mode: the voice the notice is said in. A Voice Library voice or one of your clones by id, or one of the live3 speech model's own voices by its lowercase name (clara, nora, owen, marco, milo, jonah, harper, patricia, maddie, ethan, tyler, brianna), whatever `voice.engine` is: the notice is then said in that voice's Voice Library counterpart. `null` (default): the agent's voice. */
+    /** `text` mode: the voice the notice is said in. A Voice Library voice or one of your clones by id, or one of the live3 speech model's own voices by its lowercase name (clara, nora, owen, marco, milo, jonah, harper, patricia, maddie, ethan, tyler, brianna), whatever `voice.engine` is: the notice is then said in that voice's Voice Library counterpart. `null` (default): the agent's voice. An id your workspace cannot use is rejected with 422, as `voice.voice_id` is, when the notice starts to use it. */
     voice_id?: string | null | undefined;
     /** `text` mode: speaking rate of the notice, 0.5 to 2.0. It takes the place of `voice.speed` for the notice, it does not multiply it. `null` (default): `voice.speed`. */
     speed?: number | null | undefined;
@@ -523,10 +565,12 @@ export interface AgentKnowledgeSourceSnapshot {
     knowledge_source_id: string;
     name?: string | undefined;
     file_name?: string | undefined;
-    /** The revision this config pins. On the draft it is the source's current revision as of the last save; on a published version it is the revision frozen at publish time, which is the one live calls retrieve from. */
+    /** The revision this config pins. On the draft it is the source's current revision as of the last save; on a published version it is the revision frozen at publish time. */
     revision_number?: number | undefined;
     chunk_count?: number | undefined;
     size_bytes?: number | undefined;
+    /** True for a source imported from a web page whose `refresh_frequency` was `daily` or `weekly` when this config was saved. Sessions of this config then use the source's newest revision, not `revision_number`: a page that was refreshed needs no publish. A session keeps the revision it started with. Turning the automatic refresh on or off is a change to the draft like any other, and reaches live sessions with the next publish. */
+    follows_latest?: boolean | undefined;
 }
 
 export interface AgentLLMConfigRedacted {
@@ -1184,7 +1228,7 @@ export interface AgentSessionOverridesPayload {
     first_message_interruptible?: boolean | null | undefined;
     /** Limited to 64000 tokens (o200k_base), 32000 when `llm.model` is `google/gemma-4-26b-a4b-it`, 32000 on `realtime-1-mini` when `mode` is `realtime` (the agent's), same budget as the configured prompt it replaces. */
     system_prompt?: string | null | undefined;
-    /** The voice this session speaks instead of the agent's: a Voice Library voice or one of your clones by id, or one of the live3 speech model's own voices by its lowercase name (clara, nora, ...). A name on a session that runs on Fish TTS speaks the Voice Library counterpart of that voice. */
+    /** The voice this session speaks instead of the agent's: a Voice Library voice or one of your clones by id, or one of the live3 speech model's own voices by its lowercase name (clara, nora, ...). A name on a session that runs on Fish TTS speaks the Voice Library counterpart of that voice. An id the agent's workspace cannot use (not in the Voice Library, private to another workspace, taken down, or not a trained text-to-speech voice) is rejected with 422 `voice_unavailable`. */
     voice_id?: string | null | undefined;
     language?: OpenEnum<"en" | "ja" | "zh" | "ko" | "es" | "fr" | "de" | "pt" | "it" | "nl" | "ar" | "hi" | "id" | "tr" | "ru" | "bg" | "sr" | "hr" | "cs" | "sk" | "pl" | "uk" | "ro" | "hu" | "el" | "sv" | "da" | "no" | "fi" | "et" | "lv" | "lt" | "ca" | "he" | "fa" | "ur" | "kk" | "ka" | "hy" | "bn" | "ta" | "te" | "kn" | "mr" | "gu" | "pa" | "ne" | "th" | "vi" | "ms" | "tl" | "af"> | null | undefined;
     asr?: AgentSessionAsrOverridesPayload | null | undefined;
@@ -2398,7 +2442,7 @@ export interface AgentVersionUpdatePayload {
  * sentence buffering switch, live-3 playout and live-3 self-ASR model.
  */
 export interface AgentVoiceConfig {
-    /** The agent's voice: a Voice Library voice or one of your clones by id, or with engine live3 one of the speech model's own voices by its lowercase name (clara, nora, owen, marco, milo, jonah, harper, patricia, and for the DT situation maddie, ethan, tyler, brianna). A name is rejected while the engine is fish_tts. When a session of an agent on one of the names runs on Fish TTS (a language other than English, or the speech model unavailable), it speaks a Voice Library counterpart of that voice. */
+    /** The agent's voice: a Voice Library voice or one of your clones by id, or with engine live3 one of the speech model's own voices by its lowercase name (clara, nora, owen, marco, milo, jonah, harper, patricia, and for the DT situation maddie, ethan, tyler, brianna). A name is rejected while the engine is fish_tts. When a session of an agent on one of the names runs on Fish TTS (a language other than English, or the speech model unavailable), it speaks a Voice Library counterpart of that voice. An id your workspace cannot use is rejected with 422 when it is set: one that is not in the Voice Library, is private to another workspace, was taken down, or is not a trained text-to-speech voice. */
     voice_id: string;
     speaking_language?: OpenEnum<"en" | "ja" | "zh" | "ko" | "es" | "fr" | "de" | "pt" | "it" | "nl" | "ar" | "hi" | "id" | "tr" | "ru" | "bg" | "sr" | "hr" | "cs" | "sk" | "pl" | "uk" | "ro" | "hu" | "el" | "sv" | "da" | "no" | "fi" | "et" | "lv" | "lt" | "ca" | "he" | "fa" | "ur" | "kk" | "ka" | "hy" | "bn" | "ta" | "te" | "kn" | "mr" | "gu" | "pa" | "ne" | "th" | "vi" | "ms" | "tl" | "af"> | undefined;
     expressive?: boolean | undefined;
@@ -2416,7 +2460,7 @@ export interface AgentVoiceConfig {
 }
 
 export interface AgentVoicePatch {
-    /** The agent's voice: a Voice Library voice or one of your clones by id, or with engine live3 one of the speech model's own voices by its lowercase name (clara, nora, owen, marco, milo, jonah, harper, patricia, and for the DT situation maddie, ethan, tyler, brianna). A name is rejected while the engine is fish_tts. When a session of an agent on one of the names runs on Fish TTS (a language other than English, or the speech model unavailable), it speaks a Voice Library counterpart of that voice. */
+    /** The agent's voice: a Voice Library voice or one of your clones by id, or with engine live3 one of the speech model's own voices by its lowercase name (clara, nora, owen, marco, milo, jonah, harper, patricia, and for the DT situation maddie, ethan, tyler, brianna). A name is rejected while the engine is fish_tts. When a session of an agent on one of the names runs on Fish TTS (a language other than English, or the speech model unavailable), it speaks a Voice Library counterpart of that voice. An id your workspace cannot use is rejected with 422 when it is set: one that is not in the Voice Library, is private to another workspace, was taken down, or is not a trained text-to-speech voice. */
     voice_id?: string | null | undefined;
     speaking_language?: OpenEnum<"en" | "ja" | "zh" | "ko" | "es" | "fr" | "de" | "pt" | "it" | "nl" | "ar" | "hi" | "id" | "tr" | "ru" | "bg" | "sr" | "hr" | "cs" | "sk" | "pl" | "uk" | "ro" | "hu" | "el" | "sv" | "da" | "no" | "fi" | "et" | "lv" | "lt" | "ca" | "he" | "fa" | "ur" | "kk" | "ka" | "hy" | "bn" | "ta" | "te" | "kn" | "mr" | "gu" | "pa" | "ne" | "th" | "vi" | "ms" | "tl" | "af"> | null | undefined;
     expressive?: boolean | null | undefined;
@@ -2628,7 +2672,7 @@ export interface Campaign {
     /** Stopped only: `manual` or `end_at_reached`. */
     stop_reason?: string | null | undefined;
     counts: CampaignCounts;
-    /** Running with no call under way: the call the campaign waits for, the earliest one of the contacts still to call. Null when a contact is due now. Only the list and the read of one campaign work it out. */
+    /** Running with no call under way (or draft with contacts on read and update): the earliest call the campaign waits for. Null when a contact is due now. */
     next_call?: CampaignNextCall | null | undefined;
     started_at: string | null;
     finished_at: string | null;
@@ -2658,6 +2702,8 @@ export interface CampaignContact {
     dynamic_variables: Record<string, string | number | boolean>;
     metadata: Record<string, unknown>;
     timezone: string | null;
+    /** The IANA time zone(s) this contact's calling hours are read on. */
+    resolved_timezone?: string | null | undefined;
     start_at: string | null;
     status: OpenEnum<"pending" | "in_progress" | "reached" | "not_reached" | "do_not_call" | "invalid" | "removed" | "canceled">;
     attempt_count: number;
@@ -2705,6 +2751,8 @@ export interface CampaignContactSummary {
     dynamic_variables: Record<string, string | number | boolean>;
     metadata: Record<string, unknown>;
     timezone: string | null;
+    /** The IANA time zone(s) this contact's calling hours are read on. */
+    resolved_timezone?: string | null | undefined;
     start_at: string | null;
     status: OpenEnum<"pending" | "in_progress" | "reached" | "not_reached" | "do_not_call" | "invalid" | "removed" | "canceled">;
     attempt_count: number;
@@ -2761,6 +2809,10 @@ export interface CampaignNextCall {
     at: string;
     /** The contact asked to be called back. */
     callback: boolean;
+    /** Why the next call waits: `calling_hours`, `redial`, `callback` or `scheduled`. */
+    reason?: OpenEnum<"calling_hours" | "redial" | "callback" | "scheduled"> | null | undefined;
+    /** The IANA time zone(s) that govern the next call's calling hours. */
+    timezone?: string | null | undefined;
 }
 
 export interface CampaignRetry {
@@ -3079,6 +3131,16 @@ export interface KnowledgeSource {
     chunk_count: number;
     /** Increments every time the content is replaced. Drafts always use the newest revision; published versions pin the revision current at publish time. */
     revision_number: number;
+    /** The web page this source was imported from; null for a source made from an uploaded file. Its text is what the page held when it was last read, and agents.knowledge.sources.refresh reads it again. */
+    source_url?: string | null | undefined;
+    /** When the web page at `source_url` was last read, whether or not its text had changed. Null for a source made from a file. */
+    last_fetched_at?: string | null | undefined;
+    /** How often the web page at `source_url` is read again by itself. `off` (the default) reads it only when agents.knowledge.sources.refresh is called. While it is `daily` or `weekly`, sessions use the source's newest text without the agent being published again: see `knowledge_base.knowledge_sources[].follows_latest` on the agent config. Always `off` for a source made from a file. */
+    refresh_frequency?: OpenEnum<"off" | "daily" | "weekly"> | undefined;
+    /** When the page is read next by the automatic refresh. Null while `refresh_frequency` is `off`, and while the refresh is paused after five failed reads in a row (`refresh_error` then says why). Refreshing by hand, or setting `refresh_frequency` again, resumes it. */
+    next_refresh_at?: string | null | undefined;
+    /** Why the last automatic read of the page did not replace the source's text, which stays what it was. Null after a read that worked. */
+    refresh_error?: string | null | undefined;
     created_at: string;
     updated_at: string;
     /** The full current text content. */
@@ -3097,11 +3159,36 @@ export interface KnowledgeSourceSummary {
     chunk_count: number;
     /** Increments every time the content is replaced. Drafts always use the newest revision; published versions pin the revision current at publish time. */
     revision_number: number;
+    /** The web page this source was imported from; null for a source made from an uploaded file. Its text is what the page held when it was last read, and agents.knowledge.sources.refresh reads it again. */
+    source_url?: string | null | undefined;
+    /** When the web page at `source_url` was last read, whether or not its text had changed. Null for a source made from a file. */
+    last_fetched_at?: string | null | undefined;
+    /** How often the web page at `source_url` is read again by itself. `off` (the default) reads it only when agents.knowledge.sources.refresh is called. While it is `daily` or `weekly`, sessions use the source's newest text without the agent being published again: see `knowledge_base.knowledge_sources[].follows_latest` on the agent config. Always `off` for a source made from a file. */
+    refresh_frequency?: OpenEnum<"off" | "daily" | "weekly"> | undefined;
+    /** When the page is read next by the automatic refresh. Null while `refresh_frequency` is `off`, and while the refresh is paused after five failed reads in a row (`refresh_error` then says why). Refreshing by hand, or setting `refresh_frequency` again, resumes it. */
+    next_refresh_at?: string | null | undefined;
+    /** Why the last automatic read of the page did not replace the source's text, which stays what it was. Null after a read that worked. */
+    refresh_error?: string | null | undefined;
     created_at: string;
     updated_at: string;
 }
 
+export interface KnowledgeSourcesCreateFromUrlParams {
+    /** The address of a public web page to import. The page is fetched once, now, and its text is stored as the source's content: headings, lists and tables are kept, scripts are not run. An address without a scheme is read as https. 400 with the reason when the page cannot be imported: it cannot be reached, needs a sign-in, is not a web page, its robots.txt does not allow `FishAudioBot`, it has almost no text without JavaScript, or its text is over 1 MB. */
+    url: string;
+    /** How often the web page is read again by itself: `off` (the default), `daily` or `weekly`. Only for a source imported with `url`; any value but `off` with a file returns 400. While it is `daily` or `weekly`, sessions use the source's newest text without the agent being published again. */
+    refresh_frequency?: string | undefined;
+    name?: string | undefined;
+    description?: string | undefined;
+    /** If you pass `agent_id`, passing a folder ID returns 400. Omit `folder_id`, pass `root`, or pass an empty string to leave the source outside any folder. For a shared source, you can pass a folder ID from your default workspace. If the folder does not exist there, the request returns 404. */
+    folder_id?: string | undefined;
+    /** Create the source as a private knowledge source of this agent, in the agent's own workspace: it is appended to the agent's draft `knowledge_base.knowledge_source_ids` and the draft's `knowledge_base.enabled` is turned on. It reaches the live agent only after the next publish. 404 if the agent does not exist in your team; 400 if the draft already holds the maximum of 100 knowledge sources (nothing is created). Omit it to create a shared knowledge source in your default workspace. */
+    agent_id?: string | undefined;
+    source?: never | undefined;
+}
+
 export interface KnowledgeSourcesCreateParams {
+    /** The file to import: plain text or Markdown, UTF-8, up to 1 MB. */
     source: File;
     name?: string | undefined;
     description?: string | undefined;
@@ -3127,6 +3214,8 @@ export interface KnowledgeSourcesUpdateParams {
     source?: File | undefined;
     name?: string | undefined;
     description?: string | undefined;
+    /** Change how often the web page is read again by itself: `off`, `daily` or `weekly`. The next read is counted from now, and a refresh that was paused after failed reads starts again. Omit to leave it as it is. Any value but `off` for a source made from a file returns 400. */
+    refresh_frequency?: string | undefined;
     /** Move the source into this knowledge folder, which must be in the source's own workspace. `root` (or an empty value) takes it out of its folder; omit to leave it where it is. Moving never creates a new revision. 404 if the folder does not exist there. A private knowledge source cannot be moved into a folder (400); `root` is accepted. */
     folder_id?: string | undefined;
 }
@@ -3522,7 +3611,7 @@ export interface SystemToolsPatch {
  * sets are present.
  */
 export interface TemplateConfig {
-    /** What runs the agent's voice calls. pipeline, the default, chains the agent's speech recognition (asr), language model (llm) and speech model (voice.engine). realtime (preview) puts Fish Audio's realtime voice model, realtime-1-mini, on the call. One model listens, takes turns, writes the replies and speaks them in the agent's voice (voice.voice_id), with the agent's prompt and tools. Under realtime the agent keeps its llm, asr, voice.engine, voice.tts_model and turn-taking settings. They do not act on a realtime call and run the agent's text conversations, its tests and the calls the realtime model does not take. It runs sessions in every language. A call it cannot take runs as pipeline with the agent's text-to-speech model. Knowledge base documents are not used on realtime calls. */
+    /** What runs the agent's voice calls. pipeline, the default, chains the agent's speech recognition (asr), language model (llm) and speech model (voice.engine). realtime puts Fish Audio's realtime voice model, realtime-1-mini, on the call. One model listens, takes turns, writes the replies and speaks them in the agent's voice (voice.voice_id), with the agent's prompt and tools. Under realtime the agent keeps its llm, asr, voice.engine, voice.tts_model and turn-taking settings. They do not act on a realtime call and run the agent's text conversations, its tests and the calls the realtime model does not take. It runs sessions in every language. A call it cannot take runs as pipeline with the agent's text-to-speech model. Knowledge base documents are not used on realtime calls. */
     mode?: OpenEnum<"pipeline" | "realtime"> | null | undefined;
     prompt?: AgentPromptPatch | null | undefined;
     voice?: AgentVoicePatch | null | undefined;

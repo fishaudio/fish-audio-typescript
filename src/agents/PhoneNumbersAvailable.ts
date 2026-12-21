@@ -22,6 +22,7 @@ export class PhoneNumbersAvailable {
                 method: "GET",
                 path: "/v1/agent/available-phone-numbers",
                 query: request,
+                queryFields: ["country_code", "area_code", "number_type", "provider"],
                 retry: "read",
             },
             "available_phone_numbers",

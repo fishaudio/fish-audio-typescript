@@ -44,6 +44,9 @@ export const AGENT_WRITE_NOTES: Readonly<Record<string, LostNote>> = {
     "POST /v1/agent/agents/{agent_id}/llm/custom/test": OTHER,
     "POST /v1/agent/agents/{agent_id}/publish": OTHER,
     "PATCH /v1/agent/agents/{agent_id}/config": UPDATE,
+    // Sent again it keeps the same setting, though the count of rescheduled
+    // sessions can differ (a repeat finds none left to shorten).
+    "PUT /v1/agent/agents/{agent_id}/data-retention": UPDATE,
     "PATCH /v1/agent/agents/{agent_id}/versions/{version_number}": UPDATE,
     "POST /v1/agent/agents/{agent_id}/versions/{version_number}/rollback": OTHER,
     "POST /v1/agent/phone-calls": KEYED,
@@ -57,8 +60,14 @@ export const AGENT_WRITE_NOTES: Readonly<Record<string, LostNote>> = {
     "PATCH /v1/agent/knowledge-folders/{folder_id}": UPDATE,
     "DELETE /v1/agent/knowledge-folders/{folder_id}": DELETE,
     "POST /v1/agent/knowledge-sources": create("knowledge source", "knowledge sources"),
+    // Sent again it gives the same source; when refresh_frequency is set, the
+    // repeat recalculates the next refresh from the repeat.
     "PATCH /v1/agent/knowledge-sources/{source_id}": UPDATE,
     "DELETE /v1/agent/knowledge-sources/{source_id}": DELETE,
+    // Refresh is not safe to repeat blindly: each one reads the page again, and
+    // a page that changed in between becomes a new revision, which configs that
+    // follow the newest revision pick up.
+    "POST /v1/agent/knowledge-sources/{source_id}/refresh": OTHER,
     "POST /v1/agent/tools": create("tool", "tools"),
     "PATCH /v1/agent/tools/{tool_id}": UPDATE,
     "DELETE /v1/agent/tools/{tool_id}": DELETE,
