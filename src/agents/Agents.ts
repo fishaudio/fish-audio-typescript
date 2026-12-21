@@ -102,7 +102,7 @@ export class Agents {
      * replaced whole. The values in `template.fields` are then written into
      * `variables.defaults` one key at a time, over any default of the same name;
      * an optional field you leave out is written as an empty string, so its
-     * `{{placeholder}}` renders as empty text instead of being read out as
+     * `placeholder` renders as empty text instead of being read out as
      * written. The result goes through the same checks as a `config` sent
      * without a template, before anything is created. The agent records the
      * template's key and current version, which every read of the agent returns

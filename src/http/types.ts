@@ -139,6 +139,19 @@ export interface Operation {
      * a write of `client.agents` gets its note from `AGENT_WRITE_NOTES`, any other `other`.
      */
     lost?: LostNote;
+    /**
+     * For one method of an endpoint that two methods share: the `form` fields it
+     * must send, not blank, and those it must not (the other method's). Checked
+     * with `bodyParams` or `additionalBodyParameters` merged in, before any
+     * attempt; a file in any field is refused too (see `checkOnly`).
+     */
+    only?: FormOnly;
+}
+
+/** See `Operation.only`. */
+export interface FormOnly {
+    readonly require?: readonly string[];
+    readonly refuse?: readonly string[];
 }
 
 /** A known value, or one the API added after this version of the SDK. */

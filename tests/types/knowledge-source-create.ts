@@ -37,4 +37,7 @@ export async function calls(client: FishAudioClient, file: File) {
     await sources.createFromUrl({});
     // @ts-expect-error a web page import takes no file
     await sources.createFromUrl({ url: "x", source: file });
+    const mixed = { url: "x", source: file };
+    // @ts-expect-error a web page import takes no file, also from a variable
+    await sources.createFromUrl(mixed);
 }

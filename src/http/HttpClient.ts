@@ -14,6 +14,7 @@ import { lostNote } from "./lostConnection.js";
 import { ResponsePromise, type RawResponse, type WithBody, type WithRawResponse } from "./response.js";
 import { encodeUpload } from "./upload.js";
 import type {
+    FormOnly,
     HeaderValues,
     HttpClientOptions,
     IdempotentRequestOptions,
@@ -624,7 +625,7 @@ function mergeHeaders(...sources: (HeaderValues | undefined)[]): Map<string, Sup
  * and a call that sends no body ignore it, `null` counts as not given, and a JSON
  * body that is not an object, such as an array, is sent unchanged.
  */
-function encodeBody({ method, body, form, raw }: Operation, options: BodyFieldOptions): string | FormData | Uint8Array | undefined {
+function encodeBody({ method, path, body, form, raw, only }: Operation, options: BodyFieldOptions): string | FormData | Uint8Array | undefined {
     if (body !== undefined && form !== undefined) {
         throw new FishAudioError({ message: "Pass body (sent as JSON) or form (sent as multipart/form-data), not both." });
     }
@@ -649,11 +650,14 @@ function encodeBody({ method, body, form, raw }: Operation, options: BodyFieldOp
         throw new FishAudioError({ message: `A ${method} request has no body. Use queryParams instead.` });
     }
     if (form !== undefined) {
-        if (alias === undefined) {
-            return encodeForm({ ...form, ...extra });
+        if (alias !== undefined) {
+            checkFormFields(alias);
         }
-        checkFormFields(alias);
-        return encodeForm({ ...form, ...Object.fromEntries(Object.entries(alias).filter(([, value]) => value != null)) });
+        const fields =
+            alias === undefined
+                ? { ...form, ...extra }
+                : { ...form, ...Object.fromEntries(Object.entries(alias).filter(([, value]) => value != null)) };
+        return encodeForm(only === undefined ? fields : checkOnly(`${method} ${path}`, only, fields));
     }
     if (alias !== undefined) {
         const isObject = typeof body === "object" && body !== null && !Array.isArray(body);
@@ -680,6 +684,44 @@ async function encodeUploadBody(operation: Operation, options: BodyFieldOptions)
         setFormFields(data, extra);
     }
     return data;
+}
+
+/** The method that passes `Operation.only`, and where its refused fields belong instead, by operation, for the message. */
+const ONLY_CALLS: Readonly<Record<string, readonly [string, string]>> = {
+    "POST /v1/agent/knowledge-sources": ["createFromUrl", "to upload a file use create"],
+};
+
+/**
+ * The fields of a form whose method passes `only`, after the extra body fields
+ * are merged in: throws when a required field is missing or blank, a refused
+ * field is given, or any field is a file, before any attempt. The form is built
+ * from what is left: the fields the call gives, without the refused ones. (The
+ * operation lists no allowed fields; a field the SDK does not know yet stays
+ * sendable through the extra body fields, as for every other call.)
+ */
+function checkOnly(operation: string, only: FormOnly, fields: Record<string, unknown>): Record<string, unknown> {
+    const [name, instead] = Object.prototype.hasOwnProperty.call(ONLY_CALLS, operation)
+        ? (ONLY_CALLS[operation] as readonly [string, string])
+        : ["This call", ""];
+    const advice = instead === "" ? "" : `; ${instead}`;
+    for (const field of only.require ?? []) {
+        const value = Object.prototype.hasOwnProperty.call(fields, field) ? fields[field] : undefined;
+        if (value == null || (typeof value === "string" && value.trim() === "")) {
+            throw new FishAudioError({ message: `${field} is required and cannot be blank` });
+        }
+    }
+    for (const field of only.refuse ?? []) {
+        if (fields[field] !== undefined) {
+            throw new FishAudioError({ message: `${name} takes no ${field}${advice}` });
+        }
+    }
+    for (const [field, value] of Object.entries(fields)) {
+        if (value instanceof Blob || ArrayBuffer.isView(value) || value instanceof ArrayBuffer) {
+            throw new FishAudioError({ message: `${name} takes no file in ${field}${advice}` });
+        }
+    }
+    const refused = new Set(only.refuse ?? []);
+    return Object.fromEntries(Object.entries(fields).filter(([field]) => !refused.has(field)));
 }
 
 function encodeForm(fields: Record<string, unknown>): FormData {

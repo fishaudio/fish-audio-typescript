@@ -502,6 +502,69 @@ describe("client.agents: data retention and web page sources", () => {
         expect(source.next_refresh_at).toBeNull();
     });
 
+    it("imports a web page with exactly its fields, also from a variable with more", async () => {
+        answer(json(201, WEB_SOURCE));
+        const request = { url: "https://example.com", refresh_frequency: "daily", source: undefined };
+        await client.agents.knowledge.sources.createFromUrl(request);
+        const form = sent(0).body as FormData;
+        expect([...form.entries()]).toEqual([
+            ["url", "https://example.com"],
+            ["refresh_frequency", "daily"],
+        ]);
+    });
+
+    it("does not send a web page import again", async () => {
+        answer(json(503, {}));
+        await expect(
+            settle(client.agents.knowledge.sources.createFromUrl({ url: "https://example.com" }, { maxRetries: 5 })),
+        ).rejects.toBeInstanceOf(ServerError);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    const file = () => new File(["Hello"], "faq.md");
+    class Page {
+        get url() {
+            return "https://example.com";
+        }
+    }
+    const refusals: [string, () => [unknown, unknown?], string][] = [
+        // (1) the address is missing, empty or blank
+        ["no url", () => [{}], "url is required and cannot be blank"],
+        ["an empty url", () => [{ url: "" }], "url is required and cannot be blank"],
+        ["a blank url", () => [{ url: " \t\n" }], "url is required and cannot be blank"],
+        ["a url of null", () => [{ url: null }], "url is required and cannot be blank"],
+        ["a url only on the prototype", () => [new Page()], "url is required and cannot be blank"],
+        // (2) a source, or a file in any field
+        ["a source file from a variable", () => [{ url: "https://example.com", source: file() }], "createFromUrl takes no source; to upload a file use create"],
+        ["a source string", () => [{ url: "https://example.com", source: "hello" }], "createFromUrl takes no source"],
+        ["a file as the url", () => [{ url: file() }], "createFromUrl takes no file in url; to upload a file use create"],
+        ["a blob in another field", () => [{ url: "https://example.com", name: new Blob(["x"]) }], "takes no file in name"],
+        ["bytes in another field", () => [{ url: "https://example.com", description: new Uint8Array([1]) }], "takes no file in description"],
+        // (3) extra body fields add a source or a file, or remove, blank or replace the url
+        ["bodyParams with a source", () => [{ url: "https://example.com" }, { bodyParams: { source: file() } }], "createFromUrl takes no source"],
+        ["additionalBodyParameters with a source", () => [{ url: "https://example.com" }, { additionalBodyParameters: { source: file() } }], "createFromUrl takes no source"],
+        ["bodyParams removing the url", () => [{ url: "https://example.com" }, { bodyParams: { url: undefined, source: file() } }], "url is required"],
+        ["bodyParams with a null url", () => [{ url: "https://example.com" }, { bodyParams: { url: null } }], "url is required"],
+        ["bodyParams blanking the url", () => [{ url: "https://example.com" }, { bodyParams: { url: "  " } }], "url is required"],
+        ["additionalBodyParameters blanking the url", () => [{ url: "https://example.com" }, { additionalBodyParameters: { url: "" } }], "url is required"],
+        ["bodyParams with a file as the url", () => [{ url: "https://example.com" }, { bodyParams: { url: file() } }], "takes no file in url"],
+        ["additionalBodyParameters with a file in another field", () => [{ url: "https://example.com" }, { additionalBodyParameters: { x: file() } }], "takes no file in x"],
+    ];
+    it.each(refusals)("refuses a web page import with %s before sending", async (_, args, message) => {
+        answer(json(201, WEB_SOURCE));
+        const [request, options] = args();
+        const sources = client.agents.knowledge.sources as unknown as {
+            createFromUrl(request: unknown, options?: unknown): Promise<unknown>;
+        };
+        const error = await sources.createFromUrl(request, options).then(
+            () => undefined,
+            (thrown: unknown) => thrown,
+        );
+        expect(error).toBeInstanceOf(FishAudioError);
+        expect((error as Error).message).toContain(message);
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+
     it("uploads a file with a form that has no web page address", async () => {
         answer(json(201, { ...WEB_SOURCE, source_url: null, refresh_frequency: "off" }));
         await client.agents.knowledge.sources.create({ source: new File(["# FAQ"], "faq.md"), name: "FAQ" });

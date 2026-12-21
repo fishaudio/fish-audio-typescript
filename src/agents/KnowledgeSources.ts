@@ -37,18 +37,8 @@ export class KnowledgeSources {
 
     /**
      * Upload a plain-text or Markdown file (UTF-8, up to 1 MB) as a knowledge
-     * source. Send `multipart/form-data` with the file in `source`; `name`
-     * defaults to the file name.
-     *
-     * Or import a public web page: send its address in `url` instead of a file.
-     * The page is fetched during the request and its text becomes the source's
-     * content; `name` defaults to the page's title, and `source_url` keeps the
-     * address. Send `refresh_frequency` (`daily` or `weekly`) to have the page
-     * read again by itself; without it the source changes only when Refresh
-     * Knowledge Source is called. Page imports and refreshes together are
-     * limited to 120 a minute per team (429).
-     *
-     * To import a whole website, call this once per page, a second or so apart.
+     * source; `name` defaults to the file name. To import a public web page
+     * instead, use createFromUrl.
      *
      * Without `agent_id` it creates a shared knowledge source: send `folder_id`
      * to put it in a knowledge folder (otherwise it is created outside any
@@ -76,17 +66,13 @@ export class KnowledgeSources {
     }
 
     /**
-     * Upload a plain-text or Markdown file (UTF-8, up to 1 MB) as a knowledge
-     * source. Send `multipart/form-data` with the file in `source`; `name`
-     * defaults to the file name.
-     *
-     * Or import a public web page: send its address in `url` instead of a file.
-     * The page is fetched during the request and its text becomes the source's
-     * content; `name` defaults to the page's title, and `source_url` keeps the
-     * address. Send `refresh_frequency` (`daily` or `weekly`) to have the page
-     * read again by itself; without it the source changes only when Refresh
-     * Knowledge Source is called. Page imports and refreshes together are
-     * limited to 120 a minute per team (429).
+     * Import a public web page as a knowledge source: the page is fetched
+     * during the request and its text becomes the source's content; `name`
+     * defaults to the page's title, and `source_url` keeps the address. Send
+     * `refresh_frequency` (`daily` or `weekly`) to have the page read again by
+     * itself; without it the source changes only when Refresh Knowledge Source
+     * is called. Page imports and refreshes together are limited to 120 a
+     * minute per team (429). To upload a file instead, use create.
      *
      * To import a whole website, call this once per page, a second or so apart.
      *
@@ -109,6 +95,7 @@ export class KnowledgeSources {
                 method: "POST",
                 path: "/v1/agent/knowledge-sources",
                 form: request,
+                only: { require: ["url"], refuse: ["source"] },
                 retry: "never",
             },
             options,
@@ -197,9 +184,8 @@ export class KnowledgeSources {
      * Read the web page of a source imported with `url` again and store its
      * text. `last_fetched_at` moves every time. `revision_number` goes up only
      * when the page's text changed: then every attached agent's draft picks the
-     * new revision up, and published versions keep the revision they pinned
-     * until the agent is published again, exactly as after replacing a file.
-     * When the text is the same, nothing else changes.
+     * new revision up. When the text is the same, the content and
+     * `revision_number` stay as they were.
      *
      * 400 for a source made from a file (it has no page to read), and 400 with
      * the reason when the page cannot be read now, in which case the source
