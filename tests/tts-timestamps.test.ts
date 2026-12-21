@@ -764,6 +764,20 @@ describe("a fetch whose body is a Node.js stream (node-fetch)", () => {
         });
     });
 
+    it.each([204, 205])("refuses a %i, also when it says text/event-stream", async (status) => {
+        await withNodeFetch(async () => {
+            reply = (_q, r) => {
+                r.writeHead(status, { "Content-Type": "text/event-stream", "X-Request-Id": "req-1" });
+                r.end();
+            };
+            const error = await client().textToSpeech.convertWithTimestamps({ text: "Hi" }).catch((e: unknown) => e);
+            expect(error).toBeInstanceOf(FishAudioError);
+            expect((error as FishAudioError).statusCode).toBe(status);
+            expect((error as FishAudioError).requestId).toBe("req-1");
+            expect((error as Error).message).toBe(`POST /v1/tts/stream/with-timestamp answered ${status} with no body, not an event stream.`);
+        });
+    });
+
     it("closes it on close(), and refuses a body that is not an event stream with its headers", async () => {
         await withNodeFetch(async () => {
             reply = sse(TWO_CHUNKS, { end: false });

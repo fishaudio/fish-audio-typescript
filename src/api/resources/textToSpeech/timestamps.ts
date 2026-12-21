@@ -353,7 +353,7 @@ function discard(body: ResponseBody): void {
 
 /**
  * Checks that a success response is an event stream. A 2xx with another content type, or with no
- * body (such as 204), is a `FishAudioError` with its status and headers (`requestId` and the trace
+ * body (204 and 205 always, whatever their content type), is a `FishAudioError` with its status and headers (`requestId` and the trace
  * id as on any API error); the body is cancelled at once, unread. An empty `200 text/event-stream`
  * is a stream without events. Other statuses are handled as for `convert()`, before this.
  */
@@ -362,11 +362,13 @@ export function checkEventStream(body: ResponseBody, rawResponse: core.RawRespon
     if (rawResponse.status < 200 || rawResponse.status >= 300) {
         return;
     }
-    if (body !== undefined && body !== null && type.split(";")[0]!.trim().toLowerCase() === "text/event-stream") {
+    // A 204 or 205 has no body, whatever its content type and whatever body object the fetch gives.
+    const noContent = rawResponse.status === 204 || rawResponse.status === 205;
+    if (!noContent && body !== undefined && body !== null && type.split(";")[0]!.trim().toLowerCase() === "text/event-stream") {
         return;
     }
     discard(body);
-    const problem = body === undefined || body === null ? "no body" : type === "" ? "no content type" : `content type ${type}`;
+    const problem = noContent || body === undefined || body === null ? "no body" : type === "" ? "no content type" : `content type ${type}`;
     throw withResponse(
         new FishAudioError({ message: `${ENDPOINT} answered ${rawResponse.status} with ${problem}, not an event stream.` }),
         rawResponse.status,

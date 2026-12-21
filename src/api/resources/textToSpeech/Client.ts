@@ -124,7 +124,9 @@ export class TextToSpeech {
      * followed, so they never resend it.
      *
      * The timeout ends with the response headers; after them, `abortSignal` stops the stream, and so
-     * does leaving the loop or `stream.close()`, which frees the connection.
+     * does leaving the loop or `stream.close()`, which frees the connection. The SDK hears an abort through the
+     * signal's `abort` event: a listener of yours that stops it (`stopImmediatePropagation()`) keeps a waiting
+     * read from ending until more data arrives.
      * @throws {@link errors.FishAudioError} or a subclass, from this call: one per HTTP status (such as
      * {@link apiErrors.BadRequestError} for an unknown `reference_id`), {@link errors.FishAudioConnectionError}
      * when the connection fails, {@link errors.FishAudioTimeoutError} on a timeout, and a `FishAudioError`
