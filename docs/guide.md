@@ -376,7 +376,7 @@ async function* audioChunks() {
 }
 
 // diarize: false gives plain text. By default the text starts with a speaker tag: "<|speaker:0|> Hello."
-// A turn in which someone cuts in holds a tag for each speaker.
+// With tags on, a turn in which someone cuts in can hold several.
 const stream = fishAudio.speechToText.convertRealtime(
     { model: "transcribe-stream-2", sample_rate: 16000, drafts: true, diarize: false },
     audioChunks(),
