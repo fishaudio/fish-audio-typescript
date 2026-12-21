@@ -665,24 +665,95 @@ function encodeBody({ method, body, form, raw }: Operation, options: BodyFieldOp
 /**
  * `JSON.stringify`, refusing NaN and Infinity anywhere in the value: it would
  * send them as `null`, which the API reads as a value, such as "use the team
- * default". The path names the field, as the replacer sees it (after `toJSON`).
+ * default". The value is first turned into what `JSON.stringify` writes, as it
+ * does (`toJSON`, then `Number`, `String`, `Boolean` and `BigInt` objects to their
+ * primitives), once and without recursion, so the check sees what is sent and a
+ * deep body works as before. A cycle is kept, so `JSON.stringify` throws as before.
  */
 function encodeJson(value: unknown): string {
-    const paths = new WeakMap<object, string>();
-    return JSON.stringify(value, function (this: unknown, key: string, member: unknown) {
-        const parent = paths.get(this as object);
-        const path = parent === undefined ? "" : Array.isArray(this) ? `${parent}[${key}]` : parent === "" ? key : `${parent}.${key}`;
-        const number = member instanceof Number ? member.valueOf() : member;
-        if (typeof number === "number" && !Number.isFinite(number)) {
-            throw new FishAudioError({
-                message: `${path === "" ? "The body" : path} is ${String(number)}; a JSON body cannot hold NaN or Infinity. Nothing was sent.`,
-            });
+    const root: { "": unknown } = { "": undefined };
+    const work: ({ holder: Record<string, unknown>; key: string; value: unknown; path: string } | { leave: object })[] = [
+        { holder: root, key: "", value, path: "" },
+    ];
+    const active = new Map<object, object>();
+    for (let item = work.pop(); item !== undefined; item = work.pop()) {
+        if ("leave" in item) {
+            active.delete(item.leave);
+            continue;
+        }
+        const { holder, key, path } = item;
+        let member = item.value;
+        if ((typeof member === "object" && member !== null) || typeof member === "function" || typeof member === "bigint") {
+            const toJSON = (member as { toJSON?: unknown }).toJSON;
+            if (typeof toJSON === "function") {
+                member = toJSON.call(member, key);
+            }
         }
         if (typeof member === "object" && member !== null) {
-            paths.set(member, path);
+            member = unbox(member);
         }
-        return member;
-    });
+        if (typeof member === "number" && !Number.isFinite(member)) {
+            throw new FishAudioError({
+                message: `${path === "" ? "The body" : path} is ${String(member)}; a JSON body cannot hold NaN or Infinity. Nothing was sent.`,
+            });
+        }
+        if (typeof member !== "object" || member === null) {
+            set(holder, key, typeof member === "function" || typeof member === "symbol" ? undefined : member);
+            continue;
+        }
+        const seen = active.get(member);
+        if (seen !== undefined) {
+            set(holder, key, seen);
+            continue;
+        }
+        const array = Array.isArray(member);
+        const copy: Record<string, unknown> = array ? ([] as unknown as Record<string, unknown>) : {};
+        set(holder, key, copy);
+        active.set(member, copy);
+        work.push({ leave: member });
+        const source = member as Record<string, unknown>;
+        const keys = array ? Array.from({ length: (member as unknown[]).length }, (_, index) => String(index)) : Object.keys(member);
+        for (let index = keys.length - 1; index >= 0; index--) {
+            const name = keys[index]!;
+            work.push({ holder: copy, key: name, value: source[name], path: array ? `${path}[${name}]` : fieldPath(path, name) });
+        }
+    }
+    return JSON.stringify(root[""]);
+}
+
+/** An own key, also `__proto__`, which assignment would take as the prototype. */
+function set(holder: Record<string, unknown>, key: string, value: unknown): void {
+    if (key === "__proto__") {
+        Object.defineProperty(holder, key, { value, enumerable: true, writable: true, configurable: true });
+    } else {
+        holder[key] = value;
+    }
+}
+
+/** `Number`, `String`, `Boolean` and `BigInt` objects as `JSON.stringify` writes them, also from another realm. */
+function unbox(value: object): unknown {
+    const slot = (valueOf: () => unknown): { value: unknown } | undefined => {
+        try {
+            return { value: valueOf.call(value) };
+        } catch {
+            return undefined;
+        }
+    };
+    if (slot(Number.prototype.valueOf) !== undefined) {
+        return Number(value);
+    }
+    if (slot(String.prototype.valueOf) !== undefined) {
+        return String(value);
+    }
+    return (slot(Boolean.prototype.valueOf) ?? slot(BigInt.prototype.valueOf) ?? { value }).value;
+}
+
+/** A key that is not a plain name is quoted, so `["a.b"]` and `a.b` are told apart. */
+function fieldPath(parent: string, key: string): string {
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) {
+        return `${parent}[${JSON.stringify(key)}]`;
+    }
+    return parent === "" ? key : `${parent}.${key}`;
 }
 
 /**
