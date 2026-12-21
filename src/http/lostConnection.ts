@@ -60,8 +60,11 @@ export const AGENT_WRITE_NOTES: Readonly<Record<string, LostNote>> = {
     "PATCH /v1/agent/knowledge-folders/{folder_id}": UPDATE,
     "DELETE /v1/agent/knowledge-folders/{folder_id}": DELETE,
     "POST /v1/agent/knowledge-sources": create("knowledge source", "knowledge sources"),
-    // Sent again it gives the same source: the same refresh_frequency again
-    // keeps next_refresh_at as it is (tested against the live API).
+    // Sent again it gives the same source. On an active schedule the same
+    // refresh_frequency again leaves next_refresh_at unchanged (tested against
+    // the live API). Setting it also resumes a schedule paused after five failed
+    // reads (next_refresh_at null), per the API reference: a repeat finds it
+    // already resumed.
     "PATCH /v1/agent/knowledge-sources/{source_id}": UPDATE,
     "DELETE /v1/agent/knowledge-sources/{source_id}": DELETE,
     // Refresh is not safe to repeat blindly: each one reads the page again, and
