@@ -486,9 +486,14 @@ describe("client.agents: data retention and web page sources", () => {
         await expect(client.agents.dataRetention.update("a", { hours: 1e9 })).rejects.toBeInstanceOf(UnprocessableEntityError);
     });
 
+    it.skip("refuses NaN hours before sending (needs #128 (non-finite numbers are refused before sending); unskip when #128 is merged)", async () => {
+        await expect(client.agents.dataRetention.update("a", { hours: NaN })).rejects.toThrow();
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+
     it("imports a web page with a form that has no file", async () => {
         answer(json(201, WEB_SOURCE));
-        const source = await client.agents.knowledge.sources.create({ url: "https://example.com", refresh_frequency: "daily" });
+        const source = await client.agents.knowledge.sources.createFromUrl({ url: "https://example.com", refresh_frequency: "daily" });
         const form = sent(0).body as FormData;
         expect([...form.keys()].sort()).toEqual(["refresh_frequency", "url"]);
         expect(form.get("url")).toBe("https://example.com");

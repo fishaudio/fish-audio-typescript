@@ -1,25 +1,40 @@
 // Compiles only when code written for the released knowledge source upload
-// still compiles (the file required), and a web page address goes through a
-// second overload that cannot be mixed with a file.
+// still compiles: `create` takes `KnowledgeSourcesCreateParams` with the file
+// required, as before, and a web page goes through its own method,
+// `createFromUrl`, which takes no file.
 import type { agents, FishAudioClient } from "../../src/index.js";
 
-// Code written for the file-only upload.
+// Code written for the file-only upload: wrappers, forwarding and mocks.
 export function upload(client: FishAudioClient, p: agents.KnowledgeSourcesCreateParams) {
     return client.agents.knowledge.sources.create({ ...p, name: p.source.name });
 }
 export const fileName = (p: agents.KnowledgeSourcesCreateParams): string => p.source.name;
 
-export async function both(client: FishAudioClient, file: File) {
+export function wrappers(client: FishAudioClient) {
+    const sources = client.agents.knowledge.sources;
+
+    const forward: typeof sources.create = p => sources.create(p);
+    const upload2 = (p: agents.KnowledgeSourcesCreateParams) => sources.create(p);
+    const create: typeof sources.create = upload2;
+
+    type P = Parameters<typeof sources.create>[0];
+    const toParams = (p: P): agents.KnowledgeSourcesCreateParams => p;
+    const fromParams = (p: agents.KnowledgeSourcesCreateParams): P => p;
+
+    return { forward, create, toParams, fromParams };
+}
+
+export async function calls(client: FishAudioClient, file: File) {
     const sources = client.agents.knowledge.sources;
     await sources.create({ source: file, name: "FAQ" });
-    await sources.create({ url: "https://example.com", refresh_frequency: "daily" });
+    await sources.createFromUrl({ url: "https://example.com", refresh_frequency: "daily" });
 
-    // @ts-expect-error neither a file nor a web page address
-    await sources.create();
-    // @ts-expect-error neither a file nor a web page address
+    // @ts-expect-error a file upload needs the file
     await sources.create({});
-    // @ts-expect-error a file and a web page address together
-    await sources.create({ source: file, url: "https://example.com" });
-    // @ts-expect-error an automatic refresh is only for a web page
-    await sources.create({ source: file, refresh_frequency: "daily" });
+    // @ts-expect-error a file upload needs the file
+    await sources.create();
+    // @ts-expect-error a web page import needs the address
+    await sources.createFromUrl({});
+    // @ts-expect-error a web page import takes no file
+    await sources.createFromUrl({ url: "x", source: file });
 }

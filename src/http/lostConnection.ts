@@ -60,6 +60,8 @@ export const AGENT_WRITE_NOTES: Readonly<Record<string, LostNote>> = {
     "PATCH /v1/agent/knowledge-folders/{folder_id}": UPDATE,
     "DELETE /v1/agent/knowledge-folders/{folder_id}": DELETE,
     "POST /v1/agent/knowledge-sources": create("knowledge source", "knowledge sources"),
+    // Sent again it gives the same source; when it sets refresh_frequency, the
+    // refresh schedule restarts from the repeat.
     "PATCH /v1/agent/knowledge-sources/{source_id}": UPDATE,
     "DELETE /v1/agent/knowledge-sources/{source_id}": DELETE,
     // Refresh is not safe to repeat blindly: each one reads the page again, and

@@ -34,7 +34,7 @@ describe.skipIf(!live)("agents live", () => {
     it("imports a web page and reads it again", { timeout: 30_000 }, async () => {
         const client = new FishAudioClient({ apiKey: process.env.FISH_API_KEY });
         const sources = client.agents.knowledge.sources;
-        const source = await sources.create({ url: "https://example.com" });
+        const source = await sources.createFromUrl({ url: "https://example.com" });
         try {
             expect(source.source_url).toBe("https://example.com");
             expect(source.refresh_frequency).toBe("off");
