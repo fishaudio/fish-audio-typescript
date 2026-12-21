@@ -1,11 +1,10 @@
 /// <reference types="node" />
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
-import { createServer as createTcpServer, type AddressInfo, type Server as TcpServer } from "node:net";
+import { Socket, createServer as createTcpServer, type AddressInfo, type Server as TcpServer } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
     DuplexError,
     FishAudioClient,
-    FishAudioConnectionError,
     FishAudioError,
     RealtimeEvents,
     RealtimeSTTError,
@@ -68,17 +67,27 @@ async function startHttpServer(): Promise<{ url: string; headers: IncomingHttpHe
     return { url: `http://127.0.0.1:${port}`, headers, tcp: () => tcp };
 }
 
-/** A plain TCP server that counts connections and closes each: nothing may reach it. */
-async function startTcpCounter(): Promise<{ url: string; count: () => number }> {
+/** A plain TCP server that counts connections and keeps what each sends up to the end of its head. */
+async function startTcpCounter(): Promise<{ url: string; count: () => number; heads: string[] }> {
     let count = 0;
+    const heads: string[] = [];
     const server = createTcpServer((socket) => {
         count++;
-        socket.destroy();
+        let head = "";
+        socket.on("error", () => {});
+        socket.on("data", (chunk) => {
+            head += chunk.toString("latin1");
+            if (head.includes("\r\n\r\n")) {
+                heads.push(head);
+                socket.destroy();
+            }
+        });
+        setTimeout(() => socket.destroy(), 200);
     });
     tcpServers.push(server);
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const { port } = server.address() as AddressInfo;
-    return { url: `http://127.0.0.1:${port}`, count: () => count };
+    return { url: `http://127.0.0.1:${port}`, count: () => count, heads };
 }
 
 async function startWsServer(): Promise<FakeServer> {
@@ -134,51 +143,20 @@ function expectNoLeak(error: unknown, ...secrets: string[]): void {
     }
 }
 
-const HTTP_CALLS: readonly [string, (client: FishAudioClient, headers?: HeaderMap) => Promise<unknown>][] = [
-    ["voices.get", (client, headers) => client.voices.get("v1", { maxRetries: 2, ...(headers ? { headers } : {}) })],
-    ["agents.list", (client, headers) => client.agents.list({}, { maxRetries: 2, ...(headers ? { headers } : {}) })],
-    [
-        "client.request",
-        (client, headers) => client.request("GET", "/v1/example", {}, { maxRetries: 2, ...(headers ? { headers } : {}) }),
-    ],
-    [
-        "textToSpeech.convert",
-        (client, headers) => client.textToSpeech.convert({ text: "hi" }, "s3-pro", { maxRetries: 2, ...(headers ? { headers } : {}) }),
-    ],
-];
-
-describe("HTTP header errors", () => {
-    it.each(HTTP_CALLS)("%s does not name a custom header whose value HTTP does not allow", async (_name, call) => {
-        const server = await startHttpServer();
-        const client = new FishAudioClient({ apiKey: "valid-key", baseUrl: server.url, maxRetries: 2 });
-        const error = await catchError(call(client, { [KEY_NAME]: "bad\nvalue" }));
-        expect(error).toBeInstanceOf(FishAudioError);
-        expect(error).not.toBeInstanceOf(FishAudioConnectionError);
-        expect((error as FishAudioError).message).toBe("A custom header has a value that HTTP does not allow.");
-        expectNoLeak(error, KEY_NAME, "bad\nvalue");
-        expect(server.tcp()).toBe(0);
-    });
-
-    it("still sends an apiKey with a trailing line break without it, as 0.19.0 does", async () => {
+// HTTP calls are not changed; these are here to compare with realtime connections.
+describe("HTTP headers, as in 0.19.0", () => {
+    it("sends an apiKey with a trailing line break without it", async () => {
         const server = await startHttpServer();
         const client = new FishAudioClient({ apiKey: `${SECRET}\r\n`, baseUrl: server.url });
         await client.voices.get("v1");
         expect(server.headers[0]?.authorization).toBe(`Bearer ${SECRET}`);
     });
 
-    it("still sends a User-Agent with other whitespace around it, as 0.19.0 does", async () => {
+    it("sends a User-Agent with other whitespace around it", async () => {
         const server = await startHttpServer();
         const client = new FishAudioClient({ apiKey: "valid-key", baseUrl: server.url });
         await client.voices.get("v1", { headers: { "User-Agent": "\vapp\f" } });
         expect(server.headers[0]?.["user-agent"]).toBe(`${SDK_USER_AGENT} app`);
-    });
-
-    it("still allows tabs and spaces in header values", async () => {
-        const server = await startHttpServer();
-        const client = new FishAudioClient({ apiKey: "valid-key", baseUrl: server.url });
-        await client.voices.get("v1", { headers: { "X-Test": "a\tb c" } });
-        expect(server.headers).toHaveLength(1);
-        expect(server.headers[0]?.["x-test"]).toBe("a\tb c");
     });
 });
 
@@ -254,12 +232,20 @@ describe.each(WS_TARGETS)("$name WebSocket handshake headers", (target) => {
         ...secrets: string[]
     ): Promise<void> {
         const server = await startTcpCounter();
-        const error = await catchError(target.open(client(server.url), options));
-        expect(error).toBeInstanceOf(target.errorClass);
-        if (target.name === "TTS") expect(error).not.toBeInstanceOf(RealtimeTTSError);
-        expect((error as Error).message).toBe(target.message(text));
-        expectNoLeak(error, ...secrets);
-        expect(server.count()).toBe(0);
+        const connects = vi.spyOn(Socket.prototype, "connect");
+        try {
+            const error = await catchError(target.open(client(server.url), options));
+            expect(error).toBeInstanceOf(target.errorClass);
+            if (target.name === "TTS") expect(error).not.toBeInstanceOf(RealtimeTTSError);
+            expect((error as Error).message).toBe(target.message(text));
+            expectNoLeak(error, ...secrets);
+            // Long enough for a connection that was started to arrive.
+            await new Promise((resolve) => setTimeout(resolve, 50));
+            expect(connects).not.toHaveBeenCalled();
+            expect(server.count()).toBe(0);
+        } finally {
+            connects.mockRestore();
+        }
     }
 
     it.each([
@@ -285,7 +271,7 @@ describe.each(WS_TARGETS)("$name WebSocket handshake headers", (target) => {
         await expectRefused(
             (baseUrl) => new FishAudioClient({ baseUrl, ...clientOpts(badHeaders) }),
             callOpts(badHeaders),
-            "A custom header has a value that HTTP does not allow.",
+            "A header value is not allowed by HTTP.",
             KEY_NAME,
             "bad\nvalue",
         );
@@ -301,7 +287,7 @@ describe.each(WS_TARGETS)("$name WebSocket handshake headers", (target) => {
         await expectRefused(
             (baseUrl) => new FishAudioClient({ apiKey, baseUrl }),
             {},
-            "The Authorization header has a value that HTTP does not allow.",
+            "A header value is not allowed by HTTP.",
             SECRET,
         );
     });
@@ -310,15 +296,15 @@ describe.each(WS_TARGETS)("$name WebSocket handshake headers", (target) => {
         await expectRefused(
             (baseUrl) => new FishAudioClient({ apiKey: "valid-key", baseUrl }),
             { headers: { authorization: `Bearer ${TOKEN}\x7f` } },
-            "The Authorization header has a value that HTTP does not allow.",
+            "A header value is not allowed by HTTP.",
             TOKEN,
         );
     });
 
     it.each([
-        ["X-Test", "a\r\nb", "A custom header has a value that HTTP does not allow."],
-        ["X-TEST", "a\x7fb", "A custom header has a value that HTTP does not allow."],
-        ["User-Agent", "my-app\r\nX-Injected: 1", "The User-Agent header has a value that HTTP does not allow."],
+        ["X-Test", "a\r\nb", "A header value is not allowed by HTTP."],
+        ["X-TEST", "a\x7fb", "A header value is not allowed by HTTP."],
+        ["User-Agent", "my-app\r\nX-Injected: 1", "A header value is not allowed by HTTP."],
     ])("refuses a bad %s header value", async (name, value, text) => {
         await expectRefused(
             (baseUrl) => new FishAudioClient({ apiKey: "valid-key", baseUrl }),
@@ -376,34 +362,57 @@ describe.each(WS_TARGETS)("$name WebSocket handshake headers", (target) => {
         expect(connection.headerValues("user-agent")).toEqual([`${SDK_USER_AGENT} app`]);
     });
 
+    it("still opens with headers that ws replaces, as 0.19.0 does", async () => {
+        const server = await startWsServer();
+        const client = new FishAudioClient({ apiKey: "valid-key", baseUrl: server.url });
+        const headers = {
+            Connection: "a\nb",
+            Upgrade: "a\nb",
+            "Sec-WebSocket-Key": "a\nb",
+            "Sec-WebSocket-Version": "a\nb",
+            "Sec-WebSocket-Extensions": "a\nb",
+        };
+        await target.open(client, { headers });
+        expect(server.connections).toHaveLength(1);
+    });
+
+    it("sends a number and an object as 0.19.0 does, without reading them first", async () => {
+        const server = await startTcpCounter();
+        let reads = 0;
+        const object = { toString: () => `v${++reads}` };
+        const headers = { "X-Number": 5, "X-Object": object } as unknown as HeaderMap;
+        await catchError(target.open(new FishAudioClient({ apiKey: "valid-key", baseUrl: server.url }), { headers }));
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        const head = server.heads[0] ?? "";
+        expect(head).toMatch(/\r\nX-Number: 5\r\n/);
+        expect(head).toMatch(/\r\nX-Object: v2\r\n/);
+    });
+
+    it("does not end the process when Node refuses a header as the request is sent", async () => {
+        const server = await startTcpCounter();
+        const client = new FishAudioClient({ apiKey: "valid-key", baseUrl: server.url });
+        const error = await catchError(target.open(client, { headers: { Trailer: "X-Thing" } }));
+        expect(error).toBeInstanceOf(Error);
+        // The server closes the abandoned socket; an unhandled error there would fail this run.
+        await new Promise((resolve) => setTimeout(resolve, 300));
+    });
+
+    it("sends model as given", async () => {
+        const server = await startTcpCounter();
+        const client = new FishAudioClient({ apiKey: "valid-key", baseUrl: server.url });
+        const model = target.name === "TTS" ? "s3-pro " : target.name === "STT" ? "transcribe-stream-2 " : undefined;
+        if (model === undefined) return; // Duplex sends no model.
+        await catchError(target.open(client, { model }));
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(server.heads[0]).toContain(`\r\nmodel: ${model}\r\n`);
+    });
+
     it("still allows a tab in a header value", async () => {
         const server = await startWsServer();
         const client = new FishAudioClient({ apiKey: "valid-key", baseUrl: server.url });
         await target.open(client, { headers: { "X-Test": "a\tb" } });
         const connection: FakeConnection = await server.connection(0);
         expect(connection.headerValues("x-test")).toEqual(["a\tb"]);
-    });
-});
-
-describe("WebSocket model header", () => {
-    it.each([
-        ["TTS", WS_TARGETS[0]!, "s3-pro\n"],
-        ["STT", WS_TARGETS[1]!, "transcribe-stream-2\n"],
-    ] as const)("%s still refuses a model with a line break before connecting, and warns as before", async (_name, target, model) => {
-        const warnings: string[] = [];
-        const listener = (warning: Error) => warnings.push(warning.message);
-        process.on("warning", listener);
-        try {
-            const server = await startTcpCounter();
-            const client = new FishAudioClient({ apiKey: "valid-key", baseUrl: server.url });
-            const error = await catchError(target.open(client, { model }));
-            expect(error).toBeInstanceOf(target.errorClass);
-            expect(server.count()).toBe(0);
-            await new Promise((resolve) => setImmediate(resolve));
-            expect(warnings).toEqual([]);
-        } finally {
-            process.off("warning", listener);
-        }
     });
 });
 

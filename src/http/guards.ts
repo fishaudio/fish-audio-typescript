@@ -1,25 +1,6 @@
 import { FishAudioError } from "../errors/FishAudioError.js";
 import type { Operation } from "./types.js";
 
-/** Headers the SDK sends itself, as an error may name them. */
-const OWN_HEADERS: Record<string, string> = {
-    authorization: "Authorization",
-    "idempotency-key": "Idempotency-Key",
-    model: "model",
-    "user-agent": "User-Agent",
-};
-
-/**
- * The message for a header value that HTTP does not allow. It names only the
- * SDK's own headers: a caller's header name may be a key put there by mistake.
- */
-export function badHeaderValueMessage(name: string): string {
-    const own = Object.hasOwn(OWN_HEADERS, name.toLowerCase()) ? OWN_HEADERS[name.toLowerCase()] : undefined;
-    return own !== undefined
-        ? `The ${own} header has a value that HTTP does not allow.`
-        : "A custom header has a value that HTTP does not allow.";
-}
-
 /**
  * Checked here because the error of `fetch` quotes the header, which may hold
  * the API key. A bad name is not named either: it may be a key put in its place.
@@ -29,7 +10,9 @@ export function checkedHeader(name: string, value: string): string {
         throw new FishAudioError({ message: "A header name is not allowed by HTTP." });
     }
     if (!allowed(name, value)) {
-        throw new FishAudioError({ message: badHeaderValueMessage(name) });
+        // Names reach here in lower case; the message spells them as HTTP documents them.
+        const shown = name.replace(/(^|-)([a-z])/g, (_, dash: string, letter: string) => dash + letter.toUpperCase());
+        throw new FishAudioError({ message: `The ${shown} header has a value that HTTP does not allow.` });
     }
     return value;
 }

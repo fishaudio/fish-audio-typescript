@@ -4,6 +4,7 @@ import type { RawResponse } from "../../core/fetcher/RawResponse.js";
 import { onAbort } from "./abortListener.js";
 import { FishAudioError } from "../../errors/FishAudioError.js";
 import { checkedHandshakeHeaders } from "./handshakeGuard.js";
+import { openWebSocket } from "./openWebSocket.js";
 import { startConnectTimer } from "./connectTimer.js";
 import { handshakeError, readRefusalBody, upgradeResponse, type RefusalBody } from "./handshakeResponse.js";
 
@@ -370,7 +371,7 @@ export abstract class RealtimeSession<E> {
             // quotes its name, which may hold a misplaced API key.
             const headers = checkedHandshakeHeaders(params.headers);
             // Throws at once for a malformed URL.
-            websocket = new WebSocket(params.url, { headers });
+            websocket = openWebSocket(params.url, headers);
         } catch (error) {
             const cause = toError(error);
             if (error instanceof FishAudioError) {

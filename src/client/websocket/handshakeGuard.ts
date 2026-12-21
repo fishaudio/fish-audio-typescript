@@ -1,35 +1,42 @@
 import { FishAudioError } from "../../errors/FishAudioError.js";
-import { badHeaderValueMessage } from "../../http/guards.js";
 
 /** A header name as RFC 9110 allows it: one or more token characters. */
 const TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 
+/** Headers `ws` sets itself under these exact names, replacing the caller's. */
+const SET_BY_WS = new Set(["Connection", "Upgrade", "Sec-WebSocket-Key", "Sec-WebSocket-Version", "Sec-WebSocket-Extensions"]);
+
 /**
  * The handshake headers as they are sent, checked first. Node's own error for a
  * header it cannot send quotes the header name, which may be an API key put
- * there by mistake; the SDK's error names neither the header nor its value.
+ * there by mistake; this error repeats neither the name nor the value.
  *
- * A string value is sent without the spaces, tabs and line breaks at either
- * end, as `fetch` sends it on HTTP requests, so that a key read from a file
- * with its line break works here too. `model` is sent as given. Any other
- * value (such as an array from JavaScript) is passed to `ws` unchanged.
- * Uses no `Headers` or `fetch`: Node can run without them.
+ * Checks every name and every string value. A string value is sent without the
+ * spaces, tabs and line breaks at either end, as `fetch` sends it on HTTP
+ * calls, so that a key read from a file with its line break works here too;
+ * `model` is sent as given. Any other value (an array or number from
+ * JavaScript) is neither read nor changed: `ws` gets it as before. Uses no
+ * `Headers` or `fetch`, which Node can run without.
  */
 export function checkedHandshakeHeaders(headers: Record<string, string>): Record<string, string> {
     const result: Record<string, string> = {};
     for (const [name, value] of Object.entries(headers) as [string, unknown][]) {
+        if (SET_BY_WS.has(name)) {
+            result[name] = value as string;
+            continue;
+        }
         if (!TOKEN.test(name)) {
             throw new FishAudioError({ message: "A header name is not allowed by HTTP." });
         }
-        let sent = value;
-        if (typeof value === "string" && name.toLowerCase() !== "model") {
-            sent = trimHttpWhitespace(value);
+        if (typeof value !== "string") {
+            result[name] = value as string;
+            continue;
         }
-        const parts = Array.isArray(sent) ? sent : sent == null ? [] : [sent];
-        if (!parts.every((part) => validFieldValue(String(part)))) {
-            throw new FishAudioError({ message: badHeaderValueMessage(name) });
+        const sent = name.toLowerCase() === "model" ? value : trimHttpWhitespace(value);
+        if (!validFieldValue(sent)) {
+            throw new FishAudioError({ message: "A header value is not allowed by HTTP." });
         }
-        result[name] = sent as string;
+        result[name] = sent;
     }
     return result;
 }

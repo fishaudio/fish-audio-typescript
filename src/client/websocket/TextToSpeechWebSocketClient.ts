@@ -14,6 +14,7 @@ import { warnIfDeprecatedModel } from "../../api/resources/deprecatedModels.js";
 import { connectExpired, startConnectTimer } from "./connectTimer.js";
 import { onAbort } from "./abortListener.js";
 import { checkedHandshakeHeaders } from "./handshakeGuard.js";
+import { openWebSocket } from "./openWebSocket.js";
 import { RealtimeTTSError } from "../../errors/RealtimeTTSError.js";
 
 /** Whether `autoFlush` is on when the caller does not say. */
@@ -176,7 +177,7 @@ export class TextToSpeechWebSocket extends TextToSpeech {
         warnIfDeprecatedModel("tts", backend);
         const autoFlush = requestOptions.autoFlush ?? AUTO_FLUSH_DEFAULT;
         return new Promise((resolve) => {
-            const websocket = new WebSocket(uri, { headers });
+            const websocket = openWebSocket(uri, headers);
 
             // Attach websocket to connection immediately so error handlers are registered
             // This ensures errors during handshake (like 403) are properly emitted via event emitter
