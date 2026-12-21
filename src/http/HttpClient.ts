@@ -663,89 +663,83 @@ function encodeBody({ method, body, form, raw }: Operation, options: BodyFieldOp
 }
 
 /**
- * `JSON.stringify`, refusing NaN and Infinity anywhere in the value: it would
- * send them as `null`, which the API reads as a value, such as "use the team
- * default". The value is first turned into what `JSON.stringify` writes, as it
- * does (`toJSON`, then `Number`, `String`, `Boolean` and `BigInt` objects to their
- * primitives), once and without recursion, so the check sees what is sent and a
- * deep body works as before. A cycle is kept, so `JSON.stringify` throws as before.
+ * `JSON.stringify` as before, refusing NaN and Infinity: it writes them as
+ * `null`, which the API reads as a value, such as "use the team default". The
+ * replacer sees each value as `JSON.stringify` writes it (after `toJSON`) and
+ * returns it unchanged, so key order, `toJSON`, `JSON.rawJSON` and getters work
+ * as before; a `Number` object is converted once, as `JSON.stringify` would.
  */
 function encodeJson(value: unknown): string {
-    const root: { "": unknown } = { "": undefined };
-    const work: ({ holder: Record<string, unknown>; key: string; value: unknown; path: string } | { leave: object })[] = [
-        { holder: root, key: "", value, path: "" },
-    ];
-    const active = new Map<object, object>();
-    for (let item = work.pop(); item !== undefined; item = work.pop()) {
-        if ("leave" in item) {
-            active.delete(item.leave);
-            continue;
+    let root = true;
+    return JSON.stringify(value, function (this: unknown, key: string, member: unknown): unknown {
+        const holder = root ? undefined : this;
+        root = false;
+        let number = member;
+        if (typeof member === "object" && member !== null && isNumberObject(member)) {
+            // `JSON.stringify` writes a Number object as its ToNumber value.
+            number = +(member as unknown as number);
+            member = number;
         }
-        const { holder, key, path } = item;
-        let member = item.value;
-        if ((typeof member === "object" && member !== null) || typeof member === "function" || typeof member === "bigint") {
-            const toJSON = (member as { toJSON?: unknown }).toJSON;
-            if (typeof toJSON === "function") {
-                member = toJSON.call(member, key);
-            }
-        }
-        if (typeof member === "object" && member !== null) {
-            member = unbox(member);
-        }
-        if (typeof member === "number" && !Number.isFinite(member)) {
+        if (typeof number === "number" && !Number.isFinite(number)) {
+            const path = holder === undefined ? "" : pathTo(value, holder, key);
+            const subject = path === "" ? "The body" : path ?? "A value in the body";
             throw new FishAudioError({
-                message: `${path === "" ? "The body" : path} is ${String(member)}; a JSON body cannot hold NaN or Infinity. This attempt was not sent.`,
+                message: `${subject} is ${String(number)}; a JSON body cannot hold NaN or Infinity. This attempt was not sent.`,
             });
         }
-        if (typeof member !== "object" || member === null) {
-            set(holder, key, typeof member === "function" || typeof member === "symbol" ? undefined : member);
-            continue;
-        }
-        const seen = active.get(member);
-        if (seen !== undefined) {
-            set(holder, key, seen);
-            continue;
-        }
-        const array = Array.isArray(member);
-        const copy: Record<string, unknown> = array ? ([] as unknown as Record<string, unknown>) : {};
-        set(holder, key, copy);
-        active.set(member, copy);
-        work.push({ leave: member });
-        const source = member as Record<string, unknown>;
-        const keys = array ? Array.from({ length: (member as unknown[]).length }, (_, index) => String(index)) : Object.keys(member);
-        for (let index = keys.length - 1; index >= 0; index--) {
-            const name = keys[index]!;
-            work.push({ holder: copy, key: name, value: source[name], path: array ? `${path}[${name}]` : fieldPath(path, name) });
-        }
-    }
-    return JSON.stringify(root[""]);
+        return member;
+    });
 }
 
-/** An own key, also `__proto__`, which assignment would take as the prototype. */
-function set(holder: Record<string, unknown>, key: string, value: unknown): void {
-    if (key === "__proto__") {
-        Object.defineProperty(holder, key, { value, enumerable: true, writable: true, configurable: true });
-    } else {
-        holder[key] = value;
+/** A `Number` object, also from another realm, as `JSON.stringify` tells one: by its internal slot. */
+function isNumberObject(value: object): boolean {
+    const tag = Object.prototype.toString.call(value);
+    if (tag !== "[object Number]" && !(Symbol.toStringTag in value)) {
+        return false;
+    }
+    try {
+        Number.prototype.valueOf.call(value);
+        return true;
+    } catch {
+        return false;
     }
 }
 
-/** `Number`, `String`, `Boolean` and `BigInt` objects as `JSON.stringify` writes them, also from another realm. */
-function unbox(value: object): unknown {
-    const slot = (valueOf: () => unknown): { value: unknown } | undefined => {
-        try {
-            return { value: valueOf.call(value) };
-        } catch {
-            return undefined;
+/** At most this many objects and arrays are searched for the field of a refused number. */
+const PATH_SEARCH_LIMIT = 100_000;
+
+/**
+ * The path from `root` to `key` of `holder`, found only after a refusal: by own
+ * data properties, so no getter or `toJSON` runs again, at most
+ * `PATH_SEARCH_LIMIT` objects, each once, in the order `JSON.stringify` writes
+ * them. `undefined` when not found, as for a value `toJSON` made.
+ */
+function pathTo(root: unknown, holder: unknown, key: string): string | undefined {
+    const parents = new Map<object, { parent: object; key: string } | null>();
+    const work: [unknown, { parent: object; key: string } | null][] = [[root, null]];
+    try {
+        for (let item = work.pop(); item !== undefined && parents.size < PATH_SEARCH_LIMIT; item = work.pop()) {
+            const [node, link] = item;
+            if (typeof node !== "object" || node === null || parents.has(node)) {
+                continue;
+            }
+            parents.set(node, link);
+            if (node === holder) {
+                const steps = [{ parent: node, key }];
+                for (let step = link; step !== null; step = parents.get(step.parent) ?? null) {
+                    steps.push(step);
+                }
+                return steps.reduceRight((path, step) => (Array.isArray(step.parent) ? `${path}[${step.key}]` : fieldPath(path, step.key)), "");
+            }
+            const names = Object.keys(node);
+            for (let index = names.length - 1; index >= 0; index--) {
+                work.push([Object.getOwnPropertyDescriptor(node, names[index]!)?.value, { parent: node, key: names[index]! }]);
+            }
         }
-    };
-    if (slot(Number.prototype.valueOf) !== undefined) {
-        return Number(value);
+    } catch {
+        // A Proxy that throws: the message goes without the field.
     }
-    if (slot(String.prototype.valueOf) !== undefined) {
-        return String(value);
-    }
-    return (slot(Boolean.prototype.valueOf) ?? slot(BigInt.prototype.valueOf) ?? { value }).value;
+    return undefined;
 }
 
 /** A key that is not a plain name is quoted, so `["a.b"]` and `a.b` are told apart. */
