@@ -78,22 +78,7 @@ describe("agents query parameters", () => {
     expect(fetchMock.mock.calls[0]![1]?.body).toBe('{"phone_numbers":["+1"],"note":"n"}');
   });
 
-  it("a getter that throws in a request with a body rejects the call's promise, and nothing is sent", async () => {
-    const request = {
-      phone_numbers: ["+1"],
-      get workspace_id(): string {
-        throw new Error("getter");
-      },
-    };
-    let call: Promise<unknown> | undefined;
-    expect(() => {
-      call = client.agents.doNotCall.add(request);
-    }).not.toThrow();
-    await expect(call).rejects.toThrow("getter");
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
-  describe("a method with a query and a body splits the request as main's destructuring did", () => {
+  describe("a method with a query and a body splits the request with `const { workspace_id, ...body } = request`, as on main", () => {
     const ok = () =>
       new Response(JSON.stringify({}), {
         status: 200,
@@ -141,13 +126,8 @@ describe("agents query parameters", () => {
       ["doNotCall.add", () => client.agents.doNotCall.add(null as never)],
       ["doNotCall.remove", () => client.agents.doNotCall.remove(undefined as never)],
       ["tests.settings.update", () => client.agents.tests.settings.update(null as never)],
-    ])("%s rejects a null or undefined request with a TypeError and sends nothing", async (_, call) => {
-      let promise: Promise<unknown> | undefined;
-      expect(() => {
-        promise = call();
-      }).not.toThrow();
-      await expect(promise).rejects.toThrow(TypeError);
-      await expect(promise).rejects.toThrow("Cannot destructure property 'workspace_id' of 'request'");
+    ])("%s throws a TypeError for a null or undefined request and sends nothing", (_, call) => {
+      expect(call).toThrow(TypeError);
       expect(fetchMock).toHaveBeenCalledTimes(0);
     });
 
@@ -157,31 +137,6 @@ describe("agents query parameters", () => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(url().search).toBe("");
       expect(fetchMock.mock.calls[0]![1]?.body).toBe("{}");
-    });
-
-    it("reads the declared query names first, then the body's own properties in order", async () => {
-      fetchMock.mockResolvedValue(ok());
-      const reads: string[] = [];
-      let calls = 0;
-      const request = {
-        get phone_numbers(): string[] {
-          reads.push("phone_numbers");
-          return ["+1"];
-        },
-        get workspace_id(): string {
-          reads.push("workspace_id");
-          return ++calls === 1 ? "first" : "second";
-        },
-        get note(): string {
-          reads.push("note");
-          return "n";
-        },
-      };
-      await client.agents.doNotCall.add(request);
-      expect(fetchMock).toHaveBeenCalledTimes(1);
-      expect(reads).toEqual(["workspace_id", "phone_numbers", "note"]);
-      expect(url().search).toBe("?workspace_id=first");
-      expect(fetchMock.mock.calls[0]![1]?.body).toBe('{"phone_numbers":["+1"],"note":"n"}');
     });
   });
 

@@ -181,12 +181,11 @@ export class HttpClient {
         const sources = [this.options.headers, this.authorization(options.apiKey), options.headers, operation.headers].map(
             (source) => (source === undefined ? undefined : { ...source }),
         );
-        const { query, operation: encoded } = splitQuery(operation);
         const pairs: string[] = [];
-        for (const [name, value] of Object.entries({ ...query, ...options.queryParams })) {
+        for (const [name, value] of Object.entries({ ...queryOf(operation), ...options.queryParams })) {
             appendQuery(pairs, name, value);
         }
-        const body = encoded.upload !== undefined ? await encodeUploadBody(encoded, options) : encodeBody(encoded, options);
+        const body = operation.upload !== undefined ? await encodeUploadBody(operation, options) : encodeBody(operation, options);
         const contentType =
             typeof body === "string" ? "application/json" : operation.raw !== undefined ? operation.raw.contentType : undefined;
         const headers = mergeHeaders(contentType !== undefined ? { "content-type": contentType } : undefined, ...sources);
@@ -708,60 +707,19 @@ async function encodeUploadBody(operation: Operation, options: BodyFieldOptions)
     return data;
 }
 
-/** The query of an operation, as `splitQuery` gives it. */
-function queryOf(operation: Operation): object | undefined {
-    return splitQuery(operation).query;
-}
-
 /**
- * The query of an operation, and the operation to encode the body of. With
- * `queryFields`, the query holds only those names of `query`.
- *
- * When `body` or `form` is that same object, the request is split as
- * `const { workspace_id, ...body } = request` split it: each declared name is
- * read first, in declared order, by property access (so an inherited value or a
- * getter on a prototype is sent), then the body gets every other own enumerable
- * property, in order. A `null` or `undefined` request is a `TypeError`, as the
- * destructuring threw.
- *
- * Otherwise the query holds the declared names of the request's own enumerable
- * properties, in the caller's order (`undefined` and `null` give none, as a
- * spread does).
- *
- * Read inside the call, once, so a getter that throws rejects its promise.
+ * The query of an operation. With `queryFields`, the query holds the declared
+ * names of the request's own enumerable properties, in the caller's order
+ * (`undefined` and `null` give none, as a spread does). Read inside the
+ * asynchronous call, so a getter that throws rejects its promise; a list reads
+ * the request again for its first cursor.
  */
-function splitQuery(operation: Operation): { query: object | undefined; operation: Operation } {
-    const { query, queryFields } = operation;
+function queryOf({ query, queryFields }: Operation): object | undefined {
     if (queryFields === undefined) {
-        return { query, operation };
+        return query;
     }
-    const inBody = Object.hasOwn(operation, "body") && operation.body === query;
-    const inForm = Object.hasOwn(operation, "form") && operation.form === query;
-    if (!inBody && !inForm) {
-        const given: Record<string, unknown> = { ...query };
-        return { query: Object.fromEntries(Object.entries(given).filter(([name]) => queryFields.includes(name))), operation };
-    }
-    if (query === null || query === undefined) {
-        throw new TypeError(`Cannot destructure property '${queryFields[0]}' of 'request' as it is ${query}.`);
-    }
-    const request = query as Record<PropertyKey, unknown>;
-    const picked: Record<string, unknown> = {};
-    for (const name of queryFields) {
-        picked[name] = request[name];
-    }
-    const rest: Record<PropertyKey, unknown> = {};
-    for (const key of Reflect.ownKeys(request)) {
-        if (typeof key === "string" && queryFields.includes(key)) {
-            continue;
-        }
-        if (Object.getOwnPropertyDescriptor(request, key)?.enumerable) {
-            Object.defineProperty(rest, key, { value: request[key], enumerable: true, writable: true, configurable: true });
-        }
-    }
-    return {
-        query: picked,
-        operation: { ...operation, ...(inBody ? { body: rest } : {}), ...(inForm ? { form: rest } : {}) },
-    };
+    const given: Record<string, unknown> = { ...query };
+    return Object.fromEntries(Object.entries(given).filter(([name]) => queryFields.includes(name)));
 }
 
 /** The method that passes `Operation.only`, and where its refused fields belong instead, by operation, for the message. */

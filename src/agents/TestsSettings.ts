@@ -38,13 +38,13 @@ export class TestsSettings {
         request: types.TestsSettingsUpdateParams = {},
         options?: RequestOptions,
     ): ResponsePromise<types.AgentTestSettings> {
+        const { workspace_id, ...body } = request;
         return this._client.request(
             {
                 method: "PATCH",
                 path: "/v1/agent/test-settings",
-                query: request,
-                queryFields: ["workspace_id"],
-                body: request,
+                query: { workspace_id },
+                body,
                 retry: "never",
             },
             options,

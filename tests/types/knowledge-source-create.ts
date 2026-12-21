@@ -35,9 +35,19 @@ export async function calls(client: FishAudioClient, file: File) {
     await sources.create();
     // @ts-expect-error a web page import needs the address
     await sources.createFromUrl({});
+    // @ts-expect-error a web page import needs a request
+    await sources.createFromUrl();
     // @ts-expect-error a web page import takes no file
     await sources.createFromUrl({ url: "x", source: file });
     const mixed = { url: "x", source: file };
     // @ts-expect-error a web page import takes no file, also from a variable
     await sources.createFromUrl(mixed);
+}
+
+// `hours` is required, and `null` (follow the team default) is a value.
+export async function retention(client: FishAudioClient) {
+    await client.agents.dataRetention.update("a", { hours: null });
+    await client.agents.dataRetention.update("a", { hours: 24 });
+    // @ts-expect-error an update names the hours, null for the team default
+    await client.agents.dataRetention.update("a", {});
 }

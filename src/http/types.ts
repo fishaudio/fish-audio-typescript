@@ -94,8 +94,7 @@ export interface Operation {
     query?: object | undefined;
     /**
      * The names of `query` the operation sends, when its request may hold other
-     * values: the rest are left out, or, when `body` or `form` is the same object,
-     * sent there (see `splitQuery`).
+     * values: the rest are left out (see `queryOf`).
      */
     queryFields?: readonly string[];
     /** Sent as JSON. */
