@@ -376,6 +376,7 @@ async function* audioChunks() {
 }
 
 // diarize: false gives plain text. By default the text starts with a speaker tag: "<|speaker:0|> Hello."
+// A turn in which someone cuts in holds a tag for each speaker.
 const stream = fishAudio.speechToText.convertRealtime(
     { model: "transcribe-stream-2", sample_rate: 16000, drafts: true, diarize: false },
     audioChunks(),
@@ -398,8 +399,8 @@ for await (const event of stream) {
 More options are `transcribe-stream-2` only:
 
 - `primary_speaker: true` transcribes the person speaking to your agent and leaves out other voices in the background. `transcribe-stream-1` refuses it.
-- `verbatim: false` leaves out fillers ("um", "uh"), stutters, repetitions and short false starts; the default `true` keeps every word as spoken. `transcribe-stream-1` refuses it.
-- `diarization_mode: "pro"` separates several speakers better than `"standard"`, the default. It is an add-on of $0.06 per session hour, billed per second while it is on. `transcribe-stream-1` refuses it.
+- `verbatim: false` leaves out fillers ("um", "uh"), stutters, repetitions and short false starts; the default `true` keeps them, and numbers still follow `text_format`. Set it when the session starts. `transcribe-stream-1` refuses it.
+- `diarization_mode: "pro"` separates several speakers better than `"standard"`, the default, only while `diarize` is on (the default; the example above turns it off). It is an add-on of $0.06 per session hour, billed per second from when it is on to the end of the session, even if you switch back to `"standard"` or turn `diarize` off. `transcribe-stream-1` refuses it.
 - `language_hints: ["en"]` names the language you expect, so accented speech is transcribed in the right language. The server currently takes one language code; more than one, or a code it does not support, ends the session with an `invalid_config` error. `transcribe-stream-1` ignores it without an error.
 
 An option you leave out is not sent. `session_started` shows the settings in effect, and its `config.model` is the model serving the session: the API serves a model name it does not know with `transcribe-stream-1`, without an error. The first time that happens for a name, the SDK emits a Node.js warning (code `FISH_AUDIO_OTHER_MODEL_SERVED`) that names both; read `config.model` to check each session.

@@ -1,6 +1,6 @@
 /// <reference types="node" />
 // Realtime speech to text against the real API, run only with FISH_LIVE_TESTS=1 and
-// FISH_API_KEY set. Four short TTS calls make the audio, then three transcribe-stream-2
+// FISH_API_KEY set. Five short TTS calls make the audio, then three transcribe-stream-2
 // sessions of about 10 s each; one uses diarization_mode "pro", a paid add-on.
 import { beforeAll, describe, expect, it } from "vitest";
 import { FishAudioClient, type RealtimeSTTEvent, type RealtimeSTTRequest } from "../src/index.js";
@@ -74,8 +74,16 @@ describe.skipIf(!live)("realtime speech to text live", () => {
         console.log("diarization_mode pro:", results.diarization_mode, committed);
 
         expect(results.diarization_mode).toBe("pro");
-        const speakers = new Set(committed.join(" ").match(/<\|speaker:\d+\|>/g));
-        expect(speakers.size).toBeGreaterThanOrEqual(2);
+        // A's two lines share one label and B's two lines another; which number each voice
+        // gets is up to the server.
+        const speakerOf = (word: string) =>
+            (committed.find((text) => text.toLowerCase().includes(word)) ?? "").match(/<\|speaker:\d+\|>/g) ?? [];
+        const [a, b] = [speakerOf("calling"), speakerOf("delivery")];
+        expect(a).toHaveLength(1);
+        expect(b).toHaveLength(1);
+        expect(a).not.toEqual(b);
+        expect(speakerOf("new address")).toEqual(a);
+        expect(speakerOf("oak")).toEqual(b);
     });
 
     it("verbatim false leaves out the fillers", { timeout: 90_000 }, async () => {
@@ -88,9 +96,11 @@ describe.skipIf(!live)("realtime speech to text live", () => {
         console.log("default:", verbatim.results.verbatim, verbatim.committed);
         console.log("verbatim false:", clean.results.verbatim, clean.committed);
 
+        expect(verbatim.results.verbatim).toBe(true);
         expect(fillers.test(verbatim.committed.join(" "))).toBe(true);
         expect(clean.results.verbatim).toBe(false);
-        expect(clean.committed.join(" ")).not.toBe("");
+        expect(clean.committed.join(" ").toLowerCase()).toContain("store");
+        expect(clean.committed.join(" ").toLowerCase()).toContain("tomorrow");
         expect(fillers.test(clean.committed.join(" "))).toBe(false);
     });
 });

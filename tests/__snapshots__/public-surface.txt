@@ -631,6 +631,8 @@ interface RealtimeSTTContextItem
 
 type RealtimeSTTControlMessage = RealtimeSTTAgentSpeakingMessage | RealtimeSTTConfigureMessage | RealtimeSTTContextAddMessage | RealtimeSTTFinalizeMessage | RealtimeSTTKeepaliveMessage
 
+type RealtimeSTTDiarizationMode = "pro" | "standard"
+
 interface RealtimeSTTDraftEvent
   audio_committed_ms?: number
   audio_ms: number
@@ -722,7 +724,7 @@ interface RealtimeSTTProgressEvent
 interface RealtimeSTTRequest
   client_reference_id?: string
   context?: RealtimeSTTContext
-  diarization_mode?: "pro" | "standard"
+  diarization_mode?: RealtimeSTTDiarizationMode
   diarize?: boolean
   drafts?: boolean
   eager?: boolean
@@ -742,7 +744,7 @@ interface RealtimeSTTRequestOptions
   timeoutInSeconds?: number
 
 interface RealtimeSTTResults
-  diarization_mode?: "pro" | "standard"
+  diarization_mode?: RealtimeSTTDiarizationMode
   diarize?: "auto" | "false" | "true" | boolean
   drafts?: boolean
   eot_events?: boolean

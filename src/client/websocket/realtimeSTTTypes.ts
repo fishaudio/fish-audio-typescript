@@ -24,6 +24,13 @@ export type RealtimeSTTTurnDetectionMode = "auto" | "vad" | "manual";
  */
 export type RealtimeSTTTextFormat = "spoken" | "written";
 
+/**
+ * How speakers are told apart (`transcribe-stream-2` only, while `diarize` is not `false`).
+ * - `standard`: built-in speaker tags, included in the session price. The server default.
+ * - `pro`: enhanced separation of several speakers, an add-on of $0.06 per session hour.
+ */
+export type RealtimeSTTDiarizationMode = "standard" | "pro";
+
 export interface RealtimeSTTTurnDetection {
     /** Defaults to `auto`. */
     mode?: RealtimeSTTTurnDetectionMode;
@@ -59,22 +66,22 @@ export interface RealtimeSTTResults {
     primary_speaker?: boolean;
     /**
      * `transcribe-stream-2` only. `false` leaves out fillers ("um", "uh"), stutters,
-     * repetitions and short false starts. Defaults to `true`, every word as spoken;
-     * `configure()` can change it. `transcribe-stream-1` refuses this field: at session start
+     * repetitions and short false starts. Defaults to `true`, which keeps them; numbers
+     * still follow `text_format`. Set it when the session starts. `transcribe-stream-1` refuses this field: at session start
      * with an `invalid_config` error that ends the session (`RealtimeSTTError`), in
      * `configure()` with a `configured` event with `ok: false`.
      */
     verbatim?: boolean;
     /**
      * `transcribe-stream-2` only. `"standard"` (the default) or `"pro"`, enhanced separation
-     * of several speakers. `pro` is an add-on of $0.06 per session hour, billed per second
-     * while it is on; switching back to `standard` during the session keeps the add-on for the
-     * rest of the session. Speaker numbers in drafts are provisional. `configure()` can change
+     * of several speakers while `diarize` is not `false`. `pro` is an add-on of $0.06 per session
+     * hour, billed per second while it is on; switching back to `standard` or turning `diarize`
+     * off during the session keeps the add-on for the rest of the session. Speaker numbers in drafts are provisional. `configure()` can change
      * it. `transcribe-stream-1` refuses this field: at session start with an `invalid_config`
      * error that ends the session (`RealtimeSTTError`), in `configure()` with a `configured`
      * event with `ok: false`.
      */
-    diarization_mode?: "standard" | "pro";
+    diarization_mode?: RealtimeSTTDiarizationMode;
     /**
      * `true` adds a `speaker_turns` list to `draft`, `eager_end_of_turn` and `committed`: one
      * entry per speaker tag in the text, in order. Sent only while `diarize` is not `false`.
@@ -152,10 +159,11 @@ export interface RealtimeSTTRequest {
     verbatim?: boolean;
     /**
      * `transcribe-stream-2` only. `"pro"` separates several speakers better than
-     * `"standard"` (the server default); it is an add-on of $0.06 per session hour.
+     * `"standard"` (the server default) while `diarize` is not `false`; it is an add-on of
+     * $0.06 per session hour, billed to the end of the session once it is on.
      * `transcribe-stream-1` refuses it with `invalid_config`. Not sent when left out.
      */
-    diarization_mode?: "standard" | "pro";
+    diarization_mode?: RealtimeSTTDiarizationMode;
     /**
      * `transcribe-stream-2` only. The language you expect in the session, as a language code
      * such as `["en"]`, so accented speech is transcribed in the right language. The server
