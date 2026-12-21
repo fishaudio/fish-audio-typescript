@@ -39,12 +39,12 @@ describe("a non-finite number in a JSON body", () => {
         ["-Infinity", Number.NEGATIVE_INFINITY],
     ])("is refused at the top level (%s), naming the field, and nothing is sent", async (shown, value) => {
         const error = await refusal(() => client.agents.campaigns.update("c", { max_concurrency: value }));
-        expect(error.message).toBe(`max_concurrency is ${shown}; a JSON body cannot hold NaN or Infinity. Nothing was sent.`);
+        expect(error.message).toBe(`max_concurrency is ${shown}; a JSON body cannot hold NaN or Infinity. This attempt was not sent.`);
     });
 
     it("is refused on a body shaped like a retention update, { hours: NaN }, as from Number(process.env.UNSET)", async () => {
         const error = await refusal(() => client.request("PATCH", "/v1/agent/agents/a/data-retention", { body: { hours: Number(undefined) } }));
-        expect(error.message).toBe("hours is NaN; a JSON body cannot hold NaN or Infinity. Nothing was sent.");
+        expect(error.message).toBe("hours is NaN; a JSON body cannot hold NaN or Infinity. This attempt was not sent.");
     });
 
     it.each([
@@ -54,7 +54,7 @@ describe("a non-finite number in a JSON body", () => {
     ])("is refused when nested in objects and arrays (%s), with its path", async (shown, value) => {
         const body = { tools: [{ name: "a" }, { limits: { scores: [1, value] } }] };
         const error = await refusal(() => client.request("POST", "/v1/x", { body }));
-        expect(error.message).toBe(`tools[1].limits.scores[1] is ${shown}; a JSON body cannot hold NaN or Infinity. Nothing was sent.`);
+        expect(error.message).toBe(`tools[1].limits.scores[1] is ${shown}; a JSON body cannot hold NaN or Infinity. This attempt was not sent.`);
     });
 
     it("is refused in fields added with bodyParams or additionalBodyParameters", async () => {

@@ -694,7 +694,7 @@ function encodeJson(value: unknown): string {
         }
         if (typeof member === "number" && !Number.isFinite(member)) {
             throw new FishAudioError({
-                message: `${path === "" ? "The body" : path} is ${String(member)}; a JSON body cannot hold NaN or Infinity. Nothing was sent.`,
+                message: `${path === "" ? "The body" : path} is ${String(member)}; a JSON body cannot hold NaN or Infinity. This attempt was not sent.`,
             });
         }
         if (typeof member !== "object" || member === null) {
