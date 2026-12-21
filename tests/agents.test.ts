@@ -486,8 +486,8 @@ describe("client.agents: data retention and web page sources", () => {
         await expect(client.agents.dataRetention.update("a", { hours: 1e9 })).rejects.toBeInstanceOf(UnprocessableEntityError);
     });
 
-    it.skip("refuses NaN hours before sending (needs #128 (non-finite numbers are refused before sending); unskip when #128 is merged)", async () => {
-        await expect(client.agents.dataRetention.update("a", { hours: NaN })).rejects.toThrow();
+    it("refuses NaN hours before sending", async () => {
+        await expect(client.agents.dataRetention.update("a", { hours: NaN })).rejects.toThrow(/^hours is NaN; a JSON body cannot hold NaN or Infinity\. This attempt was not sent\.$/);
         expect(fetchMock).not.toHaveBeenCalled();
     });
 

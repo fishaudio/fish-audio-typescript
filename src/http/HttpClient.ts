@@ -661,9 +661,97 @@ function encodeBody({ method, path, body, form, raw, only }: Operation, options:
     }
     if (alias !== undefined) {
         const isObject = typeof body === "object" && body !== null && !Array.isArray(body);
-        return JSON.stringify(isObject ? { ...body, ...alias } : body);
+        return encodeJson(isObject ? { ...body, ...alias } : body);
     }
-    return JSON.stringify(extra === undefined ? body : { ...body, ...extra });
+    return encodeJson(extra === undefined ? body : { ...body, ...extra });
+}
+
+/**
+ * `JSON.stringify` as before, refusing NaN and Infinity: it writes them as
+ * `null`, which the API reads as a value, such as "use the team default". The
+ * replacer sees each value as `JSON.stringify` writes it (after `toJSON`) and
+ * returns it unchanged, so key order, `toJSON`, `JSON.rawJSON` and getters work
+ * as before; a `Number` object is converted once, as `JSON.stringify` would.
+ */
+function encodeJson(value: unknown): string {
+    let root = true;
+    return JSON.stringify(value, function (this: unknown, key: string, member: unknown): unknown {
+        const holder = root ? undefined : this;
+        root = false;
+        let number = member;
+        if (typeof member === "object" && member !== null && isNumberObject(member)) {
+            // `JSON.stringify` writes a Number object as its ToNumber value.
+            number = +(member as unknown as number);
+            member = number;
+        }
+        if (typeof number === "number" && !Number.isFinite(number)) {
+            const path = holder === undefined ? "" : pathTo(value, holder, key);
+            const subject = path === "" ? "The body" : path ?? "A value in the body";
+            throw new FishAudioError({
+                message: `${subject} is ${String(number)}; a JSON body cannot hold NaN or Infinity. This attempt was not sent.`,
+            });
+        }
+        return member;
+    });
+}
+
+/** A `Number` object, also from another realm, as `JSON.stringify` tells one: by its internal slot. */
+function isNumberObject(value: object): boolean {
+    const tag = Object.prototype.toString.call(value);
+    if (tag !== "[object Number]" && !(Symbol.toStringTag in value)) {
+        return false;
+    }
+    try {
+        Number.prototype.valueOf.call(value);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+/** At most this many objects and arrays are searched for the field of a refused number. */
+const PATH_SEARCH_LIMIT = 100_000;
+
+/**
+ * The path from `root` to `key` of `holder`, found only after a refusal: by own
+ * data properties, so no getter or `toJSON` runs again, at most
+ * `PATH_SEARCH_LIMIT` objects, each once, in the order `JSON.stringify` writes
+ * them. `undefined` when not found, as for a value `toJSON` made.
+ */
+function pathTo(root: unknown, holder: unknown, key: string): string | undefined {
+    const parents = new Map<object, { parent: object; key: string } | null>();
+    const work: [unknown, { parent: object; key: string } | null][] = [[root, null]];
+    try {
+        for (let item = work.pop(); item !== undefined && parents.size < PATH_SEARCH_LIMIT; item = work.pop()) {
+            const [node, link] = item;
+            if (typeof node !== "object" || node === null || parents.has(node)) {
+                continue;
+            }
+            parents.set(node, link);
+            if (node === holder) {
+                const steps = [{ parent: node, key }];
+                for (let step = link; step !== null; step = parents.get(step.parent) ?? null) {
+                    steps.push(step);
+                }
+                return steps.reduceRight((path, step) => (Array.isArray(step.parent) ? `${path}[${step.key}]` : fieldPath(path, step.key)), "");
+            }
+            const names = Object.keys(node);
+            for (let index = names.length - 1; index >= 0; index--) {
+                work.push([Object.getOwnPropertyDescriptor(node, names[index]!)?.value, { parent: node, key: names[index]! }]);
+            }
+        }
+    } catch {
+        // A Proxy that throws: the message goes without the field.
+    }
+    return undefined;
+}
+
+/** A key that is not a plain name is quoted, so `["a.b"]` and `a.b` are told apart. */
+function fieldPath(parent: string, key: string): string {
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) {
+        return `${parent}[${JSON.stringify(key)}]`;
+    }
+    return parent === "" ? key : `${parent}.${key}`;
 }
 
 /**
