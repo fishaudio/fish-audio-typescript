@@ -66,10 +66,11 @@ export interface RealtimeSTTResults {
     primary_speaker?: boolean;
     /**
      * `transcribe-stream-2` only. `false` leaves out fillers ("um", "uh"), stutters,
-     * repetitions and short false starts. Defaults to `true`, which keeps them; numbers
-     * still follow `text_format`. Set it when the session starts. `transcribe-stream-1` refuses this field: at session start
-     * with an `invalid_config` error that ends the session (`RealtimeSTTError`), in
-     * `configure()` with a `configured` event with `ok: false`.
+     * accidental repetitions and short false starts. Defaults to `true`, which keeps them;
+     * numbers still follow `text_format`. Set it when the session starts.
+     * `transcribe-stream-1` refuses this field: at session start with an `invalid_config`
+     * error that ends the session (`RealtimeSTTError`), in `configure()` with a `configured`
+     * event with `ok: false`.
      */
     verbatim?: boolean;
     /**
@@ -153,7 +154,7 @@ export interface RealtimeSTTRequest {
     primary_speaker?: boolean;
     /**
      * `transcribe-stream-2` only. `false` leaves out fillers ("um", "uh"), stutters,
-     * repetitions and short false starts (the server default is `true`).
+     * accidental repetitions and short false starts (the server default is `true`).
      * `transcribe-stream-1` refuses it with `invalid_config`. Not sent when left out.
      */
     verbatim?: boolean;
