@@ -3,7 +3,7 @@ import type { ClientRequest, IncomingMessage } from "node:http";
 import type { RawResponse } from "../../core/fetcher/RawResponse.js";
 import { onAbort } from "./abortListener.js";
 import { FishAudioError } from "../../errors/FishAudioError.js";
-import { checkedHeader } from "../../http/guards.js";
+import { checkedHandshakeHeaders } from "./handshakeGuard.js";
 import { startConnectTimer } from "./connectTimer.js";
 import { handshakeError, readRefusalBody, upgradeResponse, type RefusalBody } from "./handshakeResponse.js";
 
@@ -366,18 +366,16 @@ export abstract class RealtimeSession<E> {
 
         let websocket: WebSocket;
         try {
-            // Checked before `new WebSocket`: Node's error for a bad header name
-            // quotes the name, which may hold a misplaced API key.
-            const headers: Record<string, string> = {};
-            for (const [name, value] of Object.entries(params.headers)) {
-                headers[name] = checkedHeader(name, value);
-            }
+            // Checked before `new WebSocket`: Node's error for a bad header
+            // quotes its name, which may hold a misplaced API key.
+            const headers = checkedHandshakeHeaders(params.headers);
             // Throws at once for a malformed URL.
             websocket = new WebSocket(params.url, { headers });
         } catch (error) {
             const cause = toError(error);
             if (error instanceof FishAudioError) {
-                this.end(this.failure({ message: error.message }));
+                // No cause: the message is all there is, and it quotes no header.
+                this.end(this.failure({ message: `Could not open the realtime connection: ${error.message}` }));
             } else {
                 this.end(this.failure({ message: `Could not open the realtime connection: ${cause.message}`, cause }));
             }

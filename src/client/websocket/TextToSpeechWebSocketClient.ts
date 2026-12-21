@@ -13,7 +13,7 @@ import { realtimeUrl } from "./realtimeUrl.js";
 import { warnIfDeprecatedModel } from "../../api/resources/deprecatedModels.js";
 import { connectExpired, startConnectTimer } from "./connectTimer.js";
 import { onAbort } from "./abortListener.js";
-import { checkedHeader } from "../../http/guards.js";
+import { checkedHandshakeHeaders } from "./handshakeGuard.js";
 import { RealtimeTTSError } from "../../errors/RealtimeTTSError.js";
 
 /** Whether `autoFlush` is on when the caller does not say. */
@@ -133,15 +133,14 @@ export class TextToSpeechWebSocket extends TextToSpeech {
             const uri = await this.getWebSocketUri();
             // The client's and the call's headers go along; a User-Agent among
             // them is appended to the SDK's own.
-            const headers = withUserAgent(
-                await handshakeHeaders(this._options.headers, requestOptions.headers, {
-                    Authorization: `Bearer ${apiKey}`,
-                    model: backend,
-                }),
+            const headers = checkedHandshakeHeaders(
+                withUserAgent(
+                    await handshakeHeaders(this._options.headers, requestOptions.headers, {
+                        Authorization: `Bearer ${apiKey}`,
+                        model: backend,
+                    }),
+                ),
             );
-            for (const [name, value] of Object.entries(headers)) {
-                headers[name] = checkedHeader(name, value);
-            }
             return { uri, headers };
         };
         // Already aborted, also while the options were read: no supplier is called and nothing is sent.
