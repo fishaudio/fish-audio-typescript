@@ -60,6 +60,8 @@ export const AGENT_WRITE_NOTES: Readonly<Record<string, LostNote>> = {
     "POST /v1/agent/knowledge-sources": create("knowledge source", "knowledge sources"),
     "PATCH /v1/agent/knowledge-sources/{source_id}": UPDATE,
     "DELETE /v1/agent/knowledge-sources/{source_id}": DELETE,
+    // Refresh is safe to repeat, though not the same answer: each refresh reads
+    // the page again and moves last_fetched_at; a changed page is a new revision.
     "POST /v1/agent/knowledge-sources/{source_id}/refresh": UPDATE,
     "POST /v1/agent/tools": create("tool", "tools"),
     "PATCH /v1/agent/tools/{tool_id}": UPDATE,
