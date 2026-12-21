@@ -39,6 +39,7 @@ describe.skipIf(!live)("agents live", () => {
             expect(source.source_url).toBe("https://example.com");
             expect(source.refresh_frequency).toBe("off");
             const refreshed = await sources.refresh(source.knowledge_source_id);
+            expect(refreshed.last_fetched_at).toBeTruthy();
             expect(refreshed.last_fetched_at).not.toBe(source.last_fetched_at);
         } finally {
             await sources.delete(source.knowledge_source_id);
