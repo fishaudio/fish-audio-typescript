@@ -1040,7 +1040,7 @@ A refused realtime speech-to-text connection throws the class the table gives fo
 import { FishAudioError, NotFoundError } from "fish-audio";
 
 try {
-    await client.voices.get("voice-id");
+    await client.voices.get("0123456789abcdef0123456789abcdef"); // no voice has this id
 } catch (err) {
     if (err instanceof NotFoundError) {
         // the voice does not exist
