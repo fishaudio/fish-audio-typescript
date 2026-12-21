@@ -40,6 +40,62 @@ interface BadRequestErrorBody
   request_id?: string
   status?: number
 
+interface BillingUsage
+  amount_unit?: string
+  as_of: string
+  currency?: string
+  days?: BillingUsageDay[]
+  from: string
+  invoice_timezone?: string
+  pricing_basis?: BillingUsagePricingBasis
+  schema_version?: string
+  summary: BillingUsageSummary
+  team_id: string
+  timezone?: string
+  to: string
+
+interface BillingUsageDay
+  available: boolean
+  cost_usd?: string | null
+  covered_by_credits_usd?: string | null
+  date: string
+  is_partial: boolean
+  items?: BillingUsageItem[]
+  last_changed_at?: string | null
+  net_of_credits_usd?: string | null
+  overage_usd?: string | null
+  paid_from_balance_usd?: string | null
+  source?: OpenEnum<"ledger" | "legacy_stats"> | null
+
+type BillingUsageGroupBy = "product" | "sku"
+
+interface BillingUsageItem
+  category?: string | null
+  cost_usd: string
+  covered_by_credits_usd?: string | null
+  model?: string | null
+  net_of_credits_usd?: string | null
+  overage_usd?: string | null
+  paid_from_balance_usd?: string | null
+  pricing: OpenEnum<"deferred_to_invoice" | "included_free" | "metered">
+  product: string
+  quantity?: string | null
+  sku?: string | null
+  unit?: string | null
+
+interface BillingUsagePricingBasis
+  credits?: string
+  description?: string
+  discounts?: string
+  invoice_authoritative?: boolean
+
+interface BillingUsageSummary
+  cost_usd: string | null
+  covered_by_credits_usd: string | null
+  net_of_credits_usd: string | null
+  overage_usd: string | null
+  paid_from_balance_usd: string | null
+
 class CloseEvent
   new(): CloseEvent
   readonly event: "stop"
@@ -402,6 +458,15 @@ class ForbiddenError extends FishAudioError
   readonly requestId?: string | undefined
   readonly retryAfter?: number | undefined
   readonly statusCode?: number | undefined
+
+interface GetBillingUsageParams
+  from?: string
+  group_by?: BillingUsageGroupBy
+  include_empty_days?: boolean
+  model?: string
+  product?: string
+  team_id?: string
+  to?: string
 
 interface HttpValidationError
   detail?: ValidationError[]
@@ -1117,6 +1182,64 @@ interface user.APICreditResponse
   has_phone_sha256: boolean
   updated_at: string
   user_id: string
+interface user.BillingUsage
+  amount_unit?: string
+  as_of: string
+  currency?: string
+  days?: BillingUsageDay[]
+  from: string
+  invoice_timezone?: string
+  pricing_basis?: BillingUsagePricingBasis
+  schema_version?: string
+  summary: BillingUsageSummary
+  team_id: string
+  timezone?: string
+  to: string
+interface user.BillingUsageDay
+  available: boolean
+  cost_usd?: string | null
+  covered_by_credits_usd?: string | null
+  date: string
+  is_partial: boolean
+  items?: BillingUsageItem[]
+  last_changed_at?: string | null
+  net_of_credits_usd?: string | null
+  overage_usd?: string | null
+  paid_from_balance_usd?: string | null
+  source?: OpenEnum<"ledger" | "legacy_stats"> | null
+type user.BillingUsageGroupBy = "product" | "sku"
+interface user.BillingUsageItem
+  category?: string | null
+  cost_usd: string
+  covered_by_credits_usd?: string | null
+  model?: string | null
+  net_of_credits_usd?: string | null
+  overage_usd?: string | null
+  paid_from_balance_usd?: string | null
+  pricing: OpenEnum<"deferred_to_invoice" | "included_free" | "metered">
+  product: string
+  quantity?: string | null
+  sku?: string | null
+  unit?: string | null
+interface user.BillingUsagePricingBasis
+  credits?: string
+  description?: string
+  discounts?: string
+  invoice_authoritative?: boolean
+interface user.BillingUsageSummary
+  cost_usd: string | null
+  covered_by_credits_usd: string | null
+  net_of_credits_usd: string | null
+  overage_usd: string | null
+  paid_from_balance_usd: string | null
+interface user.GetBillingUsageParams
+  from?: string
+  group_by?: BillingUsageGroupBy
+  include_empty_days?: boolean
+  model?: string
+  product?: string
+  team_id?: string
+  to?: string
 interface user.PackageResponse
   balance: number
   created_at: string
@@ -1250,6 +1373,7 @@ class Tokens
 class User
   new(_options?: Options = {}): User
   [Symbol.INSPECT](_depth: number, _options: unknown, inspect: (value: unknown) => string): string
+  getBillingUsage(request?: GetBillingUsageParams = {}, requestOptions?: RequestOptions | undefined): HttpResponsePromise<BillingUsage>
   get_api_credit(requestOptions?: RequestOptions | undefined): HttpResponsePromise<APICreditResponse>
   get_package(requestOptions?: RequestOptions | undefined): HttpResponsePromise<PackageResponse>
   toJSON(): Record<string, string>
@@ -1336,6 +1460,8 @@ interface WithRawResponse<T>
 type FetchPage<Item, Extra> = (cursor: string) => Promise<Page<Item, Extra>>
 
 type HeaderValues = { [x: string]: Supplier<string | null | undefined>; }
+
+type OpenEnum<T extends string> = T | (string & {})
 
 type RawResponse = { readonly headers: Headers; readonly redirected: boolean; readonly status: number; readonly statusText: string; readonly type: ResponseType; readonly url: string; }
 

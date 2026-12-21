@@ -22,3 +22,48 @@ it("voices.search() gives the paging fields of the response as sent: values, nul
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ total: 1, items: [], ...nulls })));
     expect(await client.voices.search({}, { maxRetries: 0 })).toEqual({ total: 1, items: [], ...nulls });
 });
+
+it("voices.search() sends every documented field and no other property of the object it is given", async () => {
+    const client = new FishAudioClient({ apiKey: "key", baseUrl: "https://api.example" });
+    const fetchMock = vi.fn(async () => Response.json({ total: 0, items: [] }));
+    vi.stubGlobal("fetch", fetchMock);
+    // A variable with extra properties passes the type check; only the documented fields may reach the URL.
+    const params = {
+        page_size: 10,
+        page_number: 2,
+        title: "x",
+        tag: ["a", "b"],
+        self: false,
+        author_id: "author",
+        language: ["en", "zh"],
+        title_language: "en",
+        licensed: true,
+        source: ["pvc", "licensed"] as ("pvc" | "licensed")[],
+        sort_by: "created_at" as const,
+        apiKey: "k",
+        secret: "s",
+    };
+    await client.voices.search(params, { maxRetries: 0 });
+    const url = new URL(String((fetchMock.mock.calls[0] as unknown[])[0]));
+    expect(url.pathname).toBe("/model");
+    expect([...url.searchParams]).toEqual([
+        ["page_size", "10"],
+        ["page_number", "2"],
+        ["title", "x"],
+        ["tag", "a"],
+        ["tag", "b"],
+        ["self", "false"],
+        ["author_id", "author"],
+        ["language", "en"],
+        ["language", "zh"],
+        ["title_language", "en"],
+        ["licensed", "true"],
+        ["source", "pvc"],
+        ["source", "licensed"],
+        ["sort_by", "created_at"],
+    ]);
+
+    // Other query parameters still go through `queryParams`.
+    await client.voices.search({ title: "x" }, { maxRetries: 0, queryParams: { extra: "1" } });
+    expect(String((fetchMock.mock.calls[1] as unknown[])[0])).toBe("https://api.example/model?title=x&extra=1");
+});

@@ -6,6 +6,8 @@ import * as errors from "../../../errors/index.js";
 import * as apiErrors from "../../../api/errors/index.js";
 import { APICreditResponse } from "./types/APICreditResponse.js";
 import { PackageResponse } from "./types/PackageResponse.js";
+import type { BillingUsage } from "./types/BillingUsage.js";
+import type { GetBillingUsageParams } from "./requests/GetBillingUsageParams.js";
 import { HttpClient } from "../../../http/HttpClient.js";
 import type { HttpClientOptions } from "../../../http/types.js";
 
@@ -93,6 +95,35 @@ export class User {
         return core.HttpResponsePromise.fromPromise(
             this._http
                 .request<PackageResponse>({ method: "GET", path: "/wallet/self/package", retry: "read", relativeBaseUrl: true }, requestOptions)
+                .withRawResponse(),
+        );
+    }
+
+    /**
+     * Gets the daily billing usage and cost of the whole team, across all API keys. Needs a key with the
+     * `billing:read` scope, or a Classic key of a team owner, admin or billing member. Days are UTC; amounts are
+     * exact decimal strings in USD dollars. Past days can be restated: read the trailing 7 days again and compare
+     * `last_changed_at`. Sent again after a lost connection, 408, 429 or 5xx.
+     *
+     * @param {GetBillingUsageParams} request
+     * @param {User.RequestOptions} requestOptions - Request-specific configuration.
+     *
+     * @throws {@link errors.FishAudioError} or a subclass: one per HTTP status (such as {@link apiErrors.NotFoundError}),
+     * {@link errors.FishAudioConnectionError} when the connection fails, {@link errors.FishAudioTimeoutError} on a timeout.
+     *
+     * @example
+     *     await client.user.getBillingUsage({ group_by: "product" }) // 30 UTC days up to today
+     */
+    public getBillingUsage(
+        request: GetBillingUsageParams = {},
+        requestOptions?: User.RequestOptions,
+    ): core.HttpResponsePromise<BillingUsage> {
+        // Only the documented fields go into the URL; other query parameters go in `requestOptions.queryParams`.
+        const { from, to, group_by, product, model, include_empty_days, team_id } = request;
+        const query = { from, to, group_by, product, model, include_empty_days, team_id };
+        return core.HttpResponsePromise.fromPromise(
+            this._http
+                .request<BillingUsage>({ method: "GET", path: "/v1/billing/usage", query, retry: "read", relativeBaseUrl: true }, requestOptions)
                 .withRawResponse(),
         );
     }
