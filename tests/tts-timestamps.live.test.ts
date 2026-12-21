@@ -10,10 +10,30 @@ const TEXT = "Hello! Welcome to Fish Audio.";
 const WORDS = ["Hello", "Welcome", "to", "Fish", "Audio"];
 
 /** Seconds of 16-bit mono PCM in a WAV file with a plain 44-byte header. */
+/**
+ * The length of a WAV file, read from its fmt and data chunks. A streamed file may give its data
+ * size as 0 or 0xFFFFFFFF: then the rest of the file is the data.
+ */
 function wavSeconds(wav: Uint8Array): number {
     const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
-    const rate = view.getUint32(24, true);
-    return (wav.byteLength - 44) / (rate * 2);
+    const text = (at: number) => String.fromCharCode(...wav.subarray(at, at + 4));
+    if (wav.byteLength < 12 || text(0) !== "RIFF" || text(8) !== "WAVE") {
+        throw new Error(`not a WAV file: ${wav.byteLength} bytes`);
+    }
+    let byteRate = 0;
+    for (let pos = 12; pos + 8 <= wav.byteLength; ) {
+        const id = text(pos);
+        const size = view.getUint32(pos + 4, true);
+        const body = pos + 8;
+        if (id === "fmt " && size >= 16 && body + 16 <= wav.byteLength) {
+            byteRate = view.getUint32(body + 8, true);
+        } else if (id === "data" && byteRate > 0) {
+            const rest = wav.byteLength - body;
+            return (size !== 0 && size !== 0xffffffff && size < rest ? size : rest) / byteRate;
+        }
+        pos = body + size + (size & 1);
+    }
+    throw new Error("no fmt or data chunk in the WAV file");
 }
 
 describe.skipIf(!live)("text to speech with timestamps live", () => {

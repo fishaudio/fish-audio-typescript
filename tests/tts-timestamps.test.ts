@@ -11,12 +11,15 @@ import {
     FishAudioClient,
     FishAudioConnectionError,
     FishAudioError,
+    TTSStreamError,
+    type TTSStreamErrorKind,
     type TTSTimestampEvent,
 } from "../src/index.js";
 import { serializeTtsRequest } from "../src/api/resources/textToSpeech/serialize.js";
 import { SSEDecoder, parseTimestampEvent } from "../src/api/resources/textToSpeech/timestamps.js";
 
 interface Seen {
+    method: string;
     url: string;
     headers: IncomingMessage["headers"];
     body: Buffer;
@@ -36,7 +39,7 @@ beforeAll(async () => {
         const chunks: Buffer[] = [];
         request.on("data", (chunk: Buffer) => chunks.push(chunk));
         request.on("end", () => {
-            seen.push({ url: request.url!, headers: request.headers, body: Buffer.concat(chunks) });
+            seen.push({ method: request.method!, url: request.url!, headers: request.headers, body: Buffer.concat(chunks) });
             reply(request, response);
         });
     });
@@ -121,6 +124,7 @@ describe("the request", () => {
         const request = { text: "Hello world. Bye.", reference_id: "voice-1", format: "opus" as const, latency: "balanced" as const };
         await client().textToSpeech.convertWithTimestamps(request, "s2.1-pro");
         const [sent] = seen;
+        expect(sent!.method).toBe("POST");
         expect(sent!.url).toBe("/v1/tts/stream/with-timestamp");
         expect(sent!.headers.model).toBe("s2.1-pro");
         expect(sent!.headers.accept).toBe("text/event-stream");
@@ -260,7 +264,9 @@ describe("failures while streaming", () => {
             }
         })();
         expect(audio).toEqual(["aa"]);
+        expect(error).toBeInstanceOf(TTSStreamError);
         expect(error).toBeInstanceOf(FishAudioError);
+        expect((error as TTSStreamError).kind).toBe("server_error");
         expect((error as Error).message).toBe("Text-to-speech stream failed: synthesis failed");
         expect((error as FishAudioError).rawResponse?.headers.get("x-fish-trace-id")).toBe("trace-1");
         await closed[0];
@@ -273,26 +279,33 @@ describe("failures while streaming", () => {
         ["audio that is not base64", `data: ${JSON.stringify({ audio_base64: "%%%", chunk_seq: 0 })}\n\n`],
         ["a malformed alignment", `data: ${JSON.stringify({ audio_base64: "", alignment: { segments: "x" }, chunk_seq: 0 })}\n\n`],
         ["a segment without times", `data: ${JSON.stringify({ audio_base64: "", alignment: { segments: [{ text: "a" }], audio_duration: 1 }, chunk_seq: 0 })}\n\n`],
-        ["a negative chunk_seq", `data: ${JSON.stringify({ audio_base64: "", alignment: null, chunk_seq: -1 })}\n\n`],
+        ["a fractional chunk_seq", `data: ${JSON.stringify({ audio_base64: "", alignment: null, chunk_seq: 1.5 })}\n\n`],
+        ["a null chunk_seq", `data: ${JSON.stringify({ audio_base64: "", alignment: null, chunk_seq: null })}\n\n`],
+        ["a null offset", `data: ${JSON.stringify({ audio_base64: "", alignment: null, chunk_seq: 0, chunk_audio_offset_sec: null })}\n\n`],
+        ["a null content", `data: ${JSON.stringify({ audio_base64: "", content: null, alignment: null, chunk_seq: 0 })}\n\n`],
+        ["base64 without padding", `data: ${JSON.stringify({ audio_base64: "QQ", chunk_seq: 0 })}\n\n`],
         ["an offset that is a string", `data: ${JSON.stringify({ audio_base64: "", alignment: null, chunk_seq: 0, chunk_audio_offset_sec: "1" })}\n\n`],
-    ])("an event with %s throws a FishAudioError and closes the connection", async (_name, frame) => {
+    ])("an event with %s throws a malformed_event TTSStreamError and closes the connection", async (_name, frame) => {
         reply = sse([TWO_CHUNKS[0]!, frame, TWO_CHUNKS[1]!], { end: false });
-        const call = client().textToSpeech.convertWithTimestamps({ text: "Hi" });
-        await expect(call).rejects.toBeInstanceOf(FishAudioError);
-        await expect(call).rejects.toThrow("Unexpected event in text-to-speech stream: ");
+        const error = await client().textToSpeech.convertWithTimestamps({ text: "Hi" }).catch((err: unknown) => err);
+        expect(error).toBeInstanceOf(TTSStreamError);
+        expect((error as TTSStreamError).kind).toBe("malformed_event");
+        expect((error as Error).message).toMatch(/^Unexpected event in text-to-speech stream: /);
+        expect((error as TTSStreamError).rawResponse?.headers.get("x-fish-trace-id")).toBe("trace-1");
         await closed[0];
     });
 
-    it("a stream that ends inside an event throws instead of returning part of the audio", async () => {
-        reply = sse([TWO_CHUNKS[0]!, TWO_CHUNKS[1]!.slice(0, 40)]);
-        const call = client().textToSpeech.convertWithTimestamps({ text: "Hi" });
-        await expect(call).rejects.toBeInstanceOf(FishAudioError);
-        await expect(call).rejects.toThrow("ended in the middle of an event");
-    });
-
-    it("a stream that ends after data lines without the closing blank line throws too", async () => {
-        reply = sse([TWO_CHUNKS[0]!, TWO_CHUNKS[1]!.slice(0, -1)]);
-        await expect(client().textToSpeech.convertWithTimestamps({ text: "Hi" })).rejects.toThrow("ended in the middle of an event");
+    it.each([
+        ["inside a line", TWO_CHUNKS[1]!.slice(0, 40)],
+        ["after data lines without the closing blank line", TWO_CHUNKS[1]!.slice(0, -1)],
+        ["after an event line only", "event: message\n"],
+        ["after an error event line only", "event: error\r\n"],
+    ])("a stream that ends %s throws an incomplete TTSStreamError instead of returning part of the audio", async (_name, last) => {
+        reply = sse([TWO_CHUNKS[0]!, last]);
+        const error = await client().textToSpeech.convertWithTimestamps({ text: "Hi" }).catch((err: unknown) => err);
+        expect(error).toBeInstanceOf(TTSStreamError);
+        expect((error as TTSStreamError).kind).toBe("incomplete");
+        expect((error as Error).message).toContain("ended in the middle of an event");
     });
 
     it("a connection that breaks throws FishAudioConnectionError that says the audio may be billed", async () => {
@@ -316,6 +329,7 @@ describe("failures while streaming", () => {
         expect((error as Error).message).toMatch(/^Connection lost while reading POST \/v1\/tts\/stream\/with-timestamp: /);
         expect((error as Error).message).toMatch(/The API may have generated the audio; sending it again is safe, but may bill it twice\.$/);
         expect((error as Error).cause).toBeDefined();
+        expect((error as FishAudioConnectionError).rawResponse?.headers.get("x-fish-trace-id")).toBe("trace-1");
     });
 });
 
@@ -421,6 +435,45 @@ describe("SSE framing", () => {
         expect(decodeIn([new TextEncoder().encode("event: ping\n\n")])).toEqual([]);
     });
 
+    it("a CRLF split from its LF, then a blank LF line, dispatches the event", () => {
+        const enc = new TextEncoder();
+        expect(decodeIn([enc.encode('data: {"audio_base64":"QQ=="}\r'), enc.encode("\n"), enc.encode("\n")])).toEqual([
+            { event: "message", data: '{"audio_base64":"QQ=="}' },
+        ]);
+    });
+
+    it("mixed line endings decode the same when fed byte by byte", () => {
+        const body = "event: message\r\ndata: a\r\r\ndata: b\n\r\nevent: error\rdata: x\n\ndata: y\r\n\n";
+        const want = [
+            { event: "message", data: "a" },
+            { event: "message", data: "b" },
+            { event: "error", data: "x" },
+            { event: "message", data: "y" },
+        ];
+        const bytes = new TextEncoder().encode(body);
+        expect(decodeIn([...bytes].map((b) => new Uint8Array([b])))).toEqual(want);
+        for (let i = 0; i <= bytes.length; i++) {
+            for (let j = i; j <= bytes.length; j += 3) {
+                expect(decodeIn([bytes.slice(0, i), bytes.slice(i, j), bytes.slice(j)])).toEqual(want);
+            }
+        }
+    });
+
+    it("a 16 MiB event decodes in linear time, in 4 KiB reads", () => {
+        // A decoder that rescans the unfinished line on every read needs many seconds for this.
+        const audio = "A".repeat(16 * 1024 * 1024);
+        const bytes = new TextEncoder().encode(`data: {"audio_base64":"${audio}"}\n\n`);
+        const started = performance.now();
+        const decoder = new SSEDecoder();
+        const events: { event: string; data: string }[] = [];
+        for (let i = 0; i < bytes.length; i += 4096) {
+            events.push(...decoder.feed(bytes.subarray(i, i + 4096)));
+        }
+        expect(events).toHaveLength(1);
+        expect(parseTimestampEvent(events[0]!.data).audio.byteLength).toBe(12 * 1024 * 1024);
+        expect(performance.now() - started).toBeLessThan(3000);
+    });
+
     it("missing optional fields read as the Python SDK reads them", () => {
         expect(parseTimestampEvent(JSON.stringify({ audio_base64: "" }))).toEqual({
             audio: new Uint8Array(0),
@@ -429,5 +482,169 @@ describe("SSE framing", () => {
             chunk_seq: 0,
             chunk_audio_offset_sec: 0,
         });
+    });
+});
+
+/** All frames in one write, then the response stays open. */
+const oneWrite =
+    (frames: string[]): Handler =>
+    (_q, r) => {
+        r.writeHead(200, { "Content-Type": "text/event-stream", "X-Fish-Trace-Id": "trace-1" });
+        r.write(frames.join(""));
+    };
+
+describe("nothing arrives after close or abort", () => {
+    it("after close(), events the SDK already received are not delivered", async () => {
+        reply = oneWrite(TWO_CHUNKS);
+        const stream = await client().textToSpeech.streamWithTimestamps({ text: "Hi" });
+        expect((await stream.next()).done).toBe(false);
+        await stream.close();
+        expect(await stream.next()).toEqual({ done: true, value: undefined });
+        await closed[0];
+    });
+
+    it("after an abort, received events are not delivered: the next read throws the reason", async () => {
+        reply = oneWrite(TWO_CHUNKS);
+        const controller = new AbortController();
+        const stream = await client().textToSpeech.streamWithTimestamps({ text: "Hi" }, "s3-pro", { abortSignal: controller.signal });
+        expect((await stream.next()).done).toBe(false);
+        const reason = new Error("stop");
+        controller.abort(reason);
+        await expect(stream.next()).rejects.toBe(reason);
+        expect((await stream.next()).done).toBe(true);
+        await closed[0];
+    });
+});
+
+describe("collect() is the only reader and never returns part of the audio", () => {
+    it("close() while collect() waits makes it throw a closed TTSStreamError", async () => {
+        reply = sse([TWO_CHUNKS[0]!], { end: false });
+        const stream = await client().textToSpeech.streamWithTimestamps({ text: "Hi" });
+        const collecting = stream.collect().catch((err: unknown) => err);
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        await stream.close();
+        const error = await collecting;
+        expect(error).toBeInstanceOf(TTSStreamError);
+        expect((error as TTSStreamError).kind satisfies TTSStreamErrorKind).toBe("closed");
+        await closed[0];
+    });
+
+    it("collect() on a stream closed before reading throws, not an empty result", async () => {
+        reply = sse(TWO_CHUNKS, { end: false });
+        const stream = await client().textToSpeech.streamWithTimestamps({ text: "Hi" });
+        await stream.close();
+        await expect(stream.collect()).rejects.toMatchObject({ kind: "closed" });
+    });
+
+    it("an abort while collect() waits throws the reason", async () => {
+        reply = sse([TWO_CHUNKS[0]!], { end: false });
+        const controller = new AbortController();
+        const stream = await client().textToSpeech.streamWithTimestamps({ text: "Hi" }, "s3-pro", { abortSignal: controller.signal });
+        const collecting = stream.collect();
+        const reason = new Error("stop");
+        setTimeout(() => controller.abort(reason), 30);
+        await expect(collecting).rejects.toBe(reason);
+        await closed[0];
+    });
+
+    it("next() while collect() runs, and a second collect(), are refused", async () => {
+        reply = sse(TWO_CHUNKS);
+        const stream = await client().textToSpeech.streamWithTimestamps({ text: "Hi" });
+        const collecting = stream.collect();
+        await expect(stream.next()).rejects.toThrow("collect() is then the only reader");
+        await expect(stream.collect()).rejects.toThrow("collect() was already called");
+        expect(Buffer.from((await collecting).audio).toString()).toBe("aabbccdd");
+    });
+});
+
+describe("the answer must be an event stream", () => {
+    it.each([
+        ["200 application/json", 200, { "Content-Type": "application/json" }, '{"message":"failed"}\n'],
+        ["200 text/html", 200, { "Content-Type": "text/html" }, "<html>proxy error</html>\n"],
+        ["204", 204, {}, ""],
+        ["304", 304, {}, ""],
+    ])("%s is a FishAudioError with the status, and the body is closed", async (_name, status, headers, body) => {
+        reply = (_q, r) => {
+            r.writeHead(status, headers);
+            r.end(body);
+        };
+        const error = await client().textToSpeech.convertWithTimestamps({ text: "Hi" }).catch((err: unknown) => err);
+        expect(error).toBeInstanceOf(FishAudioError);
+        expect((error as FishAudioError).statusCode).toBe(status);
+        if (body !== "" && status === 200) {
+            expect((error as FishAudioError).body).toBe(body);
+            expect((error as Error).message).toContain("not an event stream");
+        }
+        await closed[0];
+    });
+
+    it("a 200 that holds its non-event-stream body open is still refused and closed", async () => {
+        reply = (_q, r) => {
+            r.writeHead(200, { "Content-Type": "application/json" });
+            r.write('{"message":"failed"}');
+        };
+        await expect(client().textToSpeech.convertWithTimestamps({ text: "Hi" })).rejects.toThrow("not an event stream");
+        await closed[0];
+    });
+
+    it("the media type is read without its parameters and case", async () => {
+        reply = sse(TWO_CHUNKS, { headers: { "Content-Type": "Text/Event-Stream; charset=utf-8" } });
+        const result = await client().textToSpeech.convertWithTimestamps({ text: "Hi" });
+        expect(Buffer.from(result.audio).toString()).toBe("aabbccdd");
+    });
+});
+
+describe("what the caller holds is the caller's", () => {
+    it("changing an event's alignment does not change the stream's timings", async () => {
+        reply = sse(TWO_CHUNKS);
+        const stream = await client().textToSpeech.streamWithTimestamps({ text: "Hi" });
+        for await (const event of stream) {
+            if (event.alignment !== null) {
+                event.alignment.segments[0]!.text = "changed";
+                event.alignment.segments[0]!.start = 99;
+            }
+        }
+        expect(stream.segments).toEqual(segs(["Hello", 0, 0.4], ["world", 0.5, 1.9], ["Bye", 2.1, 2.6]));
+    });
+});
+
+describe("the abort signal", () => {
+    it("is read once, and its listener is removed when the stream ends", async () => {
+        const controller = new AbortController();
+        let reads = 0;
+        const options = {
+            get abortSignal() {
+                reads++;
+                return controller.signal;
+            },
+        };
+        const { getEventListeners } = await import("node:events");
+        const count = () => getEventListeners(controller.signal, "abort").length;
+        for (let i = 0; i < 3; i++) {
+            reply = sse(TWO_CHUNKS);
+            await client().textToSpeech.convertWithTimestamps({ text: "Hi" }, "s3-pro", options);
+            reply = sse(TWO_CHUNKS, { end: false });
+            const stream = await client().textToSpeech.streamWithTimestamps({ text: "Hi" }, "s3-pro", options);
+            const open = count();
+            for await (const _event of stream) {
+                break;
+            }
+            // The stream's own listener is gone; the core keeps one per call (inherited, not the stream's).
+            expect(count()).toBe(open - 1);
+        }
+        expect(reads).toBe(6);
+    });
+
+    it("an abort after the call changed its options still throws the reason it was given", async () => {
+        reply = sse([TWO_CHUNKS[0]!], { end: false });
+        const controller = new AbortController();
+        const options: { abortSignal?: AbortSignal } = { abortSignal: controller.signal };
+        const stream = await client().textToSpeech.streamWithTimestamps({ text: "Hi" }, "s3-pro", options);
+        options.abortSignal = new AbortController().signal;
+        expect((await stream.next()).done).toBe(false);
+        const reason = new Error("stop");
+        setTimeout(() => controller.abort(reason), 20);
+        await expect(stream.next()).rejects.toBe(reason);
+        await closed[0];
     });
 });

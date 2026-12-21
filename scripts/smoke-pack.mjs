@@ -36,6 +36,16 @@ export async function main(): Promise<void> {
     // @ts-expect-error A number is not a language tag.
     await client.textToSpeech.convert(numericLanguage);
     await play(audio);
+    // Timestamps: the audio is ArrayBuffer-backed, so a Blob takes it; errors are told apart by kind.
+    try {
+        const timed = await client.textToSpeech.convertWithTimestamps(request);
+        console.log(new Blob([timed.audio]).size, timed.segments[0]?.start, timed.duration);
+    } catch (error) {
+        if (error instanceof TTSStreamError) {
+            const kind: TTSStreamErrorKind = error.kind;
+            console.log(kind, error.rawResponse.headers.get("x-fish-trace-id"));
+        }
+    }
     const transcript = await client.speechToText.convert({ audio: new File([], "audio.wav") });
     const requestId: string | undefined = transcript.request_id;
     const stream = client.speechToText.convertRealtime({ diarize: false }, [new Uint8Array(1280)]);
@@ -181,11 +191,11 @@ try {
     // skipLibCheck is off so that a type the package needs but does not ship fails here.
     writeFileSync(
         join(dir, "types.cts"),
-        `import fishAudio = require("fish-audio");\nimport type { agents, APICreditResponse, ModelEntity, ModelSample, RealtimeSTTEvent, TTSRequest, voices } from "fish-audio";\nimport webhooks = require("fish-audio/webhooks");\nimport type { CallEndedEvent, InboundCallResponse } from "fish-audio/webhooks";\nimport type { IncomingMessage } from "node:http";\nconst { DuplexError, FishAudioClient, RealtimeEvents, RealtimeSTTError, play } = fishAudio;\nconst { isKnownEvent, unwrap, verify } = webhooks;\n${usage}`,
+        `import fishAudio = require("fish-audio");\nimport type { agents, APICreditResponse, ModelEntity, ModelSample, RealtimeSTTEvent, TTSRequest, TTSStreamErrorKind, voices } from "fish-audio";\nimport webhooks = require("fish-audio/webhooks");\nimport type { CallEndedEvent, InboundCallResponse } from "fish-audio/webhooks";\nimport type { IncomingMessage } from "node:http";\nconst { DuplexError, FishAudioClient, RealtimeEvents, RealtimeSTTError, TTSStreamError, play } = fishAudio;\nconst { isKnownEvent, unwrap, verify } = webhooks;\n${usage}`,
     );
     writeFileSync(
         join(dir, "types.mts"),
-        `import { DuplexError, FishAudioClient, RealtimeEvents, RealtimeSTTError, play } from "fish-audio";\nimport type { agents, APICreditResponse, ModelEntity, ModelSample, RealtimeSTTEvent, TTSRequest, voices } from "fish-audio";\nimport { isKnownEvent, unwrap, verify, type CallEndedEvent, type InboundCallResponse } from "fish-audio/webhooks";\nimport type { IncomingMessage } from "node:http";\n${usage}`,
+        `import { DuplexError, FishAudioClient, RealtimeEvents, RealtimeSTTError, TTSStreamError, play } from "fish-audio";\nimport type { agents, APICreditResponse, ModelEntity, ModelSample, RealtimeSTTEvent, TTSRequest, TTSStreamErrorKind, voices } from "fish-audio";\nimport { isKnownEvent, unwrap, verify, type CallEndedEvent, type InboundCallResponse } from "fish-audio/webhooks";\nimport type { IncomingMessage } from "node:http";\n${usage}`,
     );
     writeFileSync(
         join(dir, "tsconfig.json"),

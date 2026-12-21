@@ -1,10 +1,13 @@
 import type * as core from "../../../core/index.js";
 import { FishAudioError } from "../../../errors/FishAudioError.js";
 import { FishAudioConnectionError } from "../../../errors/FishAudioConnectionError.js";
+import { TTSStreamError, type TTSStreamErrorKind } from "../../../errors/TTSStreamError.js";
 import { lostNote } from "../../../http/lostConnection.js";
 
 /** The endpoint of `streamWithTimestamps()` and `convertWithTimestamps()`. */
 export const TIMESTAMP_PATH = "/v1/tts/stream/with-timestamp";
+
+const ENDPOINT = `POST ${TIMESTAMP_PATH}`;
 
 /** Timing of one piece of text, usually a word without punctuation, in seconds. */
 export interface TTSTimestampSegment {
@@ -30,11 +33,15 @@ export interface TTSAlignment {
  * Audio and timing travel together but are not aligned to each other: `audio` is the next piece of
  * the audio file, while `alignment` is the newest timing snapshot of text chunk `chunk_seq`, which
  * replaces the one before it. The stream does this bookkeeping for you: read `stream.segments`.
- * Fields the API adds later are kept as they arrive.
+ * The event is yours: changing it does not change the stream's timings. Fields the API adds later
+ * are kept as they arrive.
  */
 export interface TTSTimestampEvent {
-    /** The next audio bytes. Join them in arrival order for the complete audio. Can be empty. */
-    audio: Uint8Array;
+    /**
+     * The next audio bytes. Join them in arrival order for the complete audio. Can be empty. Backed by
+     * an `ArrayBuffer` (typed so on every TypeScript version), so `new Blob([audio])` compiles.
+     */
+    audio: Uint8Array & { readonly buffer: ArrayBuffer };
     /** Text of the chunk that `alignment` describes. Long input is split into several chunks. */
     content: string;
     /** Newest timing snapshot of chunk `chunk_seq`; `null` when there is none yet or the API cannot time the text. */
@@ -53,8 +60,8 @@ export interface TTSTimestampEvent {
  * such as "[sigh]": the audio is complete then too, but `segments` is empty and `duration` is `null`.
  */
 export interface TTSTimestampResult {
-    /** The complete audio. */
-    audio: Uint8Array;
+    /** The complete audio, backed by an `ArrayBuffer`, so `new Blob([audio])` compiles. */
+    audio: Uint8Array & { readonly buffer: ArrayBuffer };
     /** Timings (usually words) in speaking order, in seconds from the start of `audio`. */
     segments: TTSTimestampSegment[];
     /**
@@ -71,62 +78,92 @@ interface ServerSentEvent {
 }
 
 /**
- * Decodes a Server-Sent Events byte stream as it arrives. Lines end with CRLF, LF or CR, the three
- * endings the SSE specification allows; a leading UTF-8 BOM is dropped (`TextDecoder` does that).
+ * Decodes a Server-Sent Events byte stream as it arrives, in time linear in its length. Lines end
+ * with CRLF, LF or CR, the three endings the SSE specification allows; a leading UTF-8 BOM is
+ * dropped (`TextDecoder` does that).
  */
 export class SSEDecoder {
     readonly #text = new TextDecoder();
-    #buffer = "";
+    /** The pieces of the line not yet ended. */
+    #line: string[] = [];
     #skipLf = false;
     #event = "";
+    #eventSet = false;
     #data: string[] = [];
 
     /** Adds bytes of the stream and returns the events they complete. */
     feed(chunk: Uint8Array): ServerSentEvent[] {
-        let text = this.#text.decode(chunk, { stream: true });
-        // A CR ends its line at once; an LF right after it, maybe in the next chunk, is part of the same ending.
-        if (this.#skipLf && text.startsWith("\n")) {
-            text = text.slice(1);
-        }
-        if (text !== "") {
-            this.#skipLf = text.endsWith("\r");
-        }
-        const lines = (this.#buffer + text).split(/\r\n|\r|\n/);
-        this.#buffer = lines.pop() ?? "";
+        const text = this.#text.decode(chunk, { stream: true });
         const events: ServerSentEvent[] = [];
-        for (const line of lines) {
-            if (line === "") {
-                if (this.#data.length > 0) {
-                    events.push({ event: this.#event || "message", data: this.#data.join("\n") });
-                }
-                this.#event = "";
-                this.#data = [];
+        let start = 0;
+        // A CR ends its line at once; an LF right after it, maybe in the next chunk, is part of the same ending.
+        if (this.#skipLf && text.length > 0) {
+            this.#skipLf = false;
+            if (text.charCodeAt(0) === 0x0a) {
+                start = 1;
+            }
+        }
+        for (let i = start; i < text.length; i++) {
+            const code = text.charCodeAt(i);
+            if (code !== 0x0a && code !== 0x0d) {
                 continue;
             }
-            if (line.startsWith(":")) {
-                continue; // a comment, sent by servers as a keep-alive
+            this.#line.push(text.slice(start, i));
+            const line = this.#line.length === 1 ? this.#line[0]! : this.#line.join("");
+            this.#line = [];
+            if (code === 0x0d) {
+                if (i + 1 < text.length) {
+                    if (text.charCodeAt(i + 1) === 0x0a) {
+                        i++;
+                    }
+                } else {
+                    this.#skipLf = true;
+                }
             }
-            const colon = line.indexOf(":");
-            const name = colon === -1 ? line : line.slice(0, colon);
-            let value = colon === -1 ? "" : line.slice(colon + 1);
-            if (value.startsWith(" ")) {
-                value = value.slice(1);
+            start = i + 1;
+            const event = this.#handle(line);
+            if (event !== undefined) {
+                events.push(event);
             }
-            if (name === "data") {
-                this.#data.push(value);
-            } else if (name === "event") {
-                this.#event = value;
-            }
+        }
+        if (start < text.length) {
+            this.#line.push(text.slice(start));
         }
         return events;
     }
 
+    #handle(line: string): ServerSentEvent | undefined {
+        if (line === "") {
+            const event = this.#data.length > 0 ? { event: this.#event || "message", data: this.#data.join("\n") } : undefined;
+            this.#event = "";
+            this.#eventSet = false;
+            this.#data = [];
+            return event;
+        }
+        if (line.startsWith(":")) {
+            return undefined; // a comment, sent by servers as a keep-alive
+        }
+        const colon = line.indexOf(":");
+        const name = colon === -1 ? line : line.slice(0, colon);
+        let value = colon === -1 ? "" : line.slice(colon + 1);
+        if (value.startsWith(" ")) {
+            value = value.slice(1);
+        }
+        if (name === "data") {
+            this.#data.push(value);
+        } else if (name === "event") {
+            this.#event = value;
+            this.#eventSet = true;
+        }
+        return undefined;
+    }
+
     /**
      * Called once, at the end of the stream: whether it stopped inside an event, with bytes of a
-     * line or data lines but not the blank line that ends them.
+     * line, or `event` or `data` lines without the blank line that ends them.
      */
     endedInsideEvent(): boolean {
-        return this.#buffer + this.#text.decode() !== "" || this.#data.length > 0;
+        return this.#line.some((part) => part !== "") || this.#text.decode() !== "" || this.#data.length > 0 || this.#eventSet;
     }
 }
 
@@ -156,13 +193,20 @@ function isAlignment(value: unknown): value is TTSAlignment {
     );
 }
 
-const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+/** One character outside the base64 alphabet: a single class, so the check is linear and needs no stack. */
+const NOT_BASE64 = /[^A-Za-z0-9+/=]/;
 
-function decodeBase64(text: string): Uint8Array {
-    if (!BASE64.test(text)) {
+function decodeBase64(text: string): Uint8Array & { readonly buffer: ArrayBuffer } {
+    // atob also accepts spaces and missing padding; the API sends neither, so both are refused.
+    if (text.length % 4 !== 0 || NOT_BASE64.test(text)) {
         throw new TypeError("audio_base64 is not base64");
     }
-    const binary = atob(text);
+    let binary: string;
+    try {
+        binary = atob(text);
+    } catch {
+        throw new TypeError("audio_base64 is not base64");
+    }
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i++) {
         bytes[i] = binary.charCodeAt(i);
@@ -170,10 +214,18 @@ function decodeBase64(text: string): Uint8Array {
     return bytes;
 }
 
+function copyAlignment(alignment: TTSAlignment): TTSAlignment {
+    return {
+        segments: alignment.segments.map(({ text, start, end }) => ({ text, start, end })),
+        audio_duration: alignment.audio_duration,
+    };
+}
+
 /**
- * One event of the stream as the API sent it, checked. A missing `content`, `alignment`, `chunk_seq`
- * or `chunk_audio_offset_sec` reads as the Python SDK reads it (`""`, `null`, `0`, `0`); a value of
- * the wrong type is an error.
+ * One event of the stream as the API sent it, checked for its shape. A missing `content`,
+ * `alignment`, `chunk_seq` or `chunk_audio_offset_sec` reads as the Python SDK reads it (`""`,
+ * `null`, `0`, `0`); a `null` `content`, `chunk_seq` or `chunk_audio_offset_sec`, or a value of the
+ * wrong type, is an error. Values are not checked against ranges.
  */
 export function parseTimestampEvent(data: string): TTSTimestampEvent {
     const payload: unknown = JSON.parse(data);
@@ -182,15 +234,16 @@ export function parseTimestampEvent(data: string): TTSTimestampEvent {
     }
     const { audio_base64, ...rest } = payload as Record<string, unknown>;
     if (typeof audio_base64 !== "string") {
-        throw new TypeError("audio_base64 is missing");
+        throw new TypeError("audio_base64 is missing or not a string");
     }
+    const field = (name: string, fallback: unknown) => (Object.hasOwn(rest, name) ? rest[name] : fallback);
     const event = {
         ...rest,
         audio: decodeBase64(audio_base64),
-        content: rest.content ?? "",
-        alignment: rest.alignment ?? null,
-        chunk_seq: rest.chunk_seq ?? 0,
-        chunk_audio_offset_sec: rest.chunk_audio_offset_sec ?? 0,
+        content: field("content", ""),
+        alignment: field("alignment", null),
+        chunk_seq: field("chunk_seq", 0),
+        chunk_audio_offset_sec: field("chunk_audio_offset_sec", 0),
     };
     if (typeof event.content !== "string") {
         throw new TypeError("content is not a string");
@@ -198,8 +251,8 @@ export function parseTimestampEvent(data: string): TTSTimestampEvent {
     if (event.alignment !== null && !isAlignment(event.alignment)) {
         throw new TypeError("alignment is not a timing snapshot");
     }
-    if (!Number.isSafeInteger(event.chunk_seq) || (event.chunk_seq as number) < 0) {
-        throw new TypeError("chunk_seq is not a non-negative integer");
+    if (!Number.isSafeInteger(event.chunk_seq)) {
+        throw new TypeError("chunk_seq is not an integer");
     }
     if (!isNumber(event.chunk_audio_offset_sec)) {
         throw new TypeError("chunk_audio_offset_sec is not a number");
@@ -207,15 +260,17 @@ export function parseTimestampEvent(data: string): TTSTimestampEvent {
     return event as TTSTimestampEvent;
 }
 
-/** Keeps the newest timing snapshot of every text chunk. */
+/** Keeps the newest timing snapshot of every text chunk, in copies of its own. */
 class Timeline {
     readonly #chunks = new Map<number, { offset: number; alignment: TTSAlignment }>();
-    #lastSeq = -1;
+    #lastSeq: number | undefined;
 
     add(event: TTSTimestampEvent): void {
-        this.#lastSeq = Math.max(this.#lastSeq, event.chunk_seq);
+        if (this.#lastSeq === undefined || event.chunk_seq > this.#lastSeq) {
+            this.#lastSeq = event.chunk_seq;
+        }
         if (event.alignment !== null) {
-            this.#chunks.set(event.chunk_seq, { offset: event.chunk_audio_offset_sec, alignment: event.alignment });
+            this.#chunks.set(event.chunk_seq, { offset: event.chunk_audio_offset_sec, alignment: copyAlignment(event.alignment) });
         }
     }
 
@@ -236,12 +291,47 @@ class Timeline {
      * without one for the last chunk the end of the audio is unknown.
      */
     get duration(): number | null {
-        const last = this.#chunks.get(this.#lastSeq);
+        const last = this.#lastSeq === undefined ? undefined : this.#chunks.get(this.#lastSeq);
         return last === undefined ? null : last.offset + last.alignment.audio_duration;
     }
 }
 
-const ENDPOINT = `POST ${TIMESTAMP_PATH}`;
+/**
+ * Checks that a timestamp response is an event stream. Anything else (another content type, 204,
+ * 304, a redirect) is a `FishAudioError` with the status and the start of the body, which is then
+ * cancelled. An empty `200 text/event-stream` is a stream without events.
+ */
+export async function checkEventStream(
+    body: ReadableStream<Uint8Array> | undefined,
+    rawResponse: core.RawResponse,
+): Promise<void> {
+    const type = rawResponse.headers.get("content-type") ?? "";
+    const ok = rawResponse.status >= 200 && rawResponse.status < 300 && rawResponse.status !== 204 && rawResponse.status !== 205;
+    if (ok && body !== undefined && type.split(";")[0]!.trim().toLowerCase() === "text/event-stream") {
+        return;
+    }
+    let excerpt = "";
+    if (body !== undefined) {
+        const reader = body.getReader();
+        try {
+            const first = await reader.read();
+            if (!first.done) {
+                excerpt = new TextDecoder().decode(first.value.subarray(0, 200));
+            }
+        } catch {
+            // The start of the body is only for the message.
+        }
+        await reader.cancel().catch(() => {});
+    }
+    throw new FishAudioError({
+        message: `${ENDPOINT} answered ${rawResponse.status} with ${type === "" ? "no content type" : `content type ${type}`}, not an event stream.`,
+        statusCode: rawResponse.status,
+        body: excerpt,
+        rawResponse,
+    });
+}
+
+type State = "open" | "done" | "closed" | "aborted" | "failed";
 
 /**
  * Text-to-speech audio with word timings, as the API produces them: an async iterator of
@@ -249,31 +339,41 @@ const ENDPOINT = `POST ${TIMESTAMP_PATH}`;
  *
  * - `segments` holds the timings received so far, on the timeline of the complete audio.
  * - Leaving a `for await` loop early (`break`, `return`, an error), `close()`, or aborting the call's
- *   `abortSignal` closes the connection.
- * - `collect()` reads the whole stream into a {@link TTSTimestampResult}.
+ *   `abortSignal` closes the connection. After that no more events arrive, also none the SDK has
+ *   already received.
+ * - `collect()` reads the whole stream into a {@link TTSTimestampResult}; it is the only reader then.
  *
- * Errors while iterating: a `FishAudioError` when the API reports an error inside the stream, sends
- * an event the SDK cannot read, or ends the stream in the middle of an event; a
- * `FishAudioConnectionError` when the connection breaks; the `abortSignal`'s reason when it aborts.
- * Each closes the connection. `rawResponse` of a `FishAudioError` holds the response headers, such
- * as `x-fish-trace-id`.
+ * Errors while iterating: a {@link TTSStreamError} when the API reports an error inside the stream
+ * (`kind` `"server_error"`), sends an event the SDK cannot read (`"malformed_event"`), or ends the
+ * stream in the middle of an event (`"incomplete"`); a `FishAudioConnectionError` when the connection
+ * breaks; the `abortSignal`'s reason when it aborts. Each closes the connection, and the errors of the
+ * SDK carry the response headers, such as `x-fish-trace-id`, in `rawResponse`.
  */
 export class TTSTimestampStream implements AsyncIterableIterator<TTSTimestampEvent> {
     /** The response headers and status. */
     public readonly rawResponse: core.RawResponse;
     readonly #reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
     readonly #abortSignal: AbortSignal | undefined;
+    readonly #onAbort = () => this.#stop("aborted");
+    readonly #decoder = new SSEDecoder();
     readonly #timeline = new Timeline();
-    readonly #events: AsyncGenerator<TTSTimestampEvent, undefined>;
+    #queue: ServerSentEvent[] = [];
+    #eof = false;
+    #state: State = "open";
     #started = false;
-    #closed = false;
+    #collecting = false;
+    #turn: Promise<unknown> = Promise.resolve();
 
     /** @internal Made by `textToSpeech.streamWithTimestamps()`. */
     constructor(body: ReadableStream<Uint8Array> | undefined, rawResponse: core.RawResponse, abortSignal?: AbortSignal) {
         this.rawResponse = rawResponse;
         this.#reader = body?.getReader();
         this.#abortSignal = abortSignal;
-        this.#events = this.#read();
+        if (abortSignal?.aborted) {
+            this.#stop("aborted");
+        } else {
+            abortSignal?.addEventListener("abort", this.#onAbort, { once: true });
+        }
     }
 
     /**
@@ -289,46 +389,59 @@ export class TTSTimestampStream implements AsyncIterableIterator<TTSTimestampEve
         return this;
     }
 
-    public async next(): Promise<IteratorResult<TTSTimestampEvent>> {
-        this.#started = true;
-        const result = await this.#events.next();
-        if (!result.done) {
-            this.#timeline.add(result.value);
+    /** The next event. Calls made at the same time get the events in order. Refused once `collect()` was called. */
+    public next(): Promise<IteratorResult<TTSTimestampEvent, undefined>> {
+        if (this.#collecting) {
+            return Promise.reject(new Error("next() cannot be used once collect() was called: collect() is then the only reader of the stream."));
         }
-        return result;
+        this.#started = true;
+        return this.#inTurn(() => this.#nextEvent());
     }
 
     /** Called when a `for await` loop is left early: closes the connection. */
-    public async return(): Promise<IteratorResult<TTSTimestampEvent>> {
+    public async return(): Promise<IteratorResult<TTSTimestampEvent, undefined>> {
         await this.close();
         return { done: true, value: undefined };
     }
 
-    /** Closes the connection. Safe to call more than once, and while a `next()` is waiting: that one then ends the iteration. */
+    /**
+     * Closes the connection. Safe to call more than once, and while a `next()` is waiting: that one
+     * then ends the iteration, and no more events arrive.
+     */
     public async close(): Promise<void> {
-        if (this.#closed) {
-            return;
+        if (this.#state === "open") {
+            this.#stop("closed");
         }
-        this.#closed = true;
-        // Cancelling the reader ends a read that is waiting, so the generator can finish.
-        await this.#reader?.cancel().catch(() => {});
-        await this.#events.return(undefined);
+        await this.#reader?.closed.catch(() => {});
     }
 
     /**
-     * Reads the whole stream and returns the complete audio with the final timings. Call it instead
-     * of iterating, not after: once iteration has started it throws, because events already read
-     * are no longer available.
+     * Reads the whole stream and returns the complete audio with the final timings. Call it once,
+     * instead of iterating: once iteration has started it throws, because events already read are
+     * no longer available, and the stream stays open, so close it. While it runs it is the only
+     * reader. A stream closed before its end throws a {@link TTSStreamError} of kind `"closed"`,
+     * never part of the audio as a result; an abort throws the signal's reason.
      */
     public async collect(): Promise<TTSTimestampResult> {
+        if (this.#collecting) {
+            throw new Error("collect() was already called: it reads the whole stream, so call it once.");
+        }
         if (this.#started) {
             throw new Error(
                 "collect() must be called before iterating: events already read are no longer available. Join event.audio yourself and read stream.segments.",
             );
         }
+        this.#collecting = true;
         const parts: Uint8Array[] = [];
-        for await (const event of this) {
-            parts.push(event.audio);
+        while (true) {
+            const result = await this.#inTurn(() => this.#nextEvent());
+            if (result.done) {
+                break;
+            }
+            parts.push(result.value.audio);
+        }
+        if (this.#state !== "done") {
+            throw this.#error("closed", "The text-to-speech stream was closed before its end; the audio is incomplete.");
         }
         const audio = new Uint8Array(parts.reduce((n, part) => n + part.byteLength, 0));
         let offset = 0;
@@ -339,64 +452,89 @@ export class TTSTimestampStream implements AsyncIterableIterator<TTSTimestampEve
         return { audio, segments: this.#timeline.segments, duration: this.#timeline.duration };
     }
 
-    async *#read(): AsyncGenerator<TTSTimestampEvent, undefined> {
-        const reader = this.#reader;
-        if (reader === undefined) {
-            return undefined;
-        }
-        const decoder = new SSEDecoder();
-        try {
-            while (true) {
-                let chunk: ReadableStreamReadResult<Uint8Array>;
-                try {
-                    chunk = await reader.read();
-                } catch (cause) {
-                    if (this.#abortSignal?.aborted) {
-                        throw this.#abortSignal.reason;
-                    }
-                    const message = cause instanceof Error ? cause.message : String(cause);
-                    throw new FishAudioConnectionError(
-                        `Connection lost while reading ${ENDPOINT}: ${message}.${lostNote({ kind: "billed", what: "audio" }, ENDPOINT, false)}`,
-                        cause,
-                    );
-                }
-                if (chunk.done) {
-                    if (!this.#closed && decoder.endedInsideEvent()) {
-                        throw this.#error("The text-to-speech stream ended in the middle of an event; the audio is incomplete.");
-                    }
-                    return undefined;
-                }
-                for (const sse of decoder.feed(chunk.value)) {
-                    if (this.#closed) {
-                        return undefined;
-                    }
-                    if (sse.event === "error") {
-                        throw this.#error(`Text-to-speech stream failed: ${sse.data}`);
-                    }
-                    if (sse.event !== "message") {
-                        continue;
-                    }
-                    let event: TTSTimestampEvent;
-                    try {
-                        event = parseTimestampEvent(sse.data);
-                    } catch (cause) {
-                        throw this.#error(`Unexpected event in text-to-speech stream: ${sse.data.slice(0, 200)}`, cause);
-                    }
-                    yield event;
-                }
+    /** Runs `step` after the steps before it, so that reads never overlap. */
+    #inTurn<T>(step: () => Promise<T>): Promise<T> {
+        const result = this.#turn.then(step);
+        this.#turn = result.catch(() => {});
+        return result;
+    }
+
+    async #nextEvent(): Promise<IteratorResult<TTSTimestampEvent, undefined>> {
+        while (true) {
+            if (this.#state === "aborted" && this.#abortSignal?.aborted) {
+                this.#state = "failed";
+                throw this.#abortSignal.reason;
             }
-        } finally {
-            this.#closed = true;
-            // Frees the connection after an error, an early return, or a normal end.
-            await reader.cancel().catch(() => {});
+            if (this.#state !== "open") {
+                return { done: true, value: undefined };
+            }
+            const sse = this.#queue.shift();
+            if (sse !== undefined) {
+                if (sse.event === "error") {
+                    throw this.#fail(this.#error("server_error", `Text-to-speech stream failed: ${sse.data}`));
+                }
+                if (sse.event !== "message") {
+                    continue;
+                }
+                let event: TTSTimestampEvent;
+                try {
+                    event = parseTimestampEvent(sse.data);
+                } catch (cause) {
+                    throw this.#fail(this.#error("malformed_event", `Unexpected event in text-to-speech stream: ${sse.data.slice(0, 200)}`, cause));
+                }
+                this.#timeline.add(event);
+                return { done: false, value: event };
+            }
+            if (this.#eof || this.#reader === undefined) {
+                if (this.#decoder.endedInsideEvent()) {
+                    throw this.#fail(this.#error("incomplete", "The text-to-speech stream ended in the middle of an event; the audio is incomplete."));
+                }
+                this.#stop("done");
+                return { done: true, value: undefined };
+            }
+            let chunk: ReadableStreamReadResult<Uint8Array>;
+            try {
+                chunk = await this.#reader.read();
+            } catch (cause) {
+                if (this.#state !== "open") {
+                    continue; // closed or aborted meanwhile
+                }
+                if (this.#abortSignal?.aborted) {
+                    this.#stop("aborted");
+                    continue;
+                }
+                const message = cause instanceof Error ? cause.message : String(cause);
+                const error = new FishAudioConnectionError(
+                    `Connection lost while reading ${ENDPOINT}: ${message}.${lostNote({ kind: "billed", what: "audio" }, ENDPOINT, false)}`,
+                    cause,
+                );
+                throw this.#fail(Object.assign(error, { rawResponse: this.rawResponse }));
+            }
+            if (chunk.done) {
+                this.#eof = true;
+            } else {
+                this.#queue.push(...this.#decoder.feed(chunk.value));
+            }
         }
     }
 
-    #error(message: string, cause?: unknown): FishAudioError {
-        const error = new FishAudioError({ message, rawResponse: this.rawResponse });
-        if (cause !== undefined) {
-            error.cause = cause;
+    /** Ends the stream: frees the connection and the abort listener, and drops what was not read. */
+    #stop(state: Exclude<State, "open">): void {
+        if (this.#state !== "open") {
+            return;
         }
+        this.#state = state;
+        this.#queue = [];
+        this.#abortSignal?.removeEventListener("abort", this.#onAbort);
+        this.#reader?.cancel(state === "aborted" ? this.#abortSignal?.reason : undefined).catch(() => {});
+    }
+
+    #fail(error: unknown): unknown {
+        this.#stop("failed");
         return error;
+    }
+
+    #error(kind: TTSStreamErrorKind, message: string, cause?: unknown): TTSStreamError {
+        return new TTSStreamError({ message, kind, rawResponse: this.rawResponse, cause });
     }
 }

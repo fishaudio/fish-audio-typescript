@@ -11,7 +11,7 @@ import { checkingModel } from "../deprecatedModels.js";
 import { HttpClient } from "../../../http/HttpClient.js";
 import type { HttpClientOptions } from "../../../http/types.js";
 import { writeOptions } from "../sendWrite.js";
-import { TIMESTAMP_PATH, TTSTimestampStream, type TTSTimestampEvent, type TTSTimestampResult } from "./timestamps.js";
+import { TIMESTAMP_PATH, TTSTimestampStream, checkEventStream, type TTSTimestampEvent, type TTSTimestampResult } from "./timestamps.js";
 
 /**
  * TTS model, sent as the `model` request header.
@@ -115,19 +115,28 @@ export class TextToSpeech {
      * (`POST /v1/tts/stream/with-timestamp`). Resolves when the response headers arrive, with a
      * {@link TTSTimestampStream}: iterate it with `for await` for {@link TTSTimestampEvent}s, read the
      * timings so far from `stream.segments`, or call `stream.collect()` for the whole result.
-     * Takes the same request, model and options as {@link TextToSpeech.convert}, and is sent again on
-     * the same conditions: after 408, 429 or 5xx, not after a lost connection or a timeout before a
-     * status arrives. The timeout ends with the response headers; after them, `abortSignal` stops the
-     * stream, and so does leaving the loop or `stream.close()`, which frees the connection.
+     * Takes the same request, model and options as {@link TextToSpeech.convert}.
+     *
+     * Sent again, as `convert()` is, after 408, 429 or 5xx (up to `maxRetries`, 2 by default), but not
+     * after a lost connection or a timeout before a status arrives. The API does not recognise a
+     * repeat: a gateway error after the synthesis was done can mean a second synthesis, billed again.
+     * Pass `maxRetries: 0`, on the call or on `new FishAudioClient()`, to send it once.
+     *
+     * The timeout ends with the response headers; after them, `abortSignal` stops the stream, and so
+     * does leaving the loop or `stream.close()`, which frees the connection.
      * @throws {@link errors.FishAudioError} or a subclass, from this call: one per HTTP status (such as
      * {@link apiErrors.BadRequestError} for an unknown `reference_id`), {@link errors.FishAudioConnectionError}
-     * when the connection fails, {@link errors.FishAudioTimeoutError} on a timeout. While iterating: see
-     * {@link TTSTimestampStream}.
+     * when the connection fails, {@link errors.FishAudioTimeoutError} on a timeout, and a `FishAudioError`
+     * with `statusCode` when the answer is not an event stream. While iterating: see {@link TTSTimestampStream}.
      * @example
+     * import { FishAudioClient } from "fish-audio";
+     *
+     * const client = new FishAudioClient();
      * const stream = await client.textToSpeech.streamWithTimestamps({ text: "Hello, world!", format: "opus" });
+     * const audio: Uint8Array[] = [];
      * for await (const event of stream) {
-     *     player.write(event.audio);
-     *     showCaptions(stream.segments); // the timings received so far
+     *     audio.push(event.audio); // play or save it here
+     *     console.log(stream.segments.map((s) => s.text).join(" ")); // the words timed so far
      * }
      */
     public streamWithTimestamps(
@@ -135,21 +144,21 @@ export class TextToSpeech {
         backend: Backends = "s3-pro",
         requestOptions?: TextToSpeech.RequestOptions,
     ): core.HttpResponsePromise<TTSTimestampStream> {
-        return core.HttpResponsePromise.fromPromise(
-            this.__convert(TIMESTAMP_PATH, backend, request, requestOptions).then(({ data, rawResponse }) => ({
-                data: new TTSTimestampStream(data, rawResponse, requestOptions?.abortSignal),
-                rawResponse,
-            })),
-        );
+        return core.HttpResponsePromise.fromPromise(this.__streamWithTimestamps(request, backend, requestOptions));
     }
 
     /**
      * Converts text into speech and returns the complete audio with the time each word is spoken,
      * in seconds from the start of the audio, also for long text that is generated in several chunks.
      * It reads the whole stream of {@link TextToSpeech.streamWithTimestamps}, and throws what that call
-     * and its stream throw. When the API cannot time the text (only punctuation, or a sound tag such
-     * as `[sigh]`), the audio is complete but `segments` is empty and `duration` is `null`.
+     * and its stream throw. It is sent again on the same rule: after 408, 429 or 5xx, which can bill a
+     * second synthesis; pass `maxRetries: 0` to send it once. When the API cannot time the text (only
+     * punctuation, or a sound tag such as `[sigh]`), the audio is complete but `segments` is empty and
+     * `duration` is `null`.
      * @example
+     * import { FishAudioClient } from "fish-audio";
+     *
+     * const client = new FishAudioClient();
      * const { audio, segments } = await client.textToSpeech.convertWithTimestamps({ text: "Hello, world!" });
      * for (const s of segments) console.log(`${s.start.toFixed(2)}-${s.end.toFixed(2)} ${s.text}`);
      */
@@ -159,10 +168,23 @@ export class TextToSpeech {
         requestOptions?: TextToSpeech.RequestOptions,
     ): core.HttpResponsePromise<TTSTimestampResult> {
         return core.HttpResponsePromise.fromPromise(
-            this.streamWithTimestamps(request, backend, requestOptions)
-                .withRawResponse()
-                .then(async ({ data, rawResponse }) => ({ data: await data.collect(), rawResponse })),
+            this.__streamWithTimestamps(request, backend, requestOptions).then(async ({ data, rawResponse }) => ({
+                data: await data.collect(),
+                rawResponse,
+            })),
         );
+    }
+
+    private async __streamWithTimestamps(
+        request: TTSRequest,
+        backend: Backends,
+        requestOptions?: TextToSpeech.RequestOptions,
+    ): Promise<core.WithRawResponse<TTSTimestampStream>> {
+        // Each option is read once, here, so the stream listens to the very signal the request uses.
+        const options = writeOptions(requestOptions, false);
+        const { data, rawResponse } = await this.__convert(TIMESTAMP_PATH, backend, request, options as TextToSpeech.RequestOptions);
+        await checkEventStream(data, rawResponse);
+        return { data: new TTSTimestampStream(data, rawResponse, options.abortSignal), rawResponse };
     }
 
     private async __convert(

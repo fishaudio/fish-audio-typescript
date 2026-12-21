@@ -9,6 +9,8 @@ export {
     FishAudioTimeoutError,
     RealtimeSTTError,
     RealtimeTTSError,
+    TTSStreamError,
+    type TTSStreamErrorKind,
 } from "./errors/index.js";
 export type * as agents from "./agents/types.js";
 export type { CreateEphemeralTokenParams, EphemeralToken } from "./auth/Auth.js";

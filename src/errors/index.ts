@@ -4,3 +4,4 @@ export { FishAudioTimeoutError } from "./FishAudioTimeoutError.js";
 export { RealtimeSTTError } from "./RealtimeSTTError.js";
 export { RealtimeTTSError } from "./RealtimeTTSError.js";
 export { DuplexError } from "./DuplexError.js";
+export { TTSStreamError, type TTSStreamErrorKind } from "./TTSStreamError.js";

@@ -1024,16 +1024,29 @@ interface TTSRequest
   text: string
   top_p?: number
 
+class TTSStreamError extends FishAudioError
+  new(__0: { message: string; kind: TTSStreamErrorKind; rawResponse: RawResponse; cause?: unknown; }): TTSStreamError
+  readonly body?: unknown
+  readonly errors?: FieldError[] | undefined
+  readonly kind: TTSStreamErrorKind
+  readonly rawResponse: RawResponse
+  readonly reason?: string | undefined
+  readonly requestId?: string | undefined
+  readonly retryAfter?: number | undefined
+  readonly statusCode?: number | undefined
+
+type TTSStreamErrorKind = "closed" | "incomplete" | "malformed_event" | "server_error"
+
 interface TTSTimestampEvent
   [key: string]: unknown
   alignment: TTSAlignment | null
-  audio: Uint8Array<ArrayBufferLike>
+  audio: Uint8Array<ArrayBufferLike> & { readonly buffer: ArrayBuffer; }
   chunk_audio_offset_sec: number
   chunk_seq: number
   content: string
 
 interface TTSTimestampResult
-  audio: Uint8Array<ArrayBufferLike>
+  audio: Uint8Array<ArrayBufferLike> & { readonly buffer: ArrayBuffer; }
   duration: number | null
   segments: TTSTimestampSegment[]
 
@@ -1048,9 +1061,9 @@ class TTSTimestampStream  (type-only export)
   close(): Promise<void>
   collect(): Promise<TTSTimestampResult>
   get segments: TTSTimestampSegment[]
-  next(): Promise<IteratorResult<TTSTimestampEvent, any>>
+  next(): Promise<IteratorResult<TTSTimestampEvent, undefined>>
   readonly rawResponse: RawResponse
-  return(): Promise<IteratorResult<TTSTimestampEvent, any>>
+  return(): Promise<IteratorResult<TTSTimestampEvent, undefined>>
 
 class TextEvent
   new(text: string): TextEvent
@@ -1212,12 +1225,12 @@ interface textToSpeech.TTSRequest
 interface textToSpeech.TTSTimestampEvent
   [key: string]: unknown
   alignment: TTSAlignment | null
-  audio: Uint8Array<ArrayBufferLike>
+  audio: Uint8Array<ArrayBufferLike> & { readonly buffer: ArrayBuffer; }
   chunk_audio_offset_sec: number
   chunk_seq: number
   content: string
 interface textToSpeech.TTSTimestampResult
-  audio: Uint8Array<ArrayBufferLike>
+  audio: Uint8Array<ArrayBufferLike> & { readonly buffer: ArrayBuffer; }
   duration: number | null
   segments: TTSTimestampSegment[]
 interface textToSpeech.TTSTimestampSegment
@@ -1230,9 +1243,9 @@ class textToSpeech.TTSTimestampStream  (type-only export)
   close(): Promise<void>
   collect(): Promise<TTSTimestampResult>
   get segments: TTSTimestampSegment[]
-  next(): Promise<IteratorResult<TTSTimestampEvent, any>>
+  next(): Promise<IteratorResult<TTSTimestampEvent, undefined>>
   readonly rawResponse: RawResponse
-  return(): Promise<IteratorResult<TTSTimestampEvent, any>>
+  return(): Promise<IteratorResult<TTSTimestampEvent, undefined>>
 
 namespace user
 interface user.APICreditResponse
