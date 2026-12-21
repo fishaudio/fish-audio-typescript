@@ -715,27 +715,48 @@ function queryOf(operation: Operation): object | undefined {
 
 /**
  * The query of an operation, and the operation to encode the body of. With
- * `queryFields`, the query holds only those names of `query`, in the caller's
- * order (`undefined` and `null` give none, as a spread does). When `body` or
- * `form` is that same object, it gets every other own enumerable property, in
- * order, as `const { workspace_id, ...body } = request` gives it. The request is
- * read once, inside the call, so a getter that throws rejects its promise.
+ * `queryFields`, the query holds only those names of `query`.
+ *
+ * When `body` or `form` is that same object, the request is split as
+ * `const { workspace_id, ...body } = request` split it: each declared name is
+ * read first, in declared order, by property access (so an inherited value or a
+ * getter on a prototype is sent), then the body gets every other own enumerable
+ * property, in order. A `null` or `undefined` request is a `TypeError`, as the
+ * destructuring threw.
+ *
+ * Otherwise the query holds the declared names of the request's own enumerable
+ * properties, in the caller's order (`undefined` and `null` give none, as a
+ * spread does).
+ *
+ * Read inside the call, once, so a getter that throws rejects its promise.
  */
 function splitQuery(operation: Operation): { query: object | undefined; operation: Operation } {
     const { query, queryFields } = operation;
     if (queryFields === undefined) {
         return { query, operation };
     }
-    const given: Record<PropertyKey, unknown> = { ...query };
-    const picked = Object.fromEntries(Object.entries(given).filter(([name]) => queryFields.includes(name)));
-    const inBody = query != null && operation.body === query;
-    const inForm = query != null && operation.form === query;
+    const inBody = Object.hasOwn(operation, "body") && operation.body === query;
+    const inForm = Object.hasOwn(operation, "form") && operation.form === query;
     if (!inBody && !inForm) {
-        return { query: picked, operation };
+        const given: Record<string, unknown> = { ...query };
+        return { query: Object.fromEntries(Object.entries(given).filter(([name]) => queryFields.includes(name))), operation };
     }
-    const rest = given;
+    if (query === null || query === undefined) {
+        throw new TypeError(`Cannot destructure property '${queryFields[0]}' of 'request' as it is ${query}.`);
+    }
+    const request = query as Record<PropertyKey, unknown>;
+    const picked: Record<string, unknown> = {};
     for (const name of queryFields) {
-        delete rest[name];
+        picked[name] = request[name];
+    }
+    const rest: Record<PropertyKey, unknown> = {};
+    for (const key of Reflect.ownKeys(request)) {
+        if (typeof key === "string" && queryFields.includes(key)) {
+            continue;
+        }
+        if (Object.getOwnPropertyDescriptor(request, key)?.enumerable) {
+            Object.defineProperty(rest, key, { value: request[key], enumerable: true, writable: true, configurable: true });
+        }
     }
     return {
         query: picked,
