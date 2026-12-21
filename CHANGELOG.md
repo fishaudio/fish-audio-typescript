@@ -11,11 +11,11 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ### Fixes
 
-- **`voices.search()` sends only its documented fields in the URL.** It used to copy every property of the object it was given into the query, so an object that also held other values (such as `{ title: "x", apiKey: "k" }`) put them in the URL as well (`?title=x&apiKey=k`), where proxies and server logs can record them. Now only `page_size`, `page_number`, `title`, `tag`, `self`, `author_id`, `language`, `title_language`, `licensed`, `source` and `sort_by` are sent; pass any other query parameter in `requestOptions.queryParams`. No type or signature changed.
+- **`voices.search()` sends only its documented fields in the URL.** It used to copy every property of the object it was given into the query, so an object that also held other values (such as `{ title: "x", apiKey: "k" }`) put them in the URL as well (`?title=x&apiKey=k`), where proxies and server logs can record them. Now only `page_size`, `page_number`, `title`, `tag`, `self`, `author_id`, `language`, `title_language`, `licensed`, `source` and `sort_by` are sent; pass any other query parameter in `requestOptions.queryParams`. No type or signature changed. ([#129](https://github.com/fishaudio/fish-audio-typescript/pull/129))
 
 ### Changed
 
-- **The doc comment on `RealtimeSTTEagerEndOfTurnEvent.speaker_turns` ends "unless `turn_resumed` follows"**, as the one on `text` does: after a `turn_resumed`, the `committed` event can give other speaker turns. Doc text only: no type, signature or behaviour changed.
+- **The doc comment on `RealtimeSTTEagerEndOfTurnEvent.speaker_turns` ends "unless `turn_resumed` follows"**, as the one on `text` does: after a `turn_resumed`, the `committed` event can give other speaker turns. Doc text only: no type, signature or behaviour changed. ([#129](https://github.com/fishaudio/fish-audio-typescript/pull/129))
 
 ### Security
 
