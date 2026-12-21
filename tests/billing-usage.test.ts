@@ -1,6 +1,6 @@
 /// <reference types="node" />
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { FishAudioClient, ServerError, type BillingUsage } from "../src/index.js";
+import { FishAudioClient, ForbiddenError, ServerError, type BillingUsage } from "../src/index.js";
 
 // The shape of a live response (2026-12-20): an unavailable day, a legacy day with
 // no funding breakdown, and a ledger day with a product roll-up item.
@@ -47,9 +47,9 @@ const report: BillingUsage = {
 const fetchMock = vi.fn<typeof fetch>();
 const client = new FishAudioClient({ apiKey: "key", baseUrl: "https://api.test" });
 
-function stub(): void {
+function stub(body: unknown = report): void {
     vi.stubGlobal("fetch", fetchMock);
-    fetchMock.mockImplementation(async () => new Response(JSON.stringify(report), { status: 200, headers: { "content-type": "application/json" } }));
+    fetchMock.mockImplementation(async () => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
 }
 
 const sentUrl = (): URL => new URL(String(fetchMock.mock.calls[0]![0]));
@@ -89,6 +89,12 @@ describe("user.getBillingUsage", () => {
         });
     });
 
+    it("sends group_by sku and include_empty_days true", async () => {
+        stub();
+        await client.user.getBillingUsage({ group_by: "sku", include_empty_days: true });
+        expect(sentUrl().search).toBe("?group_by=sku&include_empty_days=true");
+    });
+
     it("sends only the documented fields in the URL", async () => {
         stub();
         const params = { from: "2026-12-16", apiKey: "not-a-query", maxRetries: 0 };
@@ -121,6 +127,44 @@ describe("user.getBillingUsage", () => {
         expect(legacy!.items![0]!.paid_from_balance_usd).toBeNull();
         expect(ledger!.is_partial).toBe(true);
         expect(ledger!.items![0]).toMatchObject({ pricing: "included_free", model: null, sku: null, cost_usd: "0" });
+    });
+
+    it("leaves out what the API leaves out and keeps values this version does not know", async () => {
+        const sparse = {
+            team_id: "team_1", from: "2026-12-16", to: "2026-12-16", as_of: "2026-12-16T23:10:00Z",
+            summary: { cost_usd: null, covered_by_credits_usd: null, paid_from_balance_usd: null, overage_usd: null, net_of_credits_usd: null },
+            days: [{
+                date: "2026-12-16", available: true, source: "future_source", is_partial: false,
+                items: [{ product: "tts", pricing: "future_pricing", cost_usd: "0" }],
+            }],
+        };
+        stub(sparse);
+        const usage = await client.user.getBillingUsage();
+        expect(usage).toEqual(sparse);
+        expect(usage.currency).toBeUndefined();
+        expect(usage.pricing_basis).toBeUndefined();
+        expect(usage.days![0]!.source).toBe("future_source");
+        expect(usage.days![0]!.items![0]!.pricing).toBe("future_pricing");
+    });
+
+    it("throws ForbiddenError for a key without billing:read", async () => {
+        vi.stubGlobal("fetch", fetchMock);
+        fetchMock.mockImplementation(async () => new Response(
+            JSON.stringify({ code: "api_key_scope_forbidden", required_scope: "billing:read", message: "This API key is missing required scope: billing:read." }),
+            { status: 403, headers: { "content-type": "application/json" } },
+        ));
+        const error = await client.user.getBillingUsage().catch((e: unknown) => e);
+        expect(error).toBeInstanceOf(ForbiddenError);
+        expect((error as ForbiddenError).statusCode).toBe(403);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("is sent again after a connection error", async () => {
+        vi.stubGlobal("fetch", fetchMock);
+        fetchMock.mockImplementationOnce(async () => { throw new TypeError("fetch failed"); });
+        fetchMock.mockImplementationOnce(async () => new Response(JSON.stringify(report), { status: 200, headers: { "content-type": "application/json" } }));
+        expect((await client.user.getBillingUsage()).team_id).toBe("team_1");
+        expect(fetchMock).toHaveBeenCalledTimes(2);
     });
 
     it("is sent again after a 503, at most maxRetries times", async () => {

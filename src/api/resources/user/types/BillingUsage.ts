@@ -88,7 +88,7 @@ export interface BillingUsageItem {
     /** Unit of `quantity`, such as `bytes` or `seconds`. */
     unit?: string | null;
     pricing: OpenEnum<"metered" | "included_free" | "deferred_to_invoice">;
-    /** Delivered quantity in `unit`, a decimal string. */
+    /** Refund-adjusted quantity in `unit`, an exact decimal string; null when unavailable or mixed across units. */
     quantity?: string | null;
     cost_usd: string;
     covered_by_credits_usd?: string | null;
