@@ -576,6 +576,15 @@ fishAudio.user.get_api_credit()
 fishAudio.user.get_package()
 ```
 
+#### Get Billing Usage
+
+Daily usage and cost of the whole team, across all API keys. Needs a key with the `billing:read` scope. Amounts are exact decimal strings in USD dollars, `null` when there is no data.
+
+```typescript
+const usage = await fishAudio.user.getBillingUsage({ from: "2026-12-01", to: "2026-12-16" });
+console.log(usage.summary.cost_usd);
+```
+
 ### Agents
 
 `fishAudio.agents` creates and runs [voice agents](https://docs.fish.audio/agents/overview). Use it on your server: it needs your API key.

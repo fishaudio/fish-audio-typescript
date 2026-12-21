@@ -1,0 +1,101 @@
+/// <reference types="node" />
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { FishAudioClient, type BillingUsage } from "../src/index.js";
+
+// The shape of a live response (2026-12-20): an unavailable day, a legacy day with
+// no funding breakdown, and a ledger day with a product roll-up item.
+const report: BillingUsage = {
+    schema_version: "1",
+    team_id: "team_1",
+    from: "2026-12-14",
+    to: "2026-12-16",
+    timezone: "UTC",
+    invoice_timezone: "UTC",
+    currency: "USD",
+    amount_unit: "dollars",
+    pricing_basis: { discounts: "after_discounts", credits: "broken_out", invoice_authoritative: true, description: "d" },
+    as_of: "2026-12-16T23:10:00Z",
+    summary: { cost_usd: "12.038940266667", covered_by_credits_usd: null, paid_from_balance_usd: null, overage_usd: null, net_of_credits_usd: null },
+    days: [
+        {
+            date: "2026-12-14", available: false, source: null, is_partial: false, last_changed_at: null,
+            cost_usd: null, covered_by_credits_usd: null, paid_from_balance_usd: null, overage_usd: null, net_of_credits_usd: null, items: [],
+        },
+        {
+            date: "2026-12-15", available: true, source: "legacy_stats", is_partial: false, last_changed_at: "2026-12-16T00:31:04Z",
+            cost_usd: "0.0144", covered_by_credits_usd: null, paid_from_balance_usd: null, overage_usd: null, net_of_credits_usd: null,
+            items: [{
+                product: "asr", model: "transcribe-1", category: null, sku: "asr:transcribe-1", unit: "seconds", pricing: "metered",
+                quantity: "144", cost_usd: "0.0144", covered_by_credits_usd: null, paid_from_balance_usd: null, overage_usd: null, net_of_credits_usd: null,
+            }],
+        },
+        {
+            date: "2026-12-16", available: true, source: "ledger", is_partial: true, last_changed_at: "2026-12-16T23:10:00Z",
+            cost_usd: "12.024540266667", covered_by_credits_usd: "0.58822475", paid_from_balance_usd: "11.436315516667", overage_usd: "0", net_of_credits_usd: "11.436315516667",
+            items: [{
+                product: "tts", model: null, category: null, sku: null, unit: "bytes", pricing: "included_free",
+                quantity: "1518", cost_usd: "0", covered_by_credits_usd: "0", paid_from_balance_usd: "0", overage_usd: "0", net_of_credits_usd: "0",
+            }],
+        },
+    ],
+};
+
+const fetchMock = vi.fn<typeof fetch>();
+const client = new FishAudioClient({ apiKey: "key", baseUrl: "https://api.test" });
+
+function stub(): void {
+    vi.stubGlobal("fetch", fetchMock);
+    fetchMock.mockImplementation(async () => new Response(JSON.stringify(report), { status: 200, headers: { "content-type": "application/json" } }));
+}
+
+const sentUrl = (): URL => new URL(String(fetchMock.mock.calls[0]![0]));
+
+afterEach(() => {
+    vi.unstubAllGlobals();
+    fetchMock.mockReset();
+});
+
+describe("user.getBillingUsage", () => {
+    it("sends a GET with no query by default", async () => {
+        stub();
+        await client.user.getBillingUsage();
+        const url = sentUrl();
+        expect(fetchMock.mock.calls[0]![1]?.method).toBe("GET");
+        expect(url.pathname).toBe("/v1/billing/usage");
+        expect(url.search).toBe("");
+    });
+
+    it("sends every parameter by its wire name", async () => {
+        stub();
+        await client.user.getBillingUsage({
+            from: "2026-12-01",
+            to: "2026-12-16",
+            group_by: "product",
+            product: "tts,asr",
+            model: "s3-pro,s2-pro",
+            include_empty_days: false,
+        });
+        expect(Object.fromEntries(sentUrl().searchParams)).toEqual({
+            from: "2026-12-01",
+            to: "2026-12-16",
+            group_by: "product",
+            product: "tts,asr",
+            model: "s3-pro,s2-pro",
+            include_empty_days: "false",
+        });
+    });
+
+    it("returns the amounts as exact strings and keeps nulls", async () => {
+        stub();
+        const usage = await client.user.getBillingUsage();
+        expect(usage.summary.cost_usd).toBe("12.038940266667");
+        expect(usage.summary.covered_by_credits_usd).toBeNull();
+        const [unavailable, legacy, ledger] = usage.days;
+        expect(unavailable!.available).toBe(false);
+        expect(unavailable!.cost_usd).toBeNull();
+        expect(legacy!.source).toBe("legacy_stats");
+        expect(legacy!.items[0]!.paid_from_balance_usd).toBeNull();
+        expect(ledger!.is_partial).toBe(true);
+        expect(ledger!.items[0]).toMatchObject({ pricing: "included_free", model: null, sku: null, cost_usd: "0" });
+    });
+});
