@@ -5,6 +5,10 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ## [Unreleased]
 
+### Added
+
+- **Live transcription can change the expected language during the session.** `configure({ language_hints: ["ja"] })` sets the language hint on `transcribe-stream-2` for the turns that open after the `configured` event, and `language_hints: []` clears it and returns to automatic detection.
+
 ## [0.19.0] - 2026-12-21
 
 ### Added

@@ -207,6 +207,14 @@ export interface RealtimeSTTConfigureRequest {
     results?: RealtimeSTTResults;
     /** Replaces the list of terms. History cannot be changed here; use `addContext()`. */
     context?: { terms?: string[] };
+    /**
+     * `transcribe-stream-2` only. The language you expect from now on, such as `["en"]`;
+     * `[]` clears the hint and returns to automatic detection. It applies to turns that
+     * open after the `configured` event. An invalid hint is a `configured` event with
+     * `ok: false`, nothing in the update is applied and the previous hint stays.
+     * `configured.config.language_hints` shows the hint in effect (`"ja-JP"` comes back as `"ja"`).
+     */
+    language_hints?: string[];
 }
 
 // ---------------------------------------------------------------------------
