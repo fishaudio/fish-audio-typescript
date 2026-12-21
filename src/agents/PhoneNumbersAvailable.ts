@@ -21,7 +21,8 @@ export class PhoneNumbersAvailable {
             {
                 method: "GET",
                 path: "/v1/agent/available-phone-numbers",
-                query: Object.fromEntries(Object.entries(request ?? {}).filter(([name]) => ["country_code", "area_code", "number_type", "provider"].includes(name))),
+                query: request,
+                queryFields: ["country_code", "area_code", "number_type", "provider"],
                 retry: "read",
             },
             "available_phone_numbers",

@@ -21,7 +21,8 @@ export class TestsSettings {
             {
                 method: "GET",
                 path: "/v1/agent/test-settings",
-                query: Object.fromEntries(Object.entries(request ?? {}).filter(([name]) => ["workspace_id"].includes(name))),
+                query: request,
+                queryFields: ["workspace_id"],
                 retry: "read",
             },
             options,

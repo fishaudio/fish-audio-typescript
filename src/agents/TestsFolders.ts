@@ -28,7 +28,8 @@ export class TestsFolders {
             {
                 method: "GET",
                 path: "/v1/agent/test-folders",
-                query: Object.fromEntries(Object.entries(request ?? {}).filter(([name]) => ["cursor", "page", "include_total", "page_size"].includes(name))),
+                query: request,
+                queryFields: ["cursor", "page", "include_total", "page_size"],
                 retry: "read",
             },
             "folders",

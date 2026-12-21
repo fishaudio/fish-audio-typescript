@@ -7,6 +7,7 @@ const fetchMock = vi.fn<typeof fetch>();
 const client = new FishAudioClient({
   apiKey: "key",
   baseUrl: "https://api.test",
+  maxRetries: 0,
 });
 const url = () => new URL(String(fetchMock.mock.calls[0]![0]));
 
@@ -27,7 +28,7 @@ describe("agents query parameters", () => {
       }),
     );
     const request = { page_size: 5, apiKey: "k", agent_id: "a", secret: "s" };
-    await client.agents.tests.list(request, { maxRetries: 0 });
+    await client.agents.tests.list(request);
     expect(url().search).toBe("?page_size=5&agent_id=a");
   });
 
@@ -39,15 +40,29 @@ describe("agents query parameters", () => {
       }),
     );
     const request = { include: "turns", apiKey: "k" };
-    await client.agents.sessions.get("s", request, { maxRetries: 0 });
+    await client.agents.sessions.get("s", request);
     expect(url().search).toBe("?include=turns");
   });
 
   it("a delete sends its own parameters and nothing else", async () => {
     fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
     const request = { workspace_id: "w", apiKey: "k" };
-    await client.agents.doNotCall.delete("e", request, { maxRetries: 0 });
+    await client.agents.doNotCall.delete("e", request);
     expect(url().search).toBe("?workspace_id=w");
+  });
+
+  it("a getter that throws rejects the call's promise, and nothing is sent", async () => {
+    const request = {
+      get agent_id(): string {
+        throw new Error("getter");
+      },
+    };
+    let call: Promise<unknown> | undefined;
+    expect(() => {
+      call = client.agents.tests.list(request);
+    }).not.toThrow();
+    await expect(call).rejects.toThrow("getter");
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("other query parameters still go in queryParams", async () => {
@@ -55,7 +70,7 @@ describe("agents query parameters", () => {
     await client.agents.doNotCall.delete(
       "e",
       { workspace_id: "w" },
-      { maxRetries: 0, queryParams: { extra: "1" } },
+      { queryParams: { extra: "1" } },
     );
     expect(url().searchParams.get("extra")).toBe("1");
     expect(url().searchParams.get("workspace_id")).toBe("w");

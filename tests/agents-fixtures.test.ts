@@ -35,6 +35,40 @@ async function formFields(form: FormData): Promise<Record<string, string>> {
     return fields;
 }
 
+/**
+ * The methods whose request is all query: each is called with one more,
+ * undeclared field, which must stay out of the URL (`Operation.queryFields`).
+ */
+const QUERY_ONLY = [
+    "agents.list",
+    "agents.versions.list",
+    "agents.deployments.list",
+    "agents.tools.list",
+    "agents.knowledge.sources.list",
+    "agents.knowledge.folders.list",
+    "agents.tests.list",
+    "agents.tests.settings.get",
+    "agents.tests.folders.list",
+    "agents.tests.batches.list",
+    "agents.tests.batches.get",
+    "agents.tests.runs.list",
+    "agents.phone_numbers.available.list",
+    "agents.phone_numbers.list",
+    "agents.integrations.connections.list",
+    "agents.sessions.list",
+    "agents.sessions.get",
+    "agents.campaigns.list",
+    "agents.campaigns.contacts.list",
+    "agents.do_not_call.list",
+    "agents.do_not_call.delete",
+];
+
+it("every query-only method has a fixture", () => {
+    const names = new Set(fixtures.map((fixture) => fixture.name));
+    expect(QUERY_ONLY.filter((name) => !names.has(name))).toEqual([]);
+    expect(QUERY_ONLY).toHaveLength(21);
+});
+
 afterEach(() => {
     vi.unstubAllGlobals();
 });
@@ -45,7 +79,10 @@ it.each(fixtures.map((fixture) => [fixture.name, fixture] as const))("%s sends w
     const fetchMock = vi.fn<typeof fetch>(async () => new Response(reply, { status: response.status }));
     vi.stubGlobal("fetch", fetchMock);
 
-    const request = { ...fixture.arguments };
+    const request: Record<string, unknown> = { ...fixture.arguments };
+    if (QUERY_ONLY.includes(fixture.name)) {
+        request.not_a_query_field = "must not be sent";
+    }
     for (const [name, value] of Object.entries(expected.form ?? {})) {
         if (value.startsWith("content of ")) {
             request[name] = new File([value], "file.txt");

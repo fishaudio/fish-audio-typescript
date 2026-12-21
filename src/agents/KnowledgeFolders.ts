@@ -27,7 +27,8 @@ export class KnowledgeFolders {
             {
                 method: "GET",
                 path: "/v1/agent/knowledge-folders",
-                query: Object.fromEntries(Object.entries(request ?? {}).filter(([name]) => ["cursor", "page", "include_total", "page_size"].includes(name))),
+                query: request,
+                queryFields: ["cursor", "page", "include_total", "page_size"],
                 retry: "read",
             },
             "folders",

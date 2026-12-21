@@ -23,7 +23,8 @@ export class Tools {
             {
                 method: "GET",
                 path: "/v1/agent/tools",
-                query: Object.fromEntries(Object.entries(request ?? {}).filter(([name]) => ["search", "agent_id", "cursor", "page", "include_total", "page_size"].includes(name))),
+                query: request,
+                queryFields: ["search", "agent_id", "cursor", "page", "include_total", "page_size"],
                 retry: "read",
             },
             "tools",
@@ -141,7 +142,7 @@ export class Tools {
      * Call a webhook tool's endpoint once, the way an agent would during a
      * conversation: the stored method, URL, headers (credentials included),
      * body template and request signing are applied to `arguments`, and the
-     * response comes back in the result. `name` placeholders in the URL are
+     * response comes back in the result. `{{name}}` placeholders in the URL are
      * filled in from `arguments` too, with each value URI-encoded as in
      * JavaScript's `encodeURIComponent`; a placeholder with no value becomes
      * empty. The URL is checked again after that, so a host that is not allowed
