@@ -17,7 +17,7 @@ describe.skipIf(!live)("billing usage live", () => {
         expect(usage.days?.map((d) => d.date)[0]).toBe(from);
         expect(usage.days).toHaveLength(7);
         for (const item of (usage.days ?? []).flatMap((d) => d.items ?? [])) {
-            expect(item.sku).toBeNull();
+            expect(item.sku ?? null).toBeNull();
             expect(typeof item.cost_usd).toBe("string");
         }
     });

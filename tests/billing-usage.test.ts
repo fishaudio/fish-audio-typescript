@@ -37,7 +37,7 @@ const report: BillingUsage = {
                 quantity: "1518", cost_usd: "0", covered_by_credits_usd: "0", paid_from_balance_usd: "0", overage_usd: "0", net_of_credits_usd: "0",
             }, {
                 product: "tts", model: null, category: null, sku: null, unit: "bytes", pricing: "metered",
-                quantity: "80166935", cost_usd: "12.024540266667", covered_by_credits_usd: "0.58822475", paid_from_balance_usd: "11.436315516667",
+                quantity: "80166935.123456789012345678", cost_usd: "12.024540266667", covered_by_credits_usd: "0.58822475", paid_from_balance_usd: "11.436315516667",
                 overage_usd: "0", net_of_credits_usd: "11.436315516667",
             }],
         },
@@ -89,9 +89,29 @@ describe("user.getBillingUsage", () => {
         });
     });
 
+    it("sends only the documented fields in the URL", async () => {
+        stub();
+        const params = { from: "2026-12-16", apiKey: "not-a-query", maxRetries: 0 };
+        await client.user.getBillingUsage(params);
+        expect(sentUrl().search).toBe("?from=2026-12-16");
+    });
+
+    it("passes request options on", async () => {
+        stub();
+        await client.user.getBillingUsage({}, { headers: { "X-Test": "1" }, queryParams: { team_id: "team_1" } });
+        expect(new Headers(fetchMock.mock.calls[0]![1]?.headers).get("X-Test")).toBe("1");
+        expect(sentUrl().searchParams.get("team_id")).toBe("team_1");
+    });
+
+    it("returns the report as the API sent it", async () => {
+        stub();
+        expect(await client.user.getBillingUsage()).toEqual(report);
+    });
+
     it("returns the amounts as exact strings and keeps nulls", async () => {
         stub();
         const usage = await client.user.getBillingUsage();
+        expect(usage.days![2]!.items![1]!.quantity).toBe("80166935.123456789012345678");
         expect(usage.summary.cost_usd).toBe("12.038940266667");
         expect(usage.summary.covered_by_credits_usd).toBeNull();
         const [unavailable, legacy, ledger] = usage.days!;
