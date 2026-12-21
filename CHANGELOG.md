@@ -5,6 +5,8 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-21
+
 ### Added
 
 - **Live transcription can tell speakers apart better and leave out fillers.** On `transcribe-stream-2`, `diarization_mode: "pro"` separates several speakers better than `"standard"` while `diarize` is on (an add-on of $0.06 per session hour, billed to the end of the session once on), and `verbatim: false` leaves out "um", "uh", stutters, accidental repetitions and short false starts. Both are top-level settings and `results` fields; set `verbatim` when the session starts. ([#125](https://github.com/fishaudio/fish-audio-typescript/pull/125))
@@ -27,7 +29,7 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 - **`voices.search()` no longer sends a query parameter that `ModelListRequest` does not list.** Code that passed another filter in the request object, such as `{ title: "x", some_filter: "y" }`, now loses it without an error; pass it in `requestOptions.queryParams` instead: `voices.search({ title: "x" }, { queryParams: { some_filter: "y" } })`. ([#129](https://github.com/fishaudio/fish-audio-typescript/pull/129))
 - **Agent list, get and delete calls no longer send a query parameter their request type does not list.** Code that passed another filter in the request object, such as `agents.tests.list({ agent_id: "a", some_filter: "y" })`, now loses it without an error; pass it in `requestOptions.queryParams` instead: `agents.tests.list({ agent_id: "a" }, { queryParams: { some_filter: "y" } })`. ([#127](https://github.com/fishaudio/fish-audio-typescript/pull/127))
-- **`KnowledgeSource`, `KnowledgeSourceSummary`, `KnowledgeSourcesUpdateParams`, `AgentKnowledgeSourceSnapshot`, `CampaignContact`, `CampaignContactSummary` and `CampaignNextCall` have new optional fields.** A type that extends one of them, or a value assigned to it, with one of the new names and an incompatible type no longer compiles, and code that goes over every key, such as `Record<keyof KnowledgeSource, …>` or `Required<KnowledgeSource>`, must account for them. ([#127](https://github.com/fishaudio/fish-audio-typescript/pull/127))
+- **Existing types have new optional fields, which can clash with fields of your own of the same name.** `RealtimeSTTRequest` and `RealtimeSTTResults` gained `verbatim` and `diarization_mode` ([#125](https://github.com/fishaudio/fish-audio-typescript/pull/125)); `KnowledgeSource`, `KnowledgeSourceSummary`, `KnowledgeSourcesUpdateParams`, `AgentKnowledgeSourceSnapshot`, `CampaignContact`, `CampaignContactSummary` and `CampaignNextCall` gained the fields listed under Added ([#127](https://github.com/fishaudio/fish-audio-typescript/pull/127)); the `user` client gained `getBillingUsage()` ([#126](https://github.com/fishaudio/fish-audio-typescript/pull/126)). A type or class of yours that extends one of them, or a value assigned to it, with one of the new names and an incompatible type no longer compiles: rename your field. Code that goes over every key, such as `Record<keyof KnowledgeSource, …>` or `Required<KnowledgeSource>`, must account for the new ones.
 - **A JSON body with NaN, Infinity or -Infinity now throws a `FishAudioError` before any request.** It used to be sent with `null` in their place. To send `null`, pass `null`. ([#128](https://github.com/fishaudio/fish-audio-typescript/pull/128))
 
 ### Security
@@ -430,6 +432,7 @@ All for `user.get_package()`, `user.get_api_credit()`, `voices.get()` and `voice
 
 - Default TTS model `s2-pro` in the source; the package published to npm sends `s1`.
 
+[0.19.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.17.1...v0.18.0
 [0.17.1]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.16.0...v0.17.0
