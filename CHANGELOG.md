@@ -10,6 +10,18 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 - **Live transcription can tell speakers apart better and leave out fillers.** On `transcribe-stream-2`, `diarization_mode: "pro"` separates several speakers better than `"standard"` while `diarize` is on (an add-on of $0.06 per session hour, billed to the end of the session once on), and `verbatim: false` leaves out "um", "uh", stutters, accidental repetitions and short false starts. Both are top-level settings and `results` fields; set `verbatim` when the session starts. ([#125](https://github.com/fishaudio/fish-audio-typescript/pull/125))
 - **`user.getBillingUsage()` reads the team's daily usage and cost.** It calls `GET /v1/billing/usage` with a key that has `billing:read` and returns `BillingUsage`: a `summary` and one entry per UTC day in `days`, each with `items` per product, model and SKU (or per product and pricing mode with `group_by: "product"`). Amounts are exact decimal strings in USD dollars, `null` where the API has no data. Filter with `from`, `to`, `product`, `model` and `include_empty_days`; `team_id` asserts the key's team. ([#126](https://github.com/fishaudio/fish-audio-typescript/pull/126))
 
+### Changed
+
+- **The doc comment on `RealtimeSTTEagerEndOfTurnEvent.speaker_turns` ends "unless `turn_resumed` follows"**, as the one on `text` does: after a `turn_resumed`, the `committed` event can give other speaker turns. Doc text only: no type, signature or behaviour changed. ([#129](https://github.com/fishaudio/fish-audio-typescript/pull/129))
+
+### Fixes
+
+- **`voices.search()` sends only its documented fields in the URL.** It used to copy every property of the object it was given into the query, so an object that also held other values (such as `{ title: "x", apiKey: "k" }`) put them in the URL as well (`?title=x&apiKey=k`), where proxies and server logs can record them. Now only `page_size`, `page_number`, `title`, `tag`, `self`, `author_id`, `language`, `title_language`, `licensed`, `source` and `sort_by` are sent; pass any other query parameter in `requestOptions.queryParams`. No type or signature changed. ([#129](https://github.com/fishaudio/fish-audio-typescript/pull/129))
+
+### Upgrade notes
+
+- **`voices.search()` no longer sends a query parameter that `ModelListRequest` does not list.** Code that passed another filter in the request object, such as `{ title: "x", some_filter: "y" }`, now loses it without an error; pass it in `requestOptions.queryParams` instead: `voices.search({ title: "x" }, { queryParams: { some_filter: "y" } })`. ([#129](https://github.com/fishaudio/fish-audio-typescript/pull/129))
+
 ### Security
 
 - **The SDK now needs `ws` 8.23.4 or later.** Earlier `ws` releases have known high-severity denial-of-service flaws, the latest four fixed in 8.23.2 and 8.23.4 ([GHSA-rx28-c24h-x234](https://github.com/websockets/ws/security/advisories/GHSA-rx28-c24h-x234), [GHSA-w7p6-25gg-jppr](https://github.com/websockets/ws/security/advisories/GHSA-w7p6-25gg-jppr), [GHSA-25qv-j4h4-x525](https://github.com/websockets/ws/security/advisories/GHSA-25qv-j4h4-x525), [GHSA-8862-65x6-997w](https://github.com/websockets/ws/security/advisories/GHSA-8862-65x6-997w)): a WebSocket peer could crash the process, exhaust its memory or block its event loop. Upgrading to this version moves a project's `ws` to a fixed release even when its lockfile holds an older one. ([#123](https://github.com/fishaudio/fish-audio-typescript/pull/123))
