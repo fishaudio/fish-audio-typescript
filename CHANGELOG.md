@@ -7,7 +7,7 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ### Added
 
-- **`user.getBillingUsage()` reads the team's daily usage and cost.** It calls `GET /v1/billing/usage` with a key that has `billing:read` and returns `BillingUsage`: a `summary` and one entry per UTC day in `days`, each with `items` per product, model and SKU (or per product with `group_by: "product"`). Amounts are exact decimal strings in USD dollars, `null` where the API has no data. Filter with `from`, `to`, `product`, `model` and `include_empty_days`. ([#126](https://github.com/fishaudio/fish-audio-typescript/pull/126))
+- **`user.getBillingUsage()` reads the team's daily usage and cost.** It calls `GET /v1/billing/usage` with a key that has `billing:read` and returns `BillingUsage`: a `summary` and one entry per UTC day in `days`, each with `items` per product, model and SKU (or per product and pricing mode with `group_by: "product"`). Amounts are exact decimal strings in USD dollars, `null` where the API has no data. Filter with `from`, `to`, `product`, `model` and `include_empty_days`. ([#126](https://github.com/fishaudio/fish-audio-typescript/pull/126))
 
 ### Security
 

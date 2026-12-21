@@ -9,11 +9,14 @@ const live = process.env.FISH_LIVE_TESTS === "1" && !!process.env.FISH_API_KEY;
 describe.skipIf(!live)("billing usage live", () => {
     it("reads a week rolled up per product", { timeout: 30_000 }, async () => {
         const client = new FishAudioClient({ apiKey: process.env.FISH_API_KEY });
-        const usage = await client.user.getBillingUsage({ from: "2026-12-10", to: "2026-12-16", group_by: "product" });
-        expect([usage.from, usage.to, usage.currency]).toEqual(["2026-12-10", "2026-12-16", "USD"]);
-        expect(usage.days.map((day) => day.date)[0]).toBe("2026-12-10");
+        // The last 7 completed UTC days: the API reads at most 730 days back.
+        const day = (back: number): string => new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10);
+        const [from, to] = [day(7), day(1)];
+        const usage = await client.user.getBillingUsage({ from, to, group_by: "product" });
+        expect([usage.from, usage.to, usage.currency]).toEqual([from, to, "USD"]);
+        expect(usage.days?.map((d) => d.date)[0]).toBe(from);
         expect(usage.days).toHaveLength(7);
-        for (const item of usage.days.flatMap((day) => day.items)) {
+        for (const item of (usage.days ?? []).flatMap((d) => d.items ?? [])) {
             expect(item.sku).toBeNull();
             expect(typeof item.cost_usd).toBe("string");
         }

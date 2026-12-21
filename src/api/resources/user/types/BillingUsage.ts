@@ -1,43 +1,45 @@
+import type { OpenEnum } from "../../../../http/types.js";
+
 /**
  * Daily billing usage of the whole team, across all API keys. Amounts are exact decimal strings in USD
  * dollars; `null` means no data. Invoices are authoritative.
  */
 export interface BillingUsage {
-    schema_version: string;
+    schema_version?: string;
     team_id: string;
     /** First UTC date of the report, `YYYY-MM-DD`. */
     from: string;
     /** Last UTC date of the report, `YYYY-MM-DD`. */
     to: string;
     /** Day boundary timezone, `UTC`. */
-    timezone: string;
+    timezone?: string;
     /** Timezone of the team's contract invoices. */
-    invoice_timezone: string;
-    currency: string;
-    amount_unit: string;
+    invoice_timezone?: string;
+    currency?: string;
+    amount_unit?: string;
     pricing_basis?: BillingUsagePricingBasis;
     /** When the report was made, ISO 8601. */
     as_of: string;
     summary: BillingUsageSummary;
-    /** One entry per UTC day. */
-    days: BillingUsageDay[];
+    /** One entry per UTC day of the range, in date order; with `include_empty_days: false`, days with no usage are left out. */
+    days?: BillingUsageDay[];
 }
 
 /** How the amounts of a report are valued. */
 export interface BillingUsagePricingBasis {
     /** `after_discounts`: amounts are after refunds and rate discounts. */
-    discounts: string;
+    discounts?: string;
     /** `broken_out`: credit packages are shown in their own fields. */
-    credits: string;
+    credits?: string;
     /** Always `true`: the invoice is authoritative. */
-    invoice_authoritative: boolean;
+    invoice_authoritative?: boolean;
     /** The rules above in words. */
     description?: string;
 }
 
 /**
  * Totals over the requested days. A field is `null` when no requested day has data; the four funding fields
- * are also `null` when a day in the range has no funding breakdown (`source: "legacy_stats"`).
+ * are also `null` when an available day in the range has no funding breakdown (`source: "legacy_stats"`).
  */
 export interface BillingUsageSummary {
     /** Metered usage cost after discounts, before credits or balance. */
@@ -59,7 +61,7 @@ export interface BillingUsageDay {
     /** Whether data exists for the day; when `false` the amounts are `null`. */
     available: boolean;
     /** `ledger`, or `legacy_stats` (no funding breakdown); `null` when unavailable. */
-    source?: "ledger" | "legacy_stats" | null;
+    source?: OpenEnum<"ledger" | "legacy_stats"> | null;
     /** `true` only for the current UTC day. */
     is_partial: boolean;
     /** When the day last changed; compare it to detect restatements. */
@@ -70,7 +72,7 @@ export interface BillingUsageDay {
     overage_usd?: string | null;
     net_of_credits_usd?: string | null;
     /** Breakdown by SKU or product; empty on a day with no usage. */
-    items: BillingUsageItem[];
+    items?: BillingUsageItem[];
 }
 
 /** One product, model or SKU of one day. */
@@ -85,7 +87,7 @@ export interface BillingUsageItem {
     sku?: string | null;
     /** Unit of `quantity`, such as `bytes` or `seconds`. */
     unit?: string | null;
-    pricing: "metered" | "included_free" | "deferred_to_invoice";
+    pricing: OpenEnum<"metered" | "included_free" | "deferred_to_invoice">;
     /** Delivered quantity in `unit`, a decimal string. */
     quantity?: string | null;
     cost_usd: string;

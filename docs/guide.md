@@ -578,10 +578,10 @@ fishAudio.user.get_package()
 
 #### Get Billing Usage
 
-Daily usage and cost of the whole team, across all API keys. Needs a key with the `billing:read` scope. Amounts are exact decimal strings in USD dollars, `null` when there is no data.
+Daily usage and cost of the whole team, across all API keys. Needs a key with the `billing:read` scope, or a Classic key of a team owner, admin or billing member. Amounts are exact decimal strings in USD dollars, `null` when there is no data.
 
 ```typescript
-const usage = await fishAudio.user.getBillingUsage({ from: "2026-12-01", to: "2026-12-16" });
+const usage = await fishAudio.user.getBillingUsage(); // 30 UTC days up to today
 console.log(usage.summary.cost_usd);
 ```
 

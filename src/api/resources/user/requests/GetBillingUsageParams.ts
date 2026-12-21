@@ -7,7 +7,7 @@ export interface GetBillingUsageParams {
     from?: string;
     /** Last UTC date, `YYYY-MM-DD`. The API's default is today. At most 90 days in all, and 730 days back. */
     to?: string;
-    /** `sku` (the API's default) breaks a day down by product, model and SKU; `product` rolls it up per product. */
+    /** `sku` (the API's default) breaks a day down by product, model and SKU; `product` rolls it up per product and pricing mode. */
     group_by?: BillingUsageGroupBy;
     /** Comma-separated product filter, such as `"tts,asr"`. */
     product?: string;

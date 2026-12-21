@@ -112,7 +112,7 @@ export class User {
      * {@link errors.FishAudioConnectionError} when the connection fails, {@link errors.FishAudioTimeoutError} on a timeout.
      *
      * @example
-     *     await client.user.getBillingUsage({ from: "2026-12-01", to: "2026-12-16" })
+     *     await client.user.getBillingUsage({ group_by: "product" }) // 30 UTC days up to today
      */
     public getBillingUsage(
         request: GetBillingUsageParams = {},

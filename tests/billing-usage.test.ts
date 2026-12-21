@@ -1,6 +1,6 @@
 /// <reference types="node" />
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { FishAudioClient, type BillingUsage } from "../src/index.js";
+import { FishAudioClient, ServerError, type BillingUsage } from "../src/index.js";
 
 // The shape of a live response (2026-12-20): an unavailable day, a legacy day with
 // no funding breakdown, and a ledger day with a product roll-up item.
@@ -35,6 +35,10 @@ const report: BillingUsage = {
             items: [{
                 product: "tts", model: null, category: null, sku: null, unit: "bytes", pricing: "included_free",
                 quantity: "1518", cost_usd: "0", covered_by_credits_usd: "0", paid_from_balance_usd: "0", overage_usd: "0", net_of_credits_usd: "0",
+            }, {
+                product: "tts", model: null, category: null, sku: null, unit: "bytes", pricing: "metered",
+                quantity: "80166935", cost_usd: "12.024540266667", covered_by_credits_usd: "0.58822475", paid_from_balance_usd: "11.436315516667",
+                overage_usd: "0", net_of_credits_usd: "11.436315516667",
             }],
         },
     ],
@@ -90,12 +94,27 @@ describe("user.getBillingUsage", () => {
         const usage = await client.user.getBillingUsage();
         expect(usage.summary.cost_usd).toBe("12.038940266667");
         expect(usage.summary.covered_by_credits_usd).toBeNull();
-        const [unavailable, legacy, ledger] = usage.days;
+        const [unavailable, legacy, ledger] = usage.days!;
         expect(unavailable!.available).toBe(false);
         expect(unavailable!.cost_usd).toBeNull();
         expect(legacy!.source).toBe("legacy_stats");
-        expect(legacy!.items[0]!.paid_from_balance_usd).toBeNull();
+        expect(legacy!.items![0]!.paid_from_balance_usd).toBeNull();
         expect(ledger!.is_partial).toBe(true);
-        expect(ledger!.items[0]).toMatchObject({ pricing: "included_free", model: null, sku: null, cost_usd: "0" });
+        expect(ledger!.items![0]).toMatchObject({ pricing: "included_free", model: null, sku: null, cost_usd: "0" });
+    });
+
+    it("is sent again after a 503, at most maxRetries times", async () => {
+        vi.stubGlobal("fetch", fetchMock);
+        const unavailable = (): Response => new Response("{}", { status: 503, headers: { "content-type": "application/json", "retry-after": "0" } });
+        fetchMock.mockImplementationOnce(async () => unavailable());
+        fetchMock.mockImplementationOnce(async () => new Response(JSON.stringify(report), { status: 200, headers: { "content-type": "application/json" } }));
+        const usage = await client.user.getBillingUsage();
+        expect(usage.team_id).toBe("team_1");
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+
+        fetchMock.mockReset();
+        fetchMock.mockImplementation(async () => unavailable());
+        await expect(client.user.getBillingUsage({}, { maxRetries: 0 })).rejects.toBeInstanceOf(ServerError);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 });
