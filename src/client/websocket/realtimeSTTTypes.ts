@@ -67,7 +67,8 @@ export interface RealtimeSTTResults {
     /**
      * `transcribe-stream-2` only. `false` leaves out fillers ("um", "uh"), stutters,
      * accidental repetitions and short false starts. Defaults to `true`, which keeps them;
-     * numbers still follow `text_format`. Set it when the session starts.
+     * numbers still follow `text_format`. Set it when the session starts; changing it in
+     * `configure()` has no effect on the output and may be rejected.
      * `transcribe-stream-1` refuses this field: at session start with an `invalid_config`
      * error that ends the session (`RealtimeSTTError`), in `configure()` with a `configured`
      * event with `ok: false`.
@@ -155,7 +156,9 @@ export interface RealtimeSTTRequest {
     /**
      * `transcribe-stream-2` only. `false` leaves out fillers ("um", "uh"), stutters,
      * accidental repetitions and short false starts (the server default is `true`).
-     * `transcribe-stream-1` refuses it with `invalid_config`. Not sent when left out.
+     * Set it when the session starts; changing it in `configure()` has no effect on the
+     * output and may be rejected. `transcribe-stream-1` refuses it with `invalid_config`.
+     * Not sent when left out.
      */
     verbatim?: boolean;
     /**
@@ -197,6 +200,10 @@ export interface RealtimeSTTRequestOptions {
 /** Settings `configure()` can change during a session. A field you leave out keeps its value. */
 export interface RealtimeSTTConfigureRequest {
     turn_detection?: RealtimeSTTTurnDetection;
+    /**
+     * Result changes; a field you leave out keeps its value. `verbatim` is set when the
+     * session starts: changing it here has no effect on the output and may be rejected.
+     */
     results?: RealtimeSTTResults;
     /** Replaces the list of terms. History cannot be changed here; use `addContext()`. */
     context?: { terms?: string[] };
