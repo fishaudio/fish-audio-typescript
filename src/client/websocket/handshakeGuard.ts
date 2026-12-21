@@ -14,7 +14,7 @@ const SET_BY_WS = new Set(["Connection", "Upgrade", "Sec-WebSocket-Key", "Sec-We
  * Checks every name and every string value. A string value is sent without the
  * spaces, tabs and line breaks at either end, as `fetch` sends it on HTTP
  * calls, so that a key read from a file with its line break works here too;
- * `model` is sent as given. Any other value (an array or number from
+ * `model` and a value of whitespace only are sent as given. Any other value (an array or number from
  * JavaScript) is neither read nor changed: `ws` gets it as before. Uses no
  * `Headers` or `fetch`, which Node can run without.
  */
@@ -32,7 +32,10 @@ export function checkedHandshakeHeaders(headers: Record<string, string>): Record
             result[name] = value as string;
             continue;
         }
-        const sent = name.toLowerCase() === "model" ? value : trimHttpWhitespace(value);
+        const trimmed = trimHttpWhitespace(value);
+        // A value of whitespace only is sent as given: an empty one would let
+        // Node fill in its own, such as `Host` or `Authorization` from the URL.
+        const sent = name.toLowerCase() === "model" || trimmed === "" ? value : trimmed;
         if (!validFieldValue(sent)) {
             throw new FishAudioError({ message: "A header value is not allowed by HTTP." });
         }

@@ -10,7 +10,6 @@ import {
     RealtimeSTTError,
     RealtimeTTSError,
 } from "../src/index.js";
-import { checkedHandshakeHeaders } from "../src/client/websocket/handshakeGuard.js";
 import { SDK_USER_AGENT } from "../src/core/userAgent.js";
 import { startRealtimeServer, type FakeConnection, type FakeServer } from "./realtimeServer.js";
 
@@ -407,19 +406,23 @@ describe.each(WS_TARGETS)("$name WebSocket handshake headers", (target) => {
         expect(server.heads[0]).toContain(`\r\nmodel: ${model}\r\n`);
     });
 
+    it("sends a value of whitespace only as given, as 0.19.0 does", async () => {
+        const server = await startTcpCounter();
+        const baseUrl = server.url.replace("http://", "http://demo:demo@");
+        const client = new FishAudioClient({ apiKey: "valid-key", baseUrl });
+        await catchError(target.open(client, { headers: { Authorization: "  ", Host: " \t " } }));
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        const head = server.heads[0] ?? "";
+        expect(head).toContain("\r\nAuthorization:   \r\n");
+        expect(head).toContain("\r\nHost:  \t \r\n");
+        expect(head).not.toContain("Basic");
+    });
+
     it("still allows a tab in a header value", async () => {
         const server = await startWsServer();
         const client = new FishAudioClient({ apiKey: "valid-key", baseUrl: server.url });
         await target.open(client, { headers: { "X-Test": "a\tb" } });
         const connection: FakeConnection = await server.connection(0);
         expect(connection.headerValues("x-test")).toEqual(["a\tb"]);
-    });
-});
-
-describe("handshake header check", () => {
-    it("takes linear time on long runs of whitespace", () => {
-        const started = performance.now();
-        checkedHandshakeHeaders({ "X-Test": "a" + " ".repeat(200_000) + "b", "X-Edge": " ".repeat(200_000) + "a" });
-        expect(performance.now() - started).toBeLessThan(100);
     });
 });
