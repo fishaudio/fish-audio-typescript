@@ -74,6 +74,12 @@ export function buildConfigMessage(request: RealtimeSTTRequest): Record<string, 
     if (request.primary_speaker !== undefined) {
         results.primary_speaker = request.primary_speaker;
     }
+    if (request.verbatim !== undefined) {
+        results.verbatim = request.verbatim;
+    }
+    if (request.diarization_mode !== undefined) {
+        results.diarization_mode = request.diarization_mode;
+    }
 
     const context = { ...request.context };
     if (request.terms !== undefined) {

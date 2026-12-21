@@ -695,6 +695,8 @@ interface RealtimeSTTContextItem
 
 type RealtimeSTTControlMessage = RealtimeSTTAgentSpeakingMessage | RealtimeSTTConfigureMessage | RealtimeSTTContextAddMessage | RealtimeSTTFinalizeMessage | RealtimeSTTKeepaliveMessage
 
+type RealtimeSTTDiarizationMode = "pro" | "standard"
+
 interface RealtimeSTTDraftEvent
   audio_committed_ms?: number
   audio_ms: number
@@ -786,6 +788,7 @@ interface RealtimeSTTProgressEvent
 interface RealtimeSTTRequest
   client_reference_id?: string
   context?: RealtimeSTTContext
+  diarization_mode?: RealtimeSTTDiarizationMode
   diarize?: boolean
   drafts?: boolean
   eager?: boolean
@@ -797,6 +800,7 @@ interface RealtimeSTTRequest
   terms?: string[]
   text_format?: RealtimeSTTTextFormat
   turn_detection?: RealtimeSTTTurnDetection | RealtimeSTTTurnDetectionMode
+  verbatim?: boolean
 
 interface RealtimeSTTRequestOptions
   abortSignal?: AbortSignal
@@ -804,6 +808,7 @@ interface RealtimeSTTRequestOptions
   timeoutInSeconds?: number
 
 interface RealtimeSTTResults
+  diarization_mode?: RealtimeSTTDiarizationMode
   diarize?: "auto" | "false" | "true" | boolean
   drafts?: boolean
   eot_events?: boolean
@@ -813,6 +818,7 @@ interface RealtimeSTTResults
   tag_audio_events?: boolean
   text_format?: RealtimeSTTTextFormat
   vad_events?: boolean
+  verbatim?: boolean
 
 type RealtimeSTTSampleRate = 8000 | 12000 | 16000 | 22050 | 24000 | 32000 | 44100 | 48000
 

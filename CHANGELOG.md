@@ -7,6 +7,7 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ### Added
 
+- **Live transcription can tell speakers apart better and leave out fillers.** On `transcribe-stream-2`, `diarization_mode: "pro"` separates several speakers better than `"standard"` while `diarize` is on (an add-on of $0.06 per session hour, billed to the end of the session once on), and `verbatim: false` leaves out "um", "uh", stutters, accidental repetitions and short false starts. Both are top-level settings and `results` fields; set `verbatim` when the session starts. ([#125](https://github.com/fishaudio/fish-audio-typescript/pull/125))
 - **`user.getBillingUsage()` reads the team's daily usage and cost.** It calls `GET /v1/billing/usage` with a key that has `billing:read` and returns `BillingUsage`: a `summary` and one entry per UTC day in `days`, each with `items` per product, model and SKU (or per product and pricing mode with `group_by: "product"`). Amounts are exact decimal strings in USD dollars, `null` where the API has no data. Filter with `from`, `to`, `product`, `model` and `include_empty_days`. ([#126](https://github.com/fishaudio/fish-audio-typescript/pull/126))
 
 ### Security
