@@ -247,6 +247,23 @@ describe("realtime STT encoding", () => {
         expect(request).toEqual(before);
     });
 
+    it("sends verbatim and diarization_mode only when set; top-level wins", () => {
+        // transcribe-stream-1 refuses both fields whatever their value, so leaving them out must omit them.
+        const sent = (request: RealtimeSTTRequest) => decode(encodeClientMessage(buildConfigMessage(request))) as Record<string, unknown>;
+        expect(sent({})).not.toHaveProperty("results");
+        expect(sent({ verbatim: false }).results).toEqual({ verbatim: false });
+        expect(sent({ verbatim: true }).results).toEqual({ verbatim: true });
+        expect(sent({ diarization_mode: "standard" }).results).toEqual({ diarization_mode: "standard" });
+        expect(sent({ diarization_mode: "pro" }).results).toEqual({ diarization_mode: "pro" });
+
+        const request: RealtimeSTTRequest = { results: { verbatim: true, diarization_mode: "standard" } };
+        const before = structuredClone(request);
+        expect(sent(request).results).toEqual({ verbatim: true, diarization_mode: "standard" });
+        const overridden = { ...request, verbatim: false, diarization_mode: "pro" as const };
+        expect(sent(overridden).results).toEqual({ verbatim: false, diarization_mode: "pro" });
+        expect(request).toEqual(before);
+    });
+
     it("audio is packed as MessagePack bin, also from a Buffer", () => {
         for (const data of [Uint8Array.of(1, 2, 3), Buffer.from([1, 2, 3])]) {
             const frame = encodeClientMessage({ type: "audio", data });
@@ -450,6 +467,24 @@ describe("realtime STT session", () => {
         await collect(stream);
 
         expect(server.connections[0]!.received[1]).toEqual({ type: "configure", results: { drafts: true } });
+    });
+
+    it("configure() sends verbatim and diarization_mode", async () => {
+        const server = await serve(async (connection) => {
+            await connection.start();
+            await connection.until("keepalive");
+            connection.done();
+        });
+        const stream = transcribe(server, silentMicrophone());
+
+        await stream.configure({ results: { verbatim: false, diarization_mode: "pro" } });
+        await stream.keepalive();
+        await collect(stream);
+
+        expect(server.connections[0]!.received[1]).toEqual({
+            type: "configure",
+            results: { verbatim: false, diarization_mode: "pro" },
+        });
     });
 
     it("control messages in the audio stream keep their position", async () => {
@@ -688,6 +723,25 @@ describe("realtime STT errors", () => {
         expect(error).toBeInstanceOf(RealtimeSTTError);
         expect(error).toMatchObject({ errorType: "invalid_config", closeCode: 4400 });
         expect(error.message).toContain("results.primary_speaker is not supported by this model");
+    });
+
+    it("verbatim and diarization_mode on transcribe-stream-1 throw its invalid_config error", async () => {
+        let config: Message | undefined;
+        const server = await serve(async (connection) => {
+            config = await connection.next();
+            // What transcribe-stream-1 answers to results.verbatim (live, 2026-12-21).
+            connection.send({ ...errorMessage("invalid_config", 400, false), message: "unknown field config.results.verbatim" });
+            connection.socket.close(4400);
+        });
+
+        const { error } = await failure(
+            transcribe(server, [pcm(1)], { model: "transcribe-stream-1", verbatim: true, diarization_mode: "standard" }),
+        );
+
+        expect(config).toMatchObject({ results: { verbatim: true, diarization_mode: "standard" } });
+        expect(error).toBeInstanceOf(RealtimeSTTError);
+        expect(error).toMatchObject({ errorType: "invalid_config", closeCode: 4400 });
+        expect(error.message).toContain("unknown field config.results.verbatim");
     });
 
     it("an unrecoverable error still throws when the server never closes", async () => {
