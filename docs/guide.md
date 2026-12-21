@@ -586,6 +586,8 @@ fishAudio.user.get_package()
 | Change its prompt, voice, model or other settings | `config.update` (the draft), `llmModels.list`, `backgroundSounds`, `disclosureClips` |
 | Put the draft live, see what is live, go back | `publish`, `versions`, `deployments.list` |
 | Give it documents to answer from | `knowledge.sources`, `knowledge.folders` |
+| Give it a web page to answer from, read again on demand or daily or weekly | `knowledge.sources.create({ url, refresh_frequency })`, `knowledge.sources.refresh` |
+| Set how long its conversations are kept | `dataRetention.get`, `dataRetention.update(agentId, { hours })` (`0` deletes after each call, `null` follows the team default) |
 | Let it call your server or another service | `tools`, `integrations` |
 | Test it | `tests`, `tests.batches`, `tests.runs`, `tests.folders`, `tests.settings`, `tests.tools` |
 | Let a user talk to it in the browser | `sessions.create` |

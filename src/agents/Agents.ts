@@ -8,6 +8,7 @@ import { BackgroundSounds } from "./BackgroundSounds.js";
 import { Calls } from "./Calls.js";
 import { Campaigns } from "./Campaigns.js";
 import { Config } from "./Config.js";
+import { DataRetention } from "./DataRetention.js";
 import { Deployments } from "./Deployments.js";
 import { DisclosureClips } from "./DisclosureClips.js";
 import { DoNotCall } from "./DoNotCall.js";
@@ -25,6 +26,7 @@ import type * as types from "./types.js";
 
 export class Agents {
     readonly config: Config;
+    readonly dataRetention: DataRetention;
     readonly versions: Versions;
     readonly deployments: Deployments;
     readonly tools: Tools;
@@ -44,6 +46,7 @@ export class Agents {
 
     constructor(private readonly _client: HttpClient) {
         this.config = new Config(_client);
+        this.dataRetention = new DataRetention(_client);
         this.versions = new Versions(_client);
         this.deployments = new Deployments(_client);
         this.tools = new Tools(_client);

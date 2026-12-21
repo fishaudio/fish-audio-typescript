@@ -62,6 +62,11 @@ export class Sessions {
      * `code: concurrency_limit_exceeded`, a `retry_after` in seconds and a
      * `Retry-After` header. The limit of a pay as you go team grows with its
      * total top-ups, and burst admits sessions above it.
+     *
+     * When the session has no voice it can speak the answer is 422 with
+     * `code: voice_unavailable`: the agent's voice was deleted from the Voice
+     * Library or taken down since it was saved, or `overrides.voice_id` names a
+     * voice the agent's workspace cannot use. Select another voice.
      */
     create(
         request: types.AgentSessionCreatePayload,

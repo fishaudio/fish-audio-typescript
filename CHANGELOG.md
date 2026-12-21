@@ -5,6 +5,12 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ## [Unreleased]
 
+### Added
+
+- **Agents: data retention.** `agents.dataRetention.get(agentId)` reads how long an agent keeps its session content (transcripts, recordings, analysis, caller details) and the team policy that bounds it; `agents.dataRetention.update(agentId, { hours })` sets it (`0` deletes after each call, `null` follows the team default; outside the policy it is an `UnprocessableEntityError`).
+- **Agents: knowledge from a web page.** `agents.knowledge.sources.create({ url, refresh_frequency })` imports a public page instead of a file; `agents.knowledge.sources.refresh(sourceId)` reads it again. Sources carry `source_url`, `last_fetched_at`, `refresh_frequency`, `next_refresh_at` and `refresh_error`.
+- **Campaigns:** `next_call.reason` and `next_call.timezone`, and a contact's `resolved_timezone`.
+
 ### Security
 
 - **The SDK now needs `ws` 8.23.4 or later.** Earlier `ws` releases have known high-severity denial-of-service flaws, the latest four fixed in 8.23.2 and 8.23.4 ([GHSA-rx28-c24h-x234](https://github.com/websockets/ws/security/advisories/GHSA-rx28-c24h-x234), [GHSA-w7p6-25gg-jppr](https://github.com/websockets/ws/security/advisories/GHSA-w7p6-25gg-jppr), [GHSA-25qv-j4h4-x525](https://github.com/websockets/ws/security/advisories/GHSA-25qv-j4h4-x525), [GHSA-8862-65x6-997w](https://github.com/websockets/ws/security/advisories/GHSA-8862-65x6-997w)): a WebSocket peer could crash the process, exhaust its memory or block its event loop. Upgrading to this version moves a project's `ws` to a fixed release even when its lockfile holds an older one. ([#123](https://github.com/fishaudio/fish-audio-typescript/pull/123))

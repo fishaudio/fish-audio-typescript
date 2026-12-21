@@ -445,3 +445,67 @@ describe("client.agents.tests.batches.wait", () => {
         expect(fetchMock).toHaveBeenCalledTimes(6);
     });
 });
+
+describe("client.agents: data retention and web page sources", () => {
+    const POLICY = { zero_data_retention: false, default_hours: null, min_hours: 0, max_hours: 8784 };
+    const RETENTION = { agent_id: "a", hours: null, effective_hours: null, policy: POLICY };
+    const WEB_SOURCE = {
+        knowledge_source_id: "s",
+        source_url: "https://example.com",
+        last_fetched_at: "2026-12-21T03:10:14.786008Z",
+        refresh_frequency: "daily",
+        next_refresh_at: null,
+        refresh_error: null,
+    };
+
+    it("reads the retention as a read, and keeps unset hours as null", async () => {
+        answer(json(503, {}), json(200, RETENTION));
+        const retention = await settle(client.agents.dataRetention.get("a"));
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(sent(1).url.pathname).toBe("/v1/agent/agents/a/data-retention");
+        expect(retention.hours).toBeNull();
+        expect(retention.effective_hours).toBeNull();
+        expect(retention.policy.default_hours).toBeNull();
+    });
+
+    it.each([null, 0, 24])("sends hours %s, null too, once", async (hours) => {
+        answer(json(200, { ...RETENTION, hours, rescheduled_sessions: 0 }));
+        const result = await client.agents.dataRetention.update("a", { hours });
+        const [, init] = fetchMock.mock.calls[0]!;
+        expect(init?.method).toBe("PUT");
+        expect(JSON.parse(String(sent(0).body))).toEqual({ hours });
+        expect(result.rescheduled_sessions).toBe(0);
+    });
+
+    it("does not send an update again, and hours outside the policy are a 422", async () => {
+        answer(json(503, {}));
+        await expect(settle(client.agents.dataRetention.update("a", { hours: 24 }, { maxRetries: 5 }))).rejects.toBeInstanceOf(ServerError);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+
+        answer(json(422, { status: 422, message: "Data retention must be between 0 and 8784 hours" }));
+        await expect(client.agents.dataRetention.update("a", { hours: 1e9 })).rejects.toBeInstanceOf(UnprocessableEntityError);
+    });
+
+    it("imports a web page with a form that has no file", async () => {
+        answer(json(201, WEB_SOURCE));
+        const source = await client.agents.knowledge.sources.create({ url: "https://example.com", refresh_frequency: "daily" });
+        const form = sent(0).body as FormData;
+        expect([...form.keys()].sort()).toEqual(["refresh_frequency", "url"]);
+        expect(form.get("url")).toBe("https://example.com");
+        expect(source.source_url).toBe("https://example.com");
+        expect(source.next_refresh_at).toBeNull();
+    });
+
+    it("refreshes with a POST and no body, sent once", async () => {
+        answer(json(200, WEB_SOURCE), json(503, {}));
+        const refreshed = await client.agents.knowledge.sources.refresh("s");
+        const [, init] = fetchMock.mock.calls[0]!;
+        expect(init?.method).toBe("POST");
+        expect(sent(0).url.pathname).toBe("/v1/agent/knowledge-sources/s/refresh");
+        expect(sent(0).body ?? null).toBeNull();
+        expect(refreshed.last_fetched_at).toBe(WEB_SOURCE.last_fetched_at);
+
+        await expect(settle(client.agents.knowledge.sources.refresh("s", { maxRetries: 5 }))).rejects.toBeInstanceOf(ServerError);
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+});
