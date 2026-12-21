@@ -5,6 +5,10 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ## [Unreleased]
 
+### Added
+
+- **Live transcription can tell speakers apart better and leave out fillers.** On `transcribe-stream-2`, `diarization_mode: "pro"` separates several speakers better than `"standard"` (an add-on of $0.06 per session hour), and `verbatim: false` leaves out "um", "uh", stutters, repetitions and short false starts. Both are top-level settings and `results` fields, and `configure()` can change them. ([#125](https://github.com/fishaudio/fish-audio-typescript/pull/125))
+
 ## [0.18.0] - 2026-12-18
 
 ### Added
