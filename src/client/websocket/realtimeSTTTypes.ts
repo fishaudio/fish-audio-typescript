@@ -58,6 +58,24 @@ export interface RealtimeSTTResults {
      */
     primary_speaker?: boolean;
     /**
+     * `transcribe-stream-2` only. `false` leaves out fillers ("um", "uh"), stutters,
+     * repetitions and short false starts. Defaults to `true`, every word as spoken;
+     * `configure()` can change it. `transcribe-stream-1` refuses this field: at session start
+     * with an `invalid_config` error that ends the session (`RealtimeSTTError`), in
+     * `configure()` with a `configured` event with `ok: false`.
+     */
+    verbatim?: boolean;
+    /**
+     * `transcribe-stream-2` only. `"standard"` (the default) or `"pro"`, enhanced separation
+     * of several speakers. `pro` is an add-on of $0.06 per session hour, billed per second
+     * while it is on; switching back to `standard` during the session keeps the add-on for the
+     * rest of the session. Speaker numbers in drafts are provisional. `configure()` can change
+     * it. `transcribe-stream-1` refuses this field: at session start with an `invalid_config`
+     * error that ends the session (`RealtimeSTTError`), in `configure()` with a `configured`
+     * event with `ok: false`.
+     */
+    diarization_mode?: "standard" | "pro";
+    /**
      * `true` adds a `speaker_turns` list to `draft`, `eager_end_of_turn` and `committed`: one
      * entry per speaker tag in the text, in order. Sent only while `diarize` is not `false`.
      * Defaults to `false`.
@@ -94,7 +112,7 @@ export type RealtimeSTTModel = "transcribe-stream-1" | "transcribe-stream-2" | (
  * Settings for a realtime speech-to-text session.
  *
  * The common settings are top-level (`drafts`, `diarize`, `eager`, `terms`, `text_format`,
- * `primary_speaker`); the nested
+ * `primary_speaker`, `verbatim`, `diarization_mode`); the nested
  * `results` and `context` objects reach every field of the protocol. A top-level
  * setting wins over the same setting in a nested object.
  */
@@ -126,6 +144,18 @@ export interface RealtimeSTTRequest {
      * `transcribe-stream-1` refuses it with `invalid_config`. Not sent when left out.
      */
     primary_speaker?: boolean;
+    /**
+     * `transcribe-stream-2` only. `false` leaves out fillers ("um", "uh"), stutters,
+     * repetitions and short false starts (the server default is `true`).
+     * `transcribe-stream-1` refuses it with `invalid_config`. Not sent when left out.
+     */
+    verbatim?: boolean;
+    /**
+     * `transcribe-stream-2` only. `"pro"` separates several speakers better than
+     * `"standard"` (the server default); it is an add-on of $0.06 per session hour.
+     * `transcribe-stream-1` refuses it with `invalid_config`. Not sent when left out.
+     */
+    diarization_mode?: "standard" | "pro";
     /**
      * `transcribe-stream-2` only. The language you expect in the session, as a language code
      * such as `["en"]`, so accented speech is transcribed in the right language. The server
