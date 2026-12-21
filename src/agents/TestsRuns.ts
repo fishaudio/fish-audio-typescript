@@ -26,7 +26,7 @@ export class TestsRuns {
             {
                 method: "GET",
                 path: "/v1/agent/test-runs",
-                query: request,
+                query: Object.fromEntries(Object.entries(request ?? {}).filter(([name]) => ["agent_id", "test_id", "batch_id", "status", "test_type", "cursor", "page", "include_total", "page_size"].includes(name))),
                 retry: "read",
             },
             "runs",

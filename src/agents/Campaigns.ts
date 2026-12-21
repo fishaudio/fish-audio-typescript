@@ -23,7 +23,7 @@ export class Campaigns {
             {
                 method: "GET",
                 path: "/v1/agent/campaigns",
-                query: request,
+                query: Object.fromEntries(Object.entries(request ?? {}).filter(([name]) => ["workspace_id", "agent_id", "phone_number_id", "status", "page_size", "cursor"].includes(name))),
                 retry: "read",
             },
             "campaigns",

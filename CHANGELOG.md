@@ -12,6 +12,14 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 - **An agent can answer from a web page.** `agents.knowledge.sources.createFromUrl({ url, refresh_frequency })` imports a public page instead of a file, and refuses a missing or blank `url`, a `source` or any file before sending; `agents.knowledge.sources.refresh(sourceId)` reads it again. Sources carry `source_url`, `last_fetched_at`, `refresh_frequency`, `next_refresh_at` and `refresh_error`. ([#127](https://github.com/fishaudio/fish-audio-typescript/pull/127))
 - **Campaigns tell more about the next call.** `next_call.reason` and `next_call.timezone`, and a contact's `resolved_timezone`. ([#127](https://github.com/fishaudio/fish-audio-typescript/pull/127))
 
+### Fixes
+
+- **Agent list, get and delete calls send only their documented query parameters.** 21 methods (17 `list`, `sessions.get`, `tests.batches.get`, `tests.settings.get` and `doNotCall.delete`) used to copy every property of the object they were given into the URL, so an object that also held other values (such as `{ agent_id: "a", apiKey: "k" }`) put them in the URL as well (`?agent_id=a&apiKey=k`), where proxies and server logs can record them. Now only the parameters the method's type lists are sent, in the order given. No type or signature changed. ([#127](https://github.com/fishaudio/fish-audio-typescript/pull/127))
+
+### Upgrade notes
+
+- **Agent list, get and delete calls no longer send a query parameter their request type does not list.** Code that passed another filter in the request object, such as `agents.tests.list({ agent_id: "a", some_filter: "y" })`, now loses it without an error; pass it in `requestOptions.queryParams` instead: `agents.tests.list({ agent_id: "a" }, { queryParams: { some_filter: "y" } })`. ([#127](https://github.com/fishaudio/fish-audio-typescript/pull/127))
+
 ### Security
 
 - **The SDK now needs `ws` 8.23.4 or later.** Earlier `ws` releases have known high-severity denial-of-service flaws, the latest four fixed in 8.23.2 and 8.23.4 ([GHSA-rx28-c24h-x234](https://github.com/websockets/ws/security/advisories/GHSA-rx28-c24h-x234), [GHSA-w7p6-25gg-jppr](https://github.com/websockets/ws/security/advisories/GHSA-w7p6-25gg-jppr), [GHSA-25qv-j4h4-x525](https://github.com/websockets/ws/security/advisories/GHSA-25qv-j4h4-x525), [GHSA-8862-65x6-997w](https://github.com/websockets/ws/security/advisories/GHSA-8862-65x6-997w)): a WebSocket peer could crash the process, exhaust its memory or block its event loop. Upgrading to this version moves a project's `ws` to a fixed release even when its lockfile holds an older one. ([#123](https://github.com/fishaudio/fish-audio-typescript/pull/123))

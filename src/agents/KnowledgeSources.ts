@@ -27,7 +27,7 @@ export class KnowledgeSources {
             {
                 method: "GET",
                 path: "/v1/agent/knowledge-sources",
-                query: request,
+                query: Object.fromEntries(Object.entries(request ?? {}).filter(([name]) => ["search", "folder_id", "cursor", "page", "include_total", "page_size"].includes(name))),
                 retry: "read",
             },
             "knowledge_sources",

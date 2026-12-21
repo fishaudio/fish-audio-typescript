@@ -78,7 +78,7 @@ export class Agents {
             {
                 method: "GET",
                 path: "/v1/agent/agents",
-                query: request,
+                query: Object.fromEntries(Object.entries(request ?? {}).filter(([name]) => ["search", "include_archived", "publication_state", "cursor", "page", "include_total", "page_size"].includes(name))),
                 retry: "read",
             },
             "agents",

@@ -22,7 +22,7 @@ export class DoNotCall {
             {
                 method: "GET",
                 path: "/v1/agent/do-not-call",
-                query: request,
+                query: Object.fromEntries(Object.entries(request ?? {}).filter(([name]) => ["workspace_id", "phone_number", "page_size", "cursor"].includes(name))),
                 retry: "read",
             },
             "entries",
@@ -86,7 +86,7 @@ export class DoNotCall {
                 method: "DELETE",
                 path: "/v1/agent/do-not-call/{entry_id}",
                 pathParams: { entry_id: entryId },
-                query: request,
+                query: Object.fromEntries(Object.entries(request ?? {}).filter(([name]) => ["workspace_id"].includes(name))),
                 retry: "never",
                 noContent: true,
             },

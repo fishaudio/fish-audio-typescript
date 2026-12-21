@@ -29,7 +29,7 @@ export class PhoneNumbers {
             {
                 method: "GET",
                 path: "/v1/agent/phone-numbers",
-                query: request,
+                query: Object.fromEntries(Object.entries(request ?? {}).filter(([name]) => ["phone_number", "agent_id", "cursor", "page", "include_total", "page_size"].includes(name))),
                 retry: "read",
                 sensitive: [["phone_numbers", "*", "termination_headers", "*"]],
             },

@@ -25,7 +25,7 @@ export class Sessions {
             {
                 method: "GET",
                 path: "/v1/agent/sessions",
-                query: request,
+                query: Object.fromEntries(Object.entries(request ?? {}).filter(([name]) => ["agent_id", "status", "end_reason", "rejection_reason", "conversation_status", "direction", "caller_number", "sip_call_id", "end_user_id", "call_sid", "campaign_id", "created_after", "created_before", "cursor", "page", "include_total", "page_size"].includes(name))),
                 retry: "read",
             },
             "sessions",
@@ -99,7 +99,7 @@ export class Sessions {
                 method: "GET",
                 path: "/v1/agent/sessions/{session_id}",
                 pathParams: { session_id: sessionId },
-                query: request,
+                query: Object.fromEntries(Object.entries(request ?? {}).filter(([name]) => ["include"].includes(name))),
                 retry: "read",
             },
             options,

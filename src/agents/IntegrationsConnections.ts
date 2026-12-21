@@ -26,7 +26,7 @@ export class IntegrationsConnections {
             {
                 method: "GET",
                 path: "/v1/agent/integration-connections",
-                query: request,
+                query: Object.fromEntries(Object.entries(request ?? {}).filter(([name]) => ["provider_key", "cursor", "page", "include_total", "page_size"].includes(name))),
                 retry: "read",
             },
             "connections",
