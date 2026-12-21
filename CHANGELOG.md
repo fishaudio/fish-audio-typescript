@@ -5,6 +5,10 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ## [Unreleased]
 
+### Added
+
+- **Text to speech with word timestamps.** `textToSpeech.convertWithTimestamps(request, backend?, requestOptions?)` returns the audio with the time each word is spoken (`{ audio, segments, duration }`, times in seconds from the start of the audio, also for long text generated in several chunks); `textToSpeech.streamWithTimestamps()` gives a `TTSTimestampStream` to iterate with `for await`, with the audio of each event as it arrives and `stream.segments`, the timings so far. Both call `POST /v1/tts/stream/with-timestamp`, take the same arguments as `convert()`, and work in Node.js and browsers. Leaving the loop, `stream.close()` or `abortSignal` closes the connection; an error event from the API, an unreadable event or a stream that stops in the middle of an event throws `FishAudioError`, and a lost connection throws `FishAudioConnectionError`. New types: `TTSTimestampStream`, `TTSTimestampEvent`, `TTSTimestampResult`, `TTSTimestampSegment`, `TTSAlignment`.
+
 ## [0.19.0] - 2026-12-21
 
 ### Added

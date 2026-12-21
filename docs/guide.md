@@ -178,6 +178,40 @@ const request: TTSRequest = {
 const audio = await fishAudio.textToSpeech.convert(request, "s3-pro");
 ```
 
+#### Word timestamps
+
+`convertWithTimestamps` returns the audio together with the time each word is spoken, for captions, highlighting words during playback, or editing on a timeline. It takes the same arguments as `convert` and calls [`POST /v1/tts/stream/with-timestamp`](https://docs.fish.audio/api-reference/endpoint/openapi-v1/text-to-speech-stream-with-timestamps).
+
+```typescript
+const result = await fishAudio.textToSpeech.convertWithTimestamps({ text: "Hello! Welcome to Fish Audio." });
+// result.audio is the whole MP3 file as a Uint8Array.
+for (const segment of result.segments) {
+    console.log(`${segment.start.toFixed(2)}-${segment.end.toFixed(2)}  ${segment.text}`);
+}
+if (result.duration !== null) {
+    console.log(`${result.duration.toFixed(2)} seconds`);
+}
+```
+
+- `start` and `end` are seconds from the start of `result.audio`, also for long text that is generated in several chunks.
+- A segment is usually one word without punctuation; text without spaces, such as Chinese, comes one character per segment. When the API cannot time the text (only punctuation, or a sound tag such as `[sigh]`), the audio is complete but `segments` is `[]` and `duration` is `null`.
+
+To use audio and timings while they arrive, call `streamWithTimestamps` and iterate the stream. Each event carries the next piece of audio in `event.audio`, which can be empty, and `stream.segments` holds the timings received so far:
+
+```typescript
+const stream = await fishAudio.textToSpeech.streamWithTimestamps({ text: "A long passage...", format: "opus" });
+for await (const event of stream) {
+    // play or save event.audio here
+    const latest = stream.segments.at(-1);
+    if (latest) console.log(`timed up to ${latest.end.toFixed(2)} s: ${latest.text}`);
+}
+```
+
+- Read `stream.segments` again after each event instead of keeping an earlier copy: later events can still correct the last entries.
+- Leaving the loop (`break`, an error), `stream.close()` or the call's `abortSignal` closes the connection. It works in Node.js and in browsers.
+- `stream.collect()` returns the same result as `convertWithTimestamps`; call it instead of iterating, not after.
+- An error the API reports inside the stream, or an event the SDK cannot read, throws a `FishAudioError` while you iterate, with the response headers (`x-fish-trace-id`) in `rawResponse`; a stream that stops in the middle of an event throws one too. A lost connection throws `FishAudioConnectionError`; your `abortSignal` throws its reason.
+
 #### WebSocket
 
 The TTS websocket provides real-time streaming.

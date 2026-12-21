@@ -997,6 +997,10 @@ class StartEvent
   readonly request: TTSRequest
   toJSON(): { event: string; request: TTSRequest; }
 
+interface TTSAlignment
+  audio_duration: number
+  segments: TTSTimestampSegment[]
+
 interface TTSRequest
   chunk_length?: number
   condition_on_previous_chunks?: boolean
@@ -1020,6 +1024,34 @@ interface TTSRequest
   text: string
   top_p?: number
 
+interface TTSTimestampEvent
+  [key: string]: unknown
+  alignment: TTSAlignment | null
+  audio: Uint8Array<ArrayBufferLike>
+  chunk_audio_offset_sec: number
+  chunk_seq: number
+  content: string
+
+interface TTSTimestampResult
+  audio: Uint8Array<ArrayBufferLike>
+  duration: number | null
+  segments: TTSTimestampSegment[]
+
+interface TTSTimestampSegment
+  end: number
+  start: number
+  text: string
+
+class TTSTimestampStream  (type-only export)
+  new(body: ReadableStream<Uint8Array<ArrayBufferLike>> | undefined, rawResponse: RawResponse, abortSignal?: AbortSignal | undefined): TTSTimestampStream
+  [Symbol.asyncIterator](): TTSTimestampStream
+  close(): Promise<void>
+  collect(): Promise<TTSTimestampResult>
+  get segments: TTSTimestampSegment[]
+  next(): Promise<IteratorResult<TTSTimestampEvent, any>>
+  readonly rawResponse: RawResponse
+  return(): Promise<IteratorResult<TTSTimestampEvent, any>>
+
 class TextEvent
   new(text: string): TextEvent
   readonly event: "text"
@@ -1031,6 +1063,8 @@ class TextToSpeechWebSocket extends TextToSpeech
   [Symbol.INSPECT](_depth: number, _options: unknown, inspect: (value: unknown) => string): string
   convert(request: TTSRequest, backend?: Backends = "s3-pro", requestOptions?: RequestOptions | undefined): HttpResponsePromise<ReadableStream<Uint8Array<ArrayBufferLike>>>
   convertRealtime(request: TTSRequest, textStream: AsyncIterable<string | FlushEvent> | Iterable<string | FlushEvent>, backend?: Backends = "s3-pro", requestOptions?: Pick<RequestOptions, "abortSignal" | "headers" | "timeoutInSeconds"> & { autoFlush?: boolean; } = {}): Promise<RealtimeConnection>
+  convertWithTimestamps(request: TTSRequest, backend?: Backends = "s3-pro", requestOptions?: RequestOptions | undefined): HttpResponsePromise<TTSTimestampResult>
+  streamWithTimestamps(request: TTSRequest, backend?: Backends = "s3-pro", requestOptions?: RequestOptions | undefined): HttpResponsePromise<TTSTimestampStream>
   toJSON(): Record<string, string>
 
 class TooEarlyError extends FishAudioError
@@ -1150,6 +1184,9 @@ interface textToSpeech.ProsodyControl
 interface textToSpeech.ReferenceAudio
   audio: File
   text: string
+interface textToSpeech.TTSAlignment
+  audio_duration: number
+  segments: TTSTimestampSegment[]
 interface textToSpeech.TTSRequest
   chunk_length?: number
   condition_on_previous_chunks?: boolean
@@ -1172,6 +1209,30 @@ interface textToSpeech.TTSRequest
   temperature?: number
   text: string
   top_p?: number
+interface textToSpeech.TTSTimestampEvent
+  [key: string]: unknown
+  alignment: TTSAlignment | null
+  audio: Uint8Array<ArrayBufferLike>
+  chunk_audio_offset_sec: number
+  chunk_seq: number
+  content: string
+interface textToSpeech.TTSTimestampResult
+  audio: Uint8Array<ArrayBufferLike>
+  duration: number | null
+  segments: TTSTimestampSegment[]
+interface textToSpeech.TTSTimestampSegment
+  end: number
+  start: number
+  text: string
+class textToSpeech.TTSTimestampStream  (type-only export)
+  new(body: ReadableStream<Uint8Array<ArrayBufferLike>> | undefined, rawResponse: RawResponse, abortSignal?: AbortSignal | undefined): TTSTimestampStream
+  [Symbol.asyncIterator](): TTSTimestampStream
+  close(): Promise<void>
+  collect(): Promise<TTSTimestampResult>
+  get segments: TTSTimestampSegment[]
+  next(): Promise<IteratorResult<TTSTimestampEvent, any>>
+  readonly rawResponse: RawResponse
+  return(): Promise<IteratorResult<TTSTimestampEvent, any>>
 
 namespace user
 interface user.APICreditResponse
