@@ -657,9 +657,32 @@ function encodeBody({ method, body, form, raw }: Operation, options: BodyFieldOp
     }
     if (alias !== undefined) {
         const isObject = typeof body === "object" && body !== null && !Array.isArray(body);
-        return JSON.stringify(isObject ? { ...body, ...alias } : body);
+        return encodeJson(isObject ? { ...body, ...alias } : body);
     }
-    return JSON.stringify(extra === undefined ? body : { ...body, ...extra });
+    return encodeJson(extra === undefined ? body : { ...body, ...extra });
+}
+
+/**
+ * `JSON.stringify`, refusing NaN and Infinity anywhere in the value: it would
+ * send them as `null`, which the API reads as a value, such as "use the team
+ * default". The path names the field, as the replacer sees it (after `toJSON`).
+ */
+function encodeJson(value: unknown): string {
+    const paths = new WeakMap<object, string>();
+    return JSON.stringify(value, function (this: unknown, key: string, member: unknown) {
+        const parent = paths.get(this as object);
+        const path = parent === undefined ? "" : Array.isArray(this) ? `${parent}[${key}]` : parent === "" ? key : `${parent}.${key}`;
+        const number = member instanceof Number ? member.valueOf() : member;
+        if (typeof number === "number" && !Number.isFinite(number)) {
+            throw new FishAudioError({
+                message: `${path === "" ? "The body" : path} is ${String(number)}; a JSON body cannot hold NaN or Infinity. Nothing was sent.`,
+            });
+        }
+        if (typeof member === "object" && member !== null) {
+            paths.set(member, path);
+        }
+        return member;
+    });
 }
 
 /**
