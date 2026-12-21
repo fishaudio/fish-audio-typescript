@@ -657,9 +657,30 @@ function encodeBody({ method, body, form, raw }: Operation, options: BodyFieldOp
     }
     if (alias !== undefined) {
         const isObject = typeof body === "object" && body !== null && !Array.isArray(body);
-        return JSON.stringify(isObject ? { ...body, ...alias } : body);
+        return encodeJson(isObject ? { ...body, ...alias } : body);
     }
-    return JSON.stringify(extra === undefined ? body : { ...body, ...extra });
+    return encodeJson(extra === undefined ? body : { ...body, ...extra });
+}
+
+/**
+ * `JSON.stringify` as before, refusing NaN and Infinity: it writes them as
+ * `null`, which the API reads as a value, such as "use the team default". The
+ * replacer returns every value unchanged, so the bytes of a valid body are the
+ * same; a `Number` object is written as before (NaN in one becomes `null`).
+ */
+function encodeJson(value: unknown): string {
+    let root = true;
+    return JSON.stringify(value, (key: string, member: unknown): unknown => {
+        const isRoot = root;
+        root = false;
+        if (typeof member === "number" && !Number.isFinite(member)) {
+            const subject = isRoot ? "The body" : key === "" ? '""' : key;
+            throw new FishAudioError({
+                message: `${subject} is ${String(member)}; a JSON body cannot hold NaN or Infinity. This attempt was not sent.`,
+            });
+        }
+        return member;
+    });
 }
 
 /**
