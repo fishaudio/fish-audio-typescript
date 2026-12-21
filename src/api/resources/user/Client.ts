@@ -119,8 +119,8 @@ export class User {
         requestOptions?: User.RequestOptions,
     ): core.HttpResponsePromise<BillingUsage> {
         // Only the documented fields go into the URL; other query parameters go in `requestOptions.queryParams`.
-        const { from, to, group_by, product, model, include_empty_days } = request;
-        const query = { from, to, group_by, product, model, include_empty_days };
+        const { from, to, group_by, product, model, include_empty_days, team_id } = request;
+        const query = { from, to, group_by, product, model, include_empty_days, team_id };
         return core.HttpResponsePromise.fromPromise(
             this._http
                 .request<BillingUsage>({ method: "GET", path: "/v1/billing/usage", query, retry: "read", relativeBaseUrl: true }, requestOptions)

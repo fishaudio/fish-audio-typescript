@@ -15,4 +15,6 @@ export interface GetBillingUsageParams {
     model?: string;
     /** Whether a day with no usage is returned as a zero-cost day. The API's default is `true`. */
     include_empty_days?: boolean;
+    /** Optional team assertion. An API key always reads its own team; passing a different `team_id` returns `403 team_mismatch`. */
+    team_id?: string;
 }

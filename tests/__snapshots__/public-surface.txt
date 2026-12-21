@@ -465,6 +465,7 @@ interface GetBillingUsageParams
   include_empty_days?: boolean
   model?: string
   product?: string
+  team_id?: string
   to?: string
 
 interface HttpValidationError
@@ -1237,6 +1238,7 @@ interface user.GetBillingUsageParams
   include_empty_days?: boolean
   model?: string
   product?: string
+  team_id?: string
   to?: string
 interface user.PackageResponse
   balance: number

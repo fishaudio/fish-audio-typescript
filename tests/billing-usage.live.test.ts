@@ -2,7 +2,7 @@
 // One week of the test team's billing usage from the real API (a read, no cost), run
 // only with FISH_LIVE_TESTS=1 and FISH_API_KEY, a key with billing:read, set.
 import { describe, expect, it } from "vitest";
-import { FishAudioClient } from "../src/index.js";
+import { FishAudioClient, ForbiddenError } from "../src/index.js";
 
 const live = process.env.FISH_LIVE_TESTS === "1" && !!process.env.FISH_API_KEY;
 
@@ -21,5 +21,11 @@ describe.skipIf(!live)("billing usage live", () => {
             expect(item.sku ?? null).toBeNull();
             expect(typeof item.cost_usd).toBe("string");
         }
+        // team_id asserts the key's own team; another team is refused.
+        const own = await client.user.getBillingUsage({ from: to, to, team_id: usage.team_id });
+        expect(own.team_id).toBe(usage.team_id);
+        const refused = await client.user.getBillingUsage({ from: to, to, team_id: `${usage.team_id}-other` }).catch((e: unknown) => e);
+        expect(refused).toBeInstanceOf(ForbiddenError);
+        expect((refused as ForbiddenError).reason).toBe("team_mismatch");
     });
 });

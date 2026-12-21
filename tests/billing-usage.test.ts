@@ -78,6 +78,7 @@ describe("user.getBillingUsage", () => {
             product: "tts,asr",
             model: "s3-pro,s2-pro",
             include_empty_days: false,
+            team_id: "team_1",
         });
         expect(Object.fromEntries(sentUrl().searchParams)).toEqual({
             from: "2026-12-01",
@@ -86,6 +87,7 @@ describe("user.getBillingUsage", () => {
             product: "tts,asr",
             model: "s3-pro,s2-pro",
             include_empty_days: "false",
+            team_id: "team_1",
         });
     });
 
@@ -94,6 +96,11 @@ describe("user.getBillingUsage", () => {
         [{ group_by: "sku", include_empty_days: false } as const, "?group_by=sku&include_empty_days=false"],
         [{ product: "tts" }, "?product=tts"],
         [{ model: "s3-pro" }, "?model=s3-pro"],
+        [{ to: "2026-11-03" }, "?to=2026-11-03"],
+        [{ group_by: "product" } as const, "?group_by=product"],
+        [{ include_empty_days: true }, "?include_empty_days=true"],
+        [{ include_empty_days: false }, "?include_empty_days=false"],
+        [{ team_id: "team_1" }, "?team_id=team_1"],
     ])("sends %o as %s", async (params, search) => {
         stub();
         await client.user.getBillingUsage(params);
@@ -163,6 +170,44 @@ describe("user.getBillingUsage", () => {
         const { days: _days, ...noDays } = sparse;
         stub(noDays);
         expect("days" in (await client.user.getBillingUsage())).toBe(false);
+    });
+
+    it("returns values that differ from the defaults exactly", async () => {
+        // Day amounts finer than a double, a non-UTC invoice timezone, a mixed-unit item.
+        const other = {
+            ...report,
+            invoice_timezone: "Asia/Tokyo",
+            summary: {
+                cost_usd: "123456.789012345678000003", covered_by_credits_usd: "1.000000000000000001",
+                paid_from_balance_usd: "123455.539012345678000001", overage_usd: "0.250000000000000001", net_of_credits_usd: "123455.789012345678000002",
+            },
+            days: [{
+                date: "2026-12-16", available: true, source: "ledger", is_partial: false, last_changed_at: "2026-12-16T23:00:00Z",
+                cost_usd: "123456.789012345678000003", covered_by_credits_usd: "1.000000000000000001",
+                paid_from_balance_usd: "123455.539012345678000001", overage_usd: "0.250000000000000001", net_of_credits_usd: "123455.789012345678000002",
+                items: [{
+                    product: "agent", model: "agent-1", category: null, sku: "agent:agent-1", unit: null, pricing: "metered", quantity: null,
+                    cost_usd: "123456.789012345678000003", covered_by_credits_usd: "1.000000000000000001",
+                    paid_from_balance_usd: "123455.539012345678000001", overage_usd: "0.250000000000000001", net_of_credits_usd: "123455.789012345678000002",
+                }],
+            }],
+        };
+        stub(other);
+        const usage = await client.user.getBillingUsage();
+        expect(usage).toEqual(other);
+        expect(usage.invoice_timezone).toBe("Asia/Tokyo");
+        expect(usage.days![0]!.paid_from_balance_usd).toBe("123455.539012345678000001");
+        expect(usage.days![0]!.items![0]).toMatchObject({ unit: null, quantity: null });
+    });
+
+    it("keeps an all-null summary null", async () => {
+        const empty = {
+            ...report,
+            summary: { cost_usd: null, covered_by_credits_usd: null, paid_from_balance_usd: null, overage_usd: null, net_of_credits_usd: null },
+            days: [report.days![0]!],
+        };
+        stub(empty);
+        expect((await client.user.getBillingUsage()).summary).toEqual(empty.summary);
     });
 
     it("throws ForbiddenError for a key without billing:read", async () => {
