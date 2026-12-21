@@ -35,6 +35,8 @@ async function settle<T>(promise: Promise<T>): Promise<T> {
 }
 
 const client = new FishAudioClient({ apiKey: "key", baseUrl: "https://api.test" });
+/** Asks for retries on every call, for a write whose options cannot. */
+const retrying = new FishAudioClient({ apiKey: "key", baseUrl: "https://api.test", maxRetries: 5 });
 const DIAL = { agent_id: "a", phone_number_id: "p", to_number: "+14155550123" };
 
 beforeEach(() => {
@@ -479,7 +481,7 @@ describe("client.agents: data retention and web page sources", () => {
 
     it("does not send an update again, and hours outside the policy are a 422", async () => {
         answer(json(503, {}));
-        await expect(settle(client.agents.dataRetention.update("a", { hours: 24 }, { maxRetries: 5 }))).rejects.toBeInstanceOf(ServerError);
+        await expect(settle(retrying.agents.dataRetention.update("a", { hours: 24 }))).rejects.toBeInstanceOf(ServerError);
         expect(fetchMock).toHaveBeenCalledTimes(1);
 
         answer(json(422, { status: 422, message: "Data retention must be between 0 and 8784 hours" }));
@@ -516,7 +518,7 @@ describe("client.agents: data retention and web page sources", () => {
     it("does not send a web page import again", async () => {
         answer(json(503, {}));
         await expect(
-            settle(client.agents.knowledge.sources.createFromUrl({ url: "https://example.com" }, { maxRetries: 5 })),
+            settle(retrying.agents.knowledge.sources.createFromUrl({ url: "https://example.com" })),
         ).rejects.toBeInstanceOf(ServerError);
         expect(fetchMock).toHaveBeenCalledTimes(1);
     });
@@ -540,15 +542,8 @@ describe("client.agents: data retention and web page sources", () => {
         ["a file as the url", () => [{ url: file() }], "createFromUrl takes no file in url; to upload a file use create"],
         ["a blob in another field", () => [{ url: "https://example.com", name: new Blob(["x"]) }], "takes no file in name"],
         ["bytes in another field", () => [{ url: "https://example.com", description: new Uint8Array([1]) }], "takes no file in description"],
-        // (3) extra body fields add a source or a file, or remove, blank or replace the url
-        ["bodyParams with a source", () => [{ url: "https://example.com" }, { bodyParams: { source: file() } }], "createFromUrl takes no source"],
-        ["additionalBodyParameters with a source", () => [{ url: "https://example.com" }, { additionalBodyParameters: { source: file() } }], "createFromUrl takes no source"],
-        ["bodyParams removing the url", () => [{ url: "https://example.com" }, { bodyParams: { url: undefined, source: file() } }], "url is required"],
-        ["bodyParams with a null url", () => [{ url: "https://example.com" }, { bodyParams: { url: null } }], "url is required"],
-        ["bodyParams blanking the url", () => [{ url: "https://example.com" }, { bodyParams: { url: "  " } }], "url is required"],
-        ["additionalBodyParameters blanking the url", () => [{ url: "https://example.com" }, { additionalBodyParameters: { url: "" } }], "url is required"],
-        ["bodyParams with a file as the url", () => [{ url: "https://example.com" }, { bodyParams: { url: file() } }], "takes no file in url"],
-        ["additionalBodyParameters with a file in another field", () => [{ url: "https://example.com" }, { additionalBodyParameters: { x: file() } }], "takes no file in x"],
+        // (3) no request at all
+        ["no request", () => [undefined], "url is required and cannot be blank"],
     ];
     it.each(refusals)("refuses a web page import with %s before sending", async (_, args, message) => {
         answer(json(201, WEB_SOURCE));
@@ -563,6 +558,19 @@ describe("client.agents: data retention and web page sources", () => {
         expect(error).toBeInstanceOf(FishAudioError);
         expect((error as Error).message).toContain(message);
         expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ["bodyParams", { bodyParams: { url: " ", source: "x" } }],
+        ["additionalBodyParameters", { additionalBodyParameters: { url: " ", source: "x" } }],
+    ])("sends a web page import's %s as given, as on every other call", async (_, options) => {
+        answer(json(201, WEB_SOURCE));
+        await client.agents.knowledge.sources.createFromUrl({ url: "https://example.com" }, options);
+        const form = sent(0).body as FormData;
+        expect([...form.entries()]).toEqual([
+            ["url", " "],
+            ["source", "x"],
+        ]);
     });
 
     it("uploads a file with a form that has no web page address", async () => {
@@ -593,7 +601,7 @@ describe("client.agents: data retention and web page sources", () => {
         expect(sent(0).body ?? null).toBeNull();
         expect(refreshed.last_fetched_at).toBe(WEB_SOURCE.last_fetched_at);
 
-        await expect(settle(client.agents.knowledge.sources.refresh("s", { maxRetries: 5 }))).rejects.toBeInstanceOf(ServerError);
+        await expect(settle(retrying.agents.knowledge.sources.refresh("s"))).rejects.toBeInstanceOf(ServerError);
         expect(fetchMock).toHaveBeenCalledTimes(2);
     });
 });

@@ -92,6 +92,11 @@ export interface Operation {
     path: string;
     pathParams?: Record<string, string | number>;
     query?: object | undefined;
+    /**
+     * The names of `query` the operation sends, when its request may hold other
+     * values: the rest are left out (see `queryOf`).
+     */
+    queryFields?: readonly string[];
     /** Sent as JSON. */
     body?: object | undefined;
     /** Sent as `multipart/form-data`. */
@@ -141,9 +146,10 @@ export interface Operation {
     lost?: LostNote;
     /**
      * For one method of an endpoint that two methods share: the `form` fields it
-     * must send, not blank, and those it must not (the other method's). Checked
-     * with `bodyParams` or `additionalBodyParameters` merged in, before any
-     * attempt; a file in any field is refused too (see `checkOnly`).
+     * must send, not blank, and those it must not (the other method's). Only the
+     * call's own fields are checked, before any attempt, also when it gives no
+     * request; a file in any of them is refused too (see `checkOnly`).
+     * `bodyParams` and `additionalBodyParameters` are sent as on every call.
      */
     only?: FormOnly;
 }
