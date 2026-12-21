@@ -5,6 +5,10 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ## [Unreleased]
 
+### Security
+
+- **The SDK now needs `ws` 8.23.4 or later.** Earlier `ws` releases have known high-severity denial-of-service flaws, the latest four fixed in 8.23.2 and 8.23.4 ([GHSA-rx28-c24h-x234](https://github.com/websockets/ws/security/advisories/GHSA-rx28-c24h-x234), [GHSA-w7p6-25gg-jppr](https://github.com/websockets/ws/security/advisories/GHSA-w7p6-25gg-jppr), [GHSA-25qv-j4h4-x525](https://github.com/websockets/ws/security/advisories/GHSA-25qv-j4h4-x525), [GHSA-8862-65x6-997w](https://github.com/websockets/ws/security/advisories/GHSA-8862-65x6-997w)): a WebSocket peer could crash the process, exhaust its memory or block its event loop. Upgrading to this version moves a project's `ws` to a fixed release even when its lockfile holds an older one.
+
 ## [0.18.0] - 2026-12-18
 
 ### Added
