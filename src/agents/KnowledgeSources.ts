@@ -61,7 +61,15 @@ export class KnowledgeSources {
      * Omit `folder_id`, pass `root`, or pass an empty string.
      */
     create(
-        request: types.KnowledgeSourcesCreateParams = {},
+        request: types.KnowledgeSourcesCreateFromUrlParams,
+        options?: RequestOptions,
+    ): ResponsePromise<types.KnowledgeSource>;
+    create(
+        request: types.KnowledgeSourcesCreateParams,
+        options?: RequestOptions,
+    ): ResponsePromise<types.KnowledgeSource>;
+    create(
+        request: types.KnowledgeSourcesCreateParams | types.KnowledgeSourcesCreateFromUrlParams,
         options?: RequestOptions,
     ): ResponsePromise<types.KnowledgeSource> {
         return this._client.request(

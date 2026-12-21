@@ -3175,9 +3175,18 @@ export interface KnowledgeSourceSummary {
 
 export interface KnowledgeSourcesCreateParams {
     /** The file to import: plain text or Markdown, UTF-8, up to 1 MB. Send this or `url`, not both (422). */
-    source?: File | undefined;
+    source: File;
+    name?: string | undefined;
+    description?: string | undefined;
+    /** If you pass `agent_id`, passing a folder ID returns 400. Omit `folder_id`, pass `root`, or pass an empty string to leave the source outside any folder. For a shared source, you can pass a folder ID from your default workspace. If the folder does not exist there, the request returns 404. */
+    folder_id?: string | undefined;
+    /** Create the source as a private knowledge source of this agent, in the agent's own workspace: it is appended to the agent's draft `knowledge_base.knowledge_source_ids` and the draft's `knowledge_base.enabled` is turned on. It reaches the live agent only after the next publish. 404 if the agent does not exist in your team; 400 if the draft already holds the maximum of 100 knowledge sources (nothing is created). Omit it to create a shared knowledge source in your default workspace. */
+    agent_id?: string | undefined;
+}
+
+export interface KnowledgeSourcesCreateFromUrlParams {
     /** The address of a public web page to import instead of a file. The page is fetched once, now, and its text is stored as the source's content: headings, lists and tables are kept, scripts are not run. An address without a scheme is read as https. Send this or `source`, not both (422). 400 with the reason when the page cannot be imported: it cannot be reached, needs a sign-in, is not a web page, its robots.txt does not allow `FishAudioBot`, it has almost no text without JavaScript, or its text is over 1 MB. */
-    url?: string | undefined;
+    url: string;
     /** How often the web page is read again by itself: `off` (the default), `daily` or `weekly`. Only for a source imported with `url`; any value but `off` with a file returns 400. While it is `daily` or `weekly`, sessions use the source's newest text without the agent being published again. */
     refresh_frequency?: string | undefined;
     name?: string | undefined;

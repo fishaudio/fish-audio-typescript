@@ -186,7 +186,7 @@ const AGENT_WRITES: Record<string, [string, LostNote]> = {
     "agents.knowledge.sources.create": ["POST /v1/agent/knowledge-sources", create("knowledge source", "knowledge sources")],
     "agents.knowledge.sources.update": ["PATCH /v1/agent/knowledge-sources/{source_id}", UPDATE],
     "agents.knowledge.sources.delete": ["DELETE /v1/agent/knowledge-sources/{source_id}", DELETE],
-    "agents.knowledge.sources.refresh": ["POST /v1/agent/knowledge-sources/{source_id}/refresh", UPDATE],
+    "agents.knowledge.sources.refresh": ["POST /v1/agent/knowledge-sources/{source_id}/refresh", OTHER],
     "agents.tools.create": ["POST /v1/agent/tools", create("tool", "tools")],
     "agents.tools.update": ["PATCH /v1/agent/tools/{tool_id}", UPDATE],
     "agents.tools.delete": ["DELETE /v1/agent/tools/{tool_id}", DELETE],

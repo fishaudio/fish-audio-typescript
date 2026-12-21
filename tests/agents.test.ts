@@ -492,8 +492,28 @@ describe("client.agents: data retention and web page sources", () => {
         const form = sent(0).body as FormData;
         expect([...form.keys()].sort()).toEqual(["refresh_frequency", "url"]);
         expect(form.get("url")).toBe("https://example.com");
+        expect(form.get("refresh_frequency")).toBe("daily");
         expect(source.source_url).toBe("https://example.com");
         expect(source.next_refresh_at).toBeNull();
+    });
+
+    it("uploads a file with a form that has no web page address", async () => {
+        answer(json(201, { ...WEB_SOURCE, source_url: null, refresh_frequency: "off" }));
+        await client.agents.knowledge.sources.create({ source: new File(["# FAQ"], "faq.md"), name: "FAQ" });
+        const form = sent(0).body as FormData;
+        expect([...form.keys()].sort()).toEqual(["name", "source"]);
+        expect((form.get("source") as File).name).toBe("faq.md");
+    });
+
+    it("changes how often a web page is read again without a file", async () => {
+        answer(json(200, { ...WEB_SOURCE, refresh_frequency: "weekly" }));
+        await client.agents.knowledge.sources.update("s", { refresh_frequency: "weekly" });
+        const [, init] = fetchMock.mock.calls[0]!;
+        expect(init?.method).toBe("PATCH");
+        expect(sent(0).url.pathname).toBe("/v1/agent/knowledge-sources/s");
+        const form = sent(0).body as FormData;
+        expect([...form.keys()]).toEqual(["refresh_frequency"]);
+        expect(form.get("refresh_frequency")).toBe("weekly");
     });
 
     it("refreshes with a POST and no body, sent once", async () => {
