@@ -11,7 +11,7 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ### Fixes
 
-- **A JSON body with NaN or Infinity in it is no longer sent as `null`.** `JSON.stringify` writes NaN, Infinity and -Infinity as `null`, so a number read from a missing setting, such as `Number(process.env.UNSET)`, reached the API as an explicit `null`, which some fields read as a value (for example "use the default"). Now the call throws a `FishAudioError` that names the field, such as `max_concurrency is NaN; a JSON body cannot hold NaN or Infinity. Nothing was sent.`, and sends no request. This holds for every JSON body (`client.agents`, `client.request()`, and fields added with `bodyParams` or `additionalBodyParameters`), at any depth in objects and arrays. An explicit `null` is still sent as `null`. No type or signature changed. ([#PR](https://github.com/fishaudio/fish-audio-typescript/pull/PR))
+- **A JSON body with NaN or Infinity in it is no longer sent as `null`.** `JSON.stringify` writes NaN, Infinity and -Infinity as `null`, so a number read from a missing setting, such as `Number(process.env.UNSET)`, reached the API as an explicit `null`, which some fields read as a value (for example "use the default"). Now the call throws a `FishAudioError` that names the field, such as `max_concurrency is NaN; a JSON body cannot hold NaN or Infinity. Nothing was sent.`, and sends no request. This holds for every JSON body (`client.agents`, `client.request()`, and fields added with `bodyParams` or `additionalBodyParameters`), at any depth in objects and arrays. An explicit `null` is still sent as `null`. No type or signature changed. ([#128](https://github.com/fishaudio/fish-audio-typescript/pull/128))
 
 ### Security
 
