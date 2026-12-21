@@ -399,7 +399,7 @@ for await (const event of stream) {
 More options are `transcribe-stream-2` only:
 
 - `primary_speaker: true` transcribes the person speaking to your agent and leaves out other voices in the background. `transcribe-stream-1` refuses it.
-- `verbatim: false` leaves out fillers ("um", "uh"), stutters, accidental repetitions and short false starts; the default `true` keeps them, and numbers still follow `text_format`. Set it when the session starts. `transcribe-stream-1` refuses it.
+- `verbatim: false` leaves out fillers ("um", "uh"), stutters, accidental repetitions and short false starts; the default `true` keeps them, and numbers still follow `text_format`. Set it when the session starts; changing it during the session with `configure()` has no effect on the output and may be rejected. `transcribe-stream-1` refuses it.
 - `diarization_mode: "pro"` separates several speakers better than `"standard"`, the default, only while `diarize` is on (the default; the example above turns it off). It is an add-on of $0.06 per session hour, billed per second from when it is on to the end of the session, even if you switch back to `"standard"` or turn `diarize` off. `transcribe-stream-1` refuses it.
 - `language_hints: ["en"]` names the language you expect, so accented speech is transcribed in the right language. The server currently takes one language code; more than one, or a code it does not support, ends the session with an `invalid_config` error. `transcribe-stream-1` ignores it without an error.
 
@@ -598,6 +598,8 @@ console.log(usage.summary.cost_usd);
 | Change its prompt, voice, model or other settings | `config.update` (the draft), `llmModels.list`, `backgroundSounds`, `disclosureClips` |
 | Put the draft live, see what is live, go back | `publish`, `versions`, `deployments.list` |
 | Give it documents to answer from | `knowledge.sources`, `knowledge.folders` |
+| Give it a web page to answer from, read again on demand or daily or weekly | `knowledge.sources.createFromUrl({ url, refresh_frequency })`, `knowledge.sources.refresh` |
+| Set how long its conversations are kept | `dataRetention.get`, `dataRetention.update(agentId, { hours })` (`0` deletes after each call, `null` follows the team default) |
 | Let it call your server or another service | `tools`, `integrations` |
 | Test it | `tests`, `tests.batches`, `tests.runs`, `tests.folders`, `tests.settings`, `tests.tools` |
 | Let a user talk to it in the browser | `sessions.create` |

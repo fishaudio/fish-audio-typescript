@@ -28,6 +28,7 @@ export class Deployments {
                 path: "/v1/agent/agents/{agent_id}/deployments",
                 pathParams: { agent_id: agentId },
                 query: request,
+                queryFields: ["cursor", "page", "include_total", "page_size"],
                 retry: "read",
             },
             "deployments",

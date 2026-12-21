@@ -22,6 +22,7 @@ export class TestsSettings {
                 method: "GET",
                 path: "/v1/agent/test-settings",
                 query: request,
+                queryFields: ["workspace_id"],
                 retry: "read",
             },
             options,

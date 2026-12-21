@@ -237,7 +237,11 @@ export class RealtimeSTTStream implements AsyncIterableIterator<RealtimeSTTEvent
         });
     }
 
-    /** Changes settings during the session. The server answers with a `configured` event. */
+    /**
+     * Changes settings during the session. The server answers with a `configured` event.
+     * `results.verbatim` is set when the session starts: changing it here has no effect on
+     * the output and may be rejected.
+     */
     public configure(update: RealtimeSTTConfigureRequest): Promise<void> {
         // `type` last: a stray `type` on the update must not change the message.
         return this.send({ ...update, type: "configure" });

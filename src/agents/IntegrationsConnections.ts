@@ -27,6 +27,7 @@ export class IntegrationsConnections {
                 method: "GET",
                 path: "/v1/agent/integration-connections",
                 query: request,
+                queryFields: ["provider_key", "cursor", "page", "include_total", "page_size"],
                 retry: "read",
             },
             "connections",

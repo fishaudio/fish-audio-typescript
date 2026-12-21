@@ -35,6 +35,8 @@ async function settle<T>(promise: Promise<T>): Promise<T> {
 }
 
 const client = new FishAudioClient({ apiKey: "key", baseUrl: "https://api.test" });
+/** Asks for retries on every call, for a write whose options cannot. */
+const retrying = new FishAudioClient({ apiKey: "key", baseUrl: "https://api.test", maxRetries: 5 });
 const DIAL = { agent_id: "a", phone_number_id: "p", to_number: "+14155550123" };
 
 beforeEach(() => {
@@ -443,5 +445,163 @@ describe("client.agents.tests.batches.wait", () => {
         controller.abort();
         await expect(call).rejects.toThrow("aborted");
         expect(fetchMock).toHaveBeenCalledTimes(6);
+    });
+});
+
+describe("client.agents: data retention and web page sources", () => {
+    const POLICY = { zero_data_retention: false, default_hours: null, min_hours: 0, max_hours: 8784 };
+    const RETENTION = { agent_id: "a", hours: null, effective_hours: null, policy: POLICY };
+    const WEB_SOURCE = {
+        knowledge_source_id: "s",
+        source_url: "https://example.com",
+        last_fetched_at: "2026-12-21T03:10:14.786008Z",
+        refresh_frequency: "daily",
+        next_refresh_at: null,
+        refresh_error: null,
+    };
+
+    it("reads the retention as a read, and keeps unset hours as null", async () => {
+        answer(json(503, {}), json(200, RETENTION));
+        const retention = await settle(client.agents.dataRetention.get("a"));
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(sent(1).url.pathname).toBe("/v1/agent/agents/a/data-retention");
+        expect(retention.hours).toBeNull();
+        expect(retention.effective_hours).toBeNull();
+        expect(retention.policy.default_hours).toBeNull();
+    });
+
+    it.each([null, 0, 24])("sends hours %s, null too, once", async (hours) => {
+        answer(json(200, { ...RETENTION, hours, rescheduled_sessions: 0 }));
+        const result = await client.agents.dataRetention.update("a", { hours });
+        const [, init] = fetchMock.mock.calls[0]!;
+        expect(init?.method).toBe("PUT");
+        expect(JSON.parse(String(sent(0).body))).toEqual({ hours });
+        expect(result.rescheduled_sessions).toBe(0);
+    });
+
+    it("does not send an update again, and hours outside the policy are a 422", async () => {
+        answer(json(503, {}));
+        await expect(settle(retrying.agents.dataRetention.update("a", { hours: 24 }))).rejects.toBeInstanceOf(ServerError);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+
+        answer(json(422, { status: 422, message: "Data retention must be between 0 and 8784 hours" }));
+        await expect(client.agents.dataRetention.update("a", { hours: 1e9 })).rejects.toBeInstanceOf(UnprocessableEntityError);
+    });
+
+    it("refuses NaN hours before sending", async () => {
+        await expect(client.agents.dataRetention.update("a", { hours: NaN })).rejects.toThrow(/^hours is NaN; a JSON body cannot hold NaN or Infinity\. This attempt was not sent\.$/);
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("imports a web page with a form that has no file", async () => {
+        answer(json(201, WEB_SOURCE));
+        const source = await client.agents.knowledge.sources.createFromUrl({ url: "https://example.com", refresh_frequency: "daily" });
+        const form = sent(0).body as FormData;
+        expect([...form.keys()].sort()).toEqual(["refresh_frequency", "url"]);
+        expect(form.get("url")).toBe("https://example.com");
+        expect(form.get("refresh_frequency")).toBe("daily");
+        expect(source.source_url).toBe("https://example.com");
+        expect(source.next_refresh_at).toBeNull();
+    });
+
+    it("imports a web page with exactly its fields, also from a variable with more", async () => {
+        answer(json(201, WEB_SOURCE));
+        const request = { url: "https://example.com", refresh_frequency: "daily", source: undefined };
+        await client.agents.knowledge.sources.createFromUrl(request);
+        const form = sent(0).body as FormData;
+        expect([...form.entries()]).toEqual([
+            ["url", "https://example.com"],
+            ["refresh_frequency", "daily"],
+        ]);
+    });
+
+    it("does not send a web page import again", async () => {
+        answer(json(503, {}));
+        await expect(
+            settle(retrying.agents.knowledge.sources.createFromUrl({ url: "https://example.com" })),
+        ).rejects.toBeInstanceOf(ServerError);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    const file = () => new File(["Hello"], "faq.md");
+    class Page {
+        get url() {
+            return "https://example.com";
+        }
+    }
+    const refusals: [string, () => [unknown, unknown?], string][] = [
+        // (1) the address is missing, empty or blank
+        ["no url", () => [{}], "url is required and cannot be blank"],
+        ["an empty url", () => [{ url: "" }], "url is required and cannot be blank"],
+        ["a blank url", () => [{ url: " \t\n" }], "url is required and cannot be blank"],
+        ["a url of null", () => [{ url: null }], "url is required and cannot be blank"],
+        ["a url only on the prototype", () => [new Page()], "url is required and cannot be blank"],
+        // (2) a source, or a file in any field
+        ["a source file from a variable", () => [{ url: "https://example.com", source: file() }], "createFromUrl takes no source; to upload a file use create"],
+        ["a source string", () => [{ url: "https://example.com", source: "hello" }], "createFromUrl takes no source"],
+        ["a file as the url", () => [{ url: file() }], "createFromUrl takes no file in url; to upload a file use create"],
+        ["a blob in another field", () => [{ url: "https://example.com", name: new Blob(["x"]) }], "takes no file in name"],
+        ["bytes in another field", () => [{ url: "https://example.com", description: new Uint8Array([1]) }], "takes no file in description"],
+        // (3) no request at all
+        ["no request", () => [undefined], "url is required and cannot be blank"],
+    ];
+    it.each(refusals)("refuses a web page import with %s before sending", async (_, args, message) => {
+        answer(json(201, WEB_SOURCE));
+        const [request, options] = args();
+        const sources = client.agents.knowledge.sources as unknown as {
+            createFromUrl(request: unknown, options?: unknown): Promise<unknown>;
+        };
+        const error = await sources.createFromUrl(request, options).then(
+            () => undefined,
+            (thrown: unknown) => thrown,
+        );
+        expect(error).toBeInstanceOf(FishAudioError);
+        expect((error as Error).message).toContain(message);
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ["bodyParams", { bodyParams: { url: " ", source: "x" } }],
+        ["additionalBodyParameters", { additionalBodyParameters: { url: " ", source: "x" } }],
+    ])("sends a web page import's %s as given, as on every other call", async (_, options) => {
+        answer(json(201, WEB_SOURCE));
+        await client.agents.knowledge.sources.createFromUrl({ url: "https://example.com" }, options);
+        const form = sent(0).body as FormData;
+        expect([...form.entries()]).toEqual([
+            ["url", " "],
+            ["source", "x"],
+        ]);
+    });
+
+    it("uploads a file with a form that has no web page address", async () => {
+        answer(json(201, { ...WEB_SOURCE, source_url: null, refresh_frequency: "off" }));
+        await client.agents.knowledge.sources.create({ source: new File(["# FAQ"], "faq.md"), name: "FAQ" });
+        const form = sent(0).body as FormData;
+        expect([...form.keys()].sort()).toEqual(["name", "source"]);
+        expect((form.get("source") as File).name).toBe("faq.md");
+    });
+
+    it("changes how often a web page is read again without a file", async () => {
+        answer(json(200, { ...WEB_SOURCE, refresh_frequency: "weekly" }));
+        await client.agents.knowledge.sources.update("s", { refresh_frequency: "weekly" });
+        const [, init] = fetchMock.mock.calls[0]!;
+        expect(init?.method).toBe("PATCH");
+        expect(sent(0).url.pathname).toBe("/v1/agent/knowledge-sources/s");
+        const form = sent(0).body as FormData;
+        expect([...form.keys()]).toEqual(["refresh_frequency"]);
+        expect(form.get("refresh_frequency")).toBe("weekly");
+    });
+
+    it("refreshes with a POST and no body, sent once", async () => {
+        answer(json(200, WEB_SOURCE), json(503, {}));
+        const refreshed = await client.agents.knowledge.sources.refresh("s");
+        const [, init] = fetchMock.mock.calls[0]!;
+        expect(init?.method).toBe("POST");
+        expect(sent(0).url.pathname).toBe("/v1/agent/knowledge-sources/s/refresh");
+        expect(sent(0).body ?? null).toBeNull();
+        expect(refreshed.last_fetched_at).toBe(WEB_SOURCE.last_fetched_at);
+
+        await expect(settle(retrying.agents.knowledge.sources.refresh("s"))).rejects.toBeInstanceOf(ServerError);
+        expect(fetchMock).toHaveBeenCalledTimes(2);
     });
 });

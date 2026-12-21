@@ -5,9 +5,14 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-21
+
 ### Added
 
 - **Live transcription can tell speakers apart better and leave out fillers.** On `transcribe-stream-2`, `diarization_mode: "pro"` separates several speakers better than `"standard"` while `diarize` is on (an add-on of $0.06 per session hour, billed to the end of the session once on), and `verbatim: false` leaves out "um", "uh", stutters, accidental repetitions and short false starts. Both are top-level settings and `results` fields; set `verbatim` when the session starts. ([#125](https://github.com/fishaudio/fish-audio-typescript/pull/125))
+- **An agent can say how long it keeps session content.** `agents.dataRetention.get(agentId)` reads how long an agent keeps its session content (transcripts, recordings, analysis, caller details) and the team policy that bounds it; `agents.dataRetention.update(agentId, { hours })` sets it (`0` deletes after each call, `null` follows the team default; outside the policy it is an `UnprocessableEntityError`). ([#127](https://github.com/fishaudio/fish-audio-typescript/pull/127))
+- **An agent can answer from a web page.** `agents.knowledge.sources.createFromUrl({ url, refresh_frequency })` imports a public page instead of a file, and refuses a missing or blank `url`, a `source` or any file before sending; `agents.knowledge.sources.refresh(sourceId)` reads it again, and `agents.knowledge.sources.update()` takes `refresh_frequency` (`off`, `daily` or `weekly`). Sources carry `source_url`, `last_fetched_at`, `refresh_frequency`, `next_refresh_at` and `refresh_error`. ([#127](https://github.com/fishaudio/fish-audio-typescript/pull/127))
+- **Campaigns tell more about the next call.** `next_call.reason` and `next_call.timezone`, and a contact's `resolved_timezone`. ([#127](https://github.com/fishaudio/fish-audio-typescript/pull/127))
 - **`user.getBillingUsage()` reads the team's daily usage and cost.** It calls `GET /v1/billing/usage` with a key that has `billing:read` and returns `BillingUsage`: a `summary` and one entry per UTC day in `days`, each with `items` per product, model and SKU (or per product and pricing mode with `group_by: "product"`). Amounts are exact decimal strings in USD dollars, `null` where the API has no data. Filter with `from`, `to`, `product`, `model` and `include_empty_days`; `team_id` asserts the key's team. ([#126](https://github.com/fishaudio/fish-audio-typescript/pull/126))
 
 ### Changed
@@ -16,11 +21,16 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ### Fixes
 
+- **Agent list, get and delete calls send only their documented query parameters.** 21 methods (17 `list`, `sessions.get`, `tests.batches.get`, `tests.settings.get` and `doNotCall.delete`) used to copy every property of the object they were given into the URL, so an object that also held other values (such as `{ agent_id: "a", apiKey: "k" }`) put them in the URL as well (`?agent_id=a&apiKey=k`), where proxies and server logs can record them. Now only the parameters the method's type lists are sent, in the order given. No type or signature changed. ([#127](https://github.com/fishaudio/fish-audio-typescript/pull/127))
 - **`voices.search()` sends only its documented fields in the URL.** It used to copy every property of the object it was given into the query, so an object that also held other values (such as `{ title: "x", apiKey: "k" }`) put them in the URL as well (`?title=x&apiKey=k`), where proxies and server logs can record them. Now only `page_size`, `page_number`, `title`, `tag`, `self`, `author_id`, `language`, `title_language`, `licensed`, `source` and `sort_by` are sent; pass any other query parameter in `requestOptions.queryParams`. No type or signature changed. ([#129](https://github.com/fishaudio/fish-audio-typescript/pull/129))
+- **A JSON body with NaN or Infinity in it is no longer sent as `null`.** `JSON.stringify` writes NaN, Infinity and -Infinity as `null`, so a number read from a missing setting, such as `Number(process.env.UNSET)`, reached the API as an explicit `null`, which some fields read as a value (for example "use the default"). Now the call throws a `FishAudioError` that names the key the number is under, such as `max_concurrency is NaN; a JSON body cannot hold NaN or Infinity. This attempt was not sent.`, and sends no request. This holds for every JSON body (`client.agents`, `client.request()`, and fields added with `bodyParams` or `additionalBodyParameters`), at any depth in objects and arrays, and on what `toJSON` gives. A `Number` object is sent as before, so NaN or Infinity in one is still sent as `null`. An explicit `null` is still sent as `null`, and every other body is sent byte for byte as before. Deeply nested arrays and objects can now go less deep before the body is too deep to write: arrays nested directly in arrays, about 40% as deep as before; the exact limit depends on the runtime and the call stack. A deeper body throws `RangeError` as before and is not sent. No type or signature changed. ([#128](https://github.com/fishaudio/fish-audio-typescript/pull/128))
 
 ### Upgrade notes
 
 - **`voices.search()` no longer sends a query parameter that `ModelListRequest` does not list.** Code that passed another filter in the request object, such as `{ title: "x", some_filter: "y" }`, now loses it without an error; pass it in `requestOptions.queryParams` instead: `voices.search({ title: "x" }, { queryParams: { some_filter: "y" } })`. ([#129](https://github.com/fishaudio/fish-audio-typescript/pull/129))
+- **Agent list, get and delete calls no longer send a query parameter their request type does not list.** Code that passed another filter in the request object, such as `agents.tests.list({ agent_id: "a", some_filter: "y" })`, now loses it without an error; pass it in `requestOptions.queryParams` instead: `agents.tests.list({ agent_id: "a" }, { queryParams: { some_filter: "y" } })`. ([#127](https://github.com/fishaudio/fish-audio-typescript/pull/127))
+- **Existing types have new optional fields, which can clash with fields of your own of the same name.** `RealtimeSTTRequest` and `RealtimeSTTResults` gained `verbatim` and `diarization_mode` ([#125](https://github.com/fishaudio/fish-audio-typescript/pull/125)); `KnowledgeSource`, `KnowledgeSourceSummary`, `KnowledgeSourcesUpdateParams`, `AgentKnowledgeSourceSnapshot`, `CampaignContact`, `CampaignContactSummary` and `CampaignNextCall` gained the fields listed under Added ([#127](https://github.com/fishaudio/fish-audio-typescript/pull/127)); the `user` client gained `getBillingUsage()` ([#126](https://github.com/fishaudio/fish-audio-typescript/pull/126)). A type or class of yours that extends one of them, or a value assigned to it, with one of the new names and an incompatible type no longer compiles: rename your field. Code that goes over every key, such as `Record<keyof KnowledgeSource, …>` or `Required<KnowledgeSource>`, must account for the new ones.
+- **A JSON body with NaN, Infinity or -Infinity now throws a `FishAudioError` before any request.** It used to be sent with `null` in their place. To send `null`, pass `null`. ([#128](https://github.com/fishaudio/fish-audio-typescript/pull/128))
 
 ### Security
 
@@ -422,6 +432,7 @@ All for `user.get_package()`, `user.get_api_credit()`, `voices.get()` and `voice
 
 - Default TTS model `s2-pro` in the source; the package published to npm sends `s1`.
 
+[0.19.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.17.1...v0.18.0
 [0.17.1]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.16.0...v0.17.0

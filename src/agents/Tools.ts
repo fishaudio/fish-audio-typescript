@@ -24,6 +24,7 @@ export class Tools {
                 method: "GET",
                 path: "/v1/agent/tools",
                 query: request,
+                queryFields: ["search", "agent_id", "cursor", "page", "include_total", "page_size"],
                 retry: "read",
             },
             "tools",

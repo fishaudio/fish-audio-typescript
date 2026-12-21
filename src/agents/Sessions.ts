@@ -26,6 +26,7 @@ export class Sessions {
                 method: "GET",
                 path: "/v1/agent/sessions",
                 query: request,
+                queryFields: ["agent_id", "status", "end_reason", "rejection_reason", "conversation_status", "direction", "caller_number", "sip_call_id", "end_user_id", "call_sid", "campaign_id", "created_after", "created_before", "cursor", "page", "include_total", "page_size"],
                 retry: "read",
             },
             "sessions",
@@ -62,6 +63,11 @@ export class Sessions {
      * `code: concurrency_limit_exceeded`, a `retry_after` in seconds and a
      * `Retry-After` header. The limit of a pay as you go team grows with its
      * total top-ups, and burst admits sessions above it.
+     *
+     * When the session has no voice it can speak the answer is 422 with
+     * `code: voice_unavailable`: the agent's voice was deleted from the Voice
+     * Library or taken down since it was saved, or `overrides.voice_id` names a
+     * voice the agent's workspace cannot use. Select another voice.
      */
     create(
         request: types.AgentSessionCreatePayload,
@@ -95,6 +101,7 @@ export class Sessions {
                 path: "/v1/agent/sessions/{session_id}",
                 pathParams: { session_id: sessionId },
                 query: request,
+                queryFields: ["include"],
                 retry: "read",
             },
             options,

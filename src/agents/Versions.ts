@@ -29,6 +29,7 @@ export class Versions {
                 path: "/v1/agent/agents/{agent_id}/versions",
                 pathParams: { agent_id: agentId },
                 query: request,
+                queryFields: ["cursor", "page", "include_total", "page_size"],
                 retry: "read",
             },
             "versions",

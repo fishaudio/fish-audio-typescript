@@ -171,6 +171,7 @@ const AGENT_WRITES: Record<string, [string, LostNote]> = {
     "agents.test_custom_llm": ["POST /v1/agent/agents/{agent_id}/llm/custom/test", OTHER],
     "agents.publish": ["POST /v1/agent/agents/{agent_id}/publish", OTHER],
     "agents.config.update": ["PATCH /v1/agent/agents/{agent_id}/config", UPDATE],
+    "agents.data_retention.update": ["PUT /v1/agent/agents/{agent_id}/data-retention", UPDATE],
     "agents.versions.update": ["PATCH /v1/agent/agents/{agent_id}/versions/{version_number}", UPDATE],
     "agents.versions.rollback": ["POST /v1/agent/agents/{agent_id}/versions/{version_number}/rollback", OTHER],
     "agents.calls.create": ["POST /v1/agent/phone-calls", { kind: "keyed" }],
@@ -183,8 +184,10 @@ const AGENT_WRITES: Record<string, [string, LostNote]> = {
     "agents.knowledge.folders.update": ["PATCH /v1/agent/knowledge-folders/{folder_id}", UPDATE],
     "agents.knowledge.folders.delete": ["DELETE /v1/agent/knowledge-folders/{folder_id}", DELETE],
     "agents.knowledge.sources.create": ["POST /v1/agent/knowledge-sources", create("knowledge source", "knowledge sources")],
+    "agents.knowledge.sources.create_from_url": ["POST /v1/agent/knowledge-sources", create("knowledge source", "knowledge sources")],
     "agents.knowledge.sources.update": ["PATCH /v1/agent/knowledge-sources/{source_id}", UPDATE],
     "agents.knowledge.sources.delete": ["DELETE /v1/agent/knowledge-sources/{source_id}", DELETE],
+    "agents.knowledge.sources.refresh": ["POST /v1/agent/knowledge-sources/{source_id}/refresh", OTHER],
     "agents.tools.create": ["POST /v1/agent/tools", create("tool", "tools")],
     "agents.tools.update": ["PATCH /v1/agent/tools/{tool_id}", UPDATE],
     "agents.tools.delete": ["DELETE /v1/agent/tools/{tool_id}", DELETE],
@@ -254,8 +257,9 @@ describe("the operation list: every write has its note", () => {
     it("every write of src/agents/ is listed in AGENT_WRITE_NOTES, and nothing else is", () => {
         const writes = generatedWrites();
         expect(writes.length).toBe(Object.keys(AGENT_WRITES).length);
-        expect(new Set(writes).size).toBe(writes.length);
-        expect(Object.keys(AGENT_WRITE_NOTES).sort()).toEqual(writes);
+        const shared = writes.filter((w, i) => writes.indexOf(w) !== i);
+        expect(shared).toEqual(["POST /v1/agent/knowledge-sources"]);
+        expect(Object.keys(AGENT_WRITE_NOTES).sort()).toEqual([...new Set(writes)]);
     });
 
     it.each(Object.entries(AGENT_WRITES))("%s has its expected note", (_name, [endpoint, note]) => {
