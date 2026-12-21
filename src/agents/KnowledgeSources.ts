@@ -71,9 +71,9 @@ export class KnowledgeSources {
      * during the request and its text becomes the source's content; `name`
      * defaults to the page's title, and `source_url` keeps the address. Send
      * `refresh_frequency` (`daily` or `weekly`) to have the page read again by
-     * itself; without it the source changes only when Refresh Knowledge Source
-     * is called. Page imports and refreshes together are limited to 120 a
-     * minute per team (429). To upload a file instead, use create.
+     * itself; without it the source changes only when
+     * agents.knowledge.sources.refresh is called. Page imports and
+     * refreshes together are limited to 120 a minute per team (429). To upload a file instead, use create.
      *
      * To import a whole website, call this once per page, a second or so apart.
      *
@@ -138,7 +138,7 @@ export class KnowledgeSources {
      *
      * A source imported from a web page (`source_url` is set) can be renamed and
      * moved, but not given a file: sending `source` returns 400. Its content
-     * changes through Refresh Knowledge Source, or by itself when
+     * changes through agents.knowledge.sources.refresh, or by itself when
      * `refresh_frequency` is `daily` or `weekly`.
      */
     update(

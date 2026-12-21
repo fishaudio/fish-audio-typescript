@@ -3131,11 +3131,11 @@ export interface KnowledgeSource {
     chunk_count: number;
     /** Increments every time the content is replaced. Drafts always use the newest revision; published versions pin the revision current at publish time. */
     revision_number: number;
-    /** The web page this source was imported from; null for a source made from an uploaded file. Its text is what the page held when it was last read, and Refresh Knowledge Source reads it again. */
+    /** The web page this source was imported from; null for a source made from an uploaded file. Its text is what the page held when it was last read, and agents.knowledge.sources.refresh reads it again. */
     source_url?: string | null | undefined;
     /** When the web page at `source_url` was last read, whether or not its text had changed. Null for a source made from a file. */
     last_fetched_at?: string | null | undefined;
-    /** How often the web page at `source_url` is read again by itself. `off` (the default) reads it only when Refresh Knowledge Source is called. While it is `daily` or `weekly`, sessions use the source's newest text without the agent being published again: see `knowledge_base.knowledge_sources[].follows_latest` on the agent config. Always `off` for a source made from a file. */
+    /** How often the web page at `source_url` is read again by itself. `off` (the default) reads it only when agents.knowledge.sources.refresh is called. While it is `daily` or `weekly`, sessions use the source's newest text without the agent being published again: see `knowledge_base.knowledge_sources[].follows_latest` on the agent config. Always `off` for a source made from a file. */
     refresh_frequency?: OpenEnum<"off" | "daily" | "weekly"> | undefined;
     /** When the page is read next by the automatic refresh. Null while `refresh_frequency` is `off`, and while the refresh is paused after five failed reads in a row (`refresh_error` then says why). Refreshing by hand, or setting `refresh_frequency` again, resumes it. */
     next_refresh_at?: string | null | undefined;
@@ -3159,11 +3159,11 @@ export interface KnowledgeSourceSummary {
     chunk_count: number;
     /** Increments every time the content is replaced. Drafts always use the newest revision; published versions pin the revision current at publish time. */
     revision_number: number;
-    /** The web page this source was imported from; null for a source made from an uploaded file. Its text is what the page held when it was last read, and Refresh Knowledge Source reads it again. */
+    /** The web page this source was imported from; null for a source made from an uploaded file. Its text is what the page held when it was last read, and agents.knowledge.sources.refresh reads it again. */
     source_url?: string | null | undefined;
     /** When the web page at `source_url` was last read, whether or not its text had changed. Null for a source made from a file. */
     last_fetched_at?: string | null | undefined;
-    /** How often the web page at `source_url` is read again by itself. `off` (the default) reads it only when Refresh Knowledge Source is called. While it is `daily` or `weekly`, sessions use the source's newest text without the agent being published again: see `knowledge_base.knowledge_sources[].follows_latest` on the agent config. Always `off` for a source made from a file. */
+    /** How often the web page at `source_url` is read again by itself. `off` (the default) reads it only when agents.knowledge.sources.refresh is called. While it is `daily` or `weekly`, sessions use the source's newest text without the agent being published again: see `knowledge_base.knowledge_sources[].follows_latest` on the agent config. Always `off` for a source made from a file. */
     refresh_frequency?: OpenEnum<"off" | "daily" | "weekly"> | undefined;
     /** When the page is read next by the automatic refresh. Null while `refresh_frequency` is `off`, and while the refresh is paused after five failed reads in a row (`refresh_error` then says why). Refreshing by hand, or setting `refresh_frequency` again, resumes it. */
     next_refresh_at?: string | null | undefined;
