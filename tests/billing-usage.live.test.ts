@@ -10,7 +10,8 @@ describe.skipIf(!live)("billing usage live", () => {
     it("reads a week rolled up per product", { timeout: 30_000 }, async () => {
         const client = new FishAudioClient({ apiKey: process.env.FISH_API_KEY });
         // The last 7 completed UTC days: the API reads at most 730 days back.
-        const day = (back: number): string => new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10);
+        const now = Date.now(); // once, so the two dates cannot straddle midnight
+        const day = (back: number): string => new Date(now - back * 86_400_000).toISOString().slice(0, 10);
         const [from, to] = [day(7), day(1)];
         const usage = await client.user.getBillingUsage({ from, to, group_by: "product" });
         expect([usage.from, usage.to, usage.currency]).toEqual([from, to, "USD"]);

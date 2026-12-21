@@ -89,10 +89,15 @@ describe("user.getBillingUsage", () => {
         });
     });
 
-    it("sends group_by sku and include_empty_days true", async () => {
+    it.each([
+        [{ group_by: "sku", include_empty_days: true } as const, "?group_by=sku&include_empty_days=true"],
+        [{ group_by: "sku", include_empty_days: false } as const, "?group_by=sku&include_empty_days=false"],
+        [{ product: "tts" }, "?product=tts"],
+        [{ model: "s3-pro" }, "?model=s3-pro"],
+    ])("sends %o as %s", async (params, search) => {
         stub();
-        await client.user.getBillingUsage({ group_by: "sku", include_empty_days: true });
-        expect(sentUrl().search).toBe("?group_by=sku&include_empty_days=true");
+        await client.user.getBillingUsage(params);
+        expect(sentUrl().search).toBe(search);
     });
 
     it("sends only the documented fields in the URL", async () => {
@@ -130,13 +135,20 @@ describe("user.getBillingUsage", () => {
     });
 
     it("leaves out what the API leaves out and keeps values this version does not know", async () => {
+        // Amounts finer than a double, so a Number on the way fails.
         const sparse = {
-            team_id: "team_1", from: "2026-12-16", to: "2026-12-16", as_of: "2026-12-16T23:10:00Z",
-            summary: { cost_usd: null, covered_by_credits_usd: null, paid_from_balance_usd: null, overage_usd: null, net_of_credits_usd: null },
-            days: [{
-                date: "2026-12-16", available: true, source: "future_source", is_partial: false,
-                items: [{ product: "tts", pricing: "future_pricing", cost_usd: "0" }],
-            }],
+            team_id: "team_1", from: "2026-12-16", to: "2026-12-17", as_of: "2026-12-16T23:10:00Z",
+            summary: {
+                cost_usd: "123456.789012345678000003", covered_by_credits_usd: "1.000000000000000001",
+                paid_from_balance_usd: "123455.539012345678000001", overage_usd: "0.250000000000000001", net_of_credits_usd: "123455.789012345678000002",
+            },
+            days: [
+                {
+                    date: "2026-12-16", available: true, source: "future_source", is_partial: false,
+                    items: [{ product: "tts", pricing: "future_pricing", cost_usd: "123456.789012345678000003" }],
+                },
+                { date: "2026-12-17", available: false, is_partial: false },
+            ],
         };
         stub(sparse);
         const usage = await client.user.getBillingUsage();
@@ -145,6 +157,12 @@ describe("user.getBillingUsage", () => {
         expect(usage.pricing_basis).toBeUndefined();
         expect(usage.days![0]!.source).toBe("future_source");
         expect(usage.days![0]!.items![0]!.pricing).toBe("future_pricing");
+        expect(usage.summary.cost_usd).toBe("123456.789012345678000003");
+        expect("items" in usage.days![1]!).toBe(false);
+
+        const { days: _days, ...noDays } = sparse;
+        stub(noDays);
+        expect("days" in (await client.user.getBillingUsage())).toBe(false);
     });
 
     it("throws ForbiddenError for a key without billing:read", async () => {
