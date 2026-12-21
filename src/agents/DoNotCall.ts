@@ -42,13 +42,13 @@ export class DoNotCall {
         request: types.DoNotCallAddParams,
         options?: RequestOptions,
     ): ResponsePromise<types.DoNotCallAddResult> {
-        const { workspace_id, ...body } = request;
         return this._client.request(
             {
                 method: "POST",
                 path: "/v1/agent/do-not-call",
-                query: { workspace_id },
-                body,
+                query: request,
+                queryFields: ["workspace_id"],
+                body: request,
                 retry: "never",
             },
             options,
@@ -63,13 +63,13 @@ export class DoNotCall {
         request: types.DoNotCallRemoveParams,
         options?: RequestOptions,
     ): ResponsePromise<types.DoNotCallRemoveResult> {
-        const { workspace_id, ...body } = request;
         return this._client.request(
             {
                 method: "POST",
                 path: "/v1/agent/do-not-call/remove",
-                query: { workspace_id },
-                body,
+                query: request,
+                queryFields: ["workspace_id"],
+                body: request,
                 retry: "never",
             },
             options,

@@ -63,10 +63,17 @@ const QUERY_ONLY = [
     "agents.do_not_call.delete",
 ];
 
-it("every query-only method has a fixture", () => {
+/**
+ * The methods whose request is query and body: the undeclared field stays out
+ * of the URL and goes in the body, as `const { workspace_id, ...body } = request` sent it.
+ */
+const QUERY_AND_BODY = ["agents.tests.settings.update", "agents.do_not_call.add", "agents.do_not_call.remove"];
+
+it("every query-bearing method has a fixture", () => {
     const names = new Set(fixtures.map((fixture) => fixture.name));
-    expect(QUERY_ONLY.filter((name) => !names.has(name))).toEqual([]);
+    expect([...QUERY_ONLY, ...QUERY_AND_BODY].filter((name) => !names.has(name))).toEqual([]);
     expect(QUERY_ONLY).toHaveLength(21);
+    expect(QUERY_AND_BODY).toHaveLength(3);
 });
 
 afterEach(() => {
@@ -80,8 +87,13 @@ it.each(fixtures.map((fixture) => [fixture.name, fixture] as const))("%s sends w
     vi.stubGlobal("fetch", fetchMock);
 
     const request: Record<string, unknown> = { ...fixture.arguments };
+    let wanted: Fixture["request"] = expected;
     if (QUERY_ONLY.includes(fixture.name)) {
         request.not_a_query_field = "must not be sent";
+    }
+    if (QUERY_AND_BODY.includes(fixture.name)) {
+        request.not_a_query_field = "sent in the body";
+        wanted = { ...expected, json: { ...(expected.json as object), not_a_query_field: "sent in the body" } };
     }
     for (const [name, value] of Object.entries(expected.form ?? {})) {
         if (value.startsWith("content of ")) {
@@ -102,7 +114,7 @@ it.each(fixtures.map((fixture) => [fixture.name, fixture] as const))("%s sends w
         query: Object.fromEntries(url.searchParams),
         ...(typeof body === "string" ? { json: JSON.parse(body) } : {}),
         ...(body instanceof FormData ? { form: await formFields(body) } : {}),
-    }).toEqual(expected);
+    }).toEqual(wanted);
 
     if (typeof response.body === "object" && response.items) {
         expect(result).toMatchObject({ items: response.body[response.items] });

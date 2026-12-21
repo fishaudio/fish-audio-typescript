@@ -181,11 +181,12 @@ export class HttpClient {
         const sources = [this.options.headers, this.authorization(options.apiKey), options.headers, operation.headers].map(
             (source) => (source === undefined ? undefined : { ...source }),
         );
+        const { query, operation: encoded } = splitQuery(operation);
         const pairs: string[] = [];
-        for (const [name, value] of Object.entries({ ...queryOf(operation), ...options.queryParams })) {
+        for (const [name, value] of Object.entries({ ...query, ...options.queryParams })) {
             appendQuery(pairs, name, value);
         }
-        const body = operation.upload !== undefined ? await encodeUploadBody(operation, options) : encodeBody(operation, options);
+        const body = encoded.upload !== undefined ? await encodeUploadBody(encoded, options) : encodeBody(encoded, options);
         const contentType =
             typeof body === "string" ? "application/json" : operation.raw !== undefined ? operation.raw.contentType : undefined;
         const headers = mergeHeaders(contentType !== undefined ? { "content-type": contentType } : undefined, ...sources);
@@ -707,17 +708,39 @@ async function encodeUploadBody(operation: Operation, options: BodyFieldOptions)
     return data;
 }
 
+/** The query of an operation, as `splitQuery` gives it. */
+function queryOf(operation: Operation): object | undefined {
+    return splitQuery(operation).query;
+}
+
 /**
- * The query of an operation: with `queryFields`, only those names of `query`,
- * in the caller's order (`undefined` and `null` give none, as a spread does).
- * Read inside the call, so a getter that throws rejects its promise.
+ * The query of an operation, and the operation to encode the body of. With
+ * `queryFields`, the query holds only those names of `query`, in the caller's
+ * order (`undefined` and `null` give none, as a spread does). When `body` or
+ * `form` is that same object, it gets every other own enumerable property, in
+ * order, as `const { workspace_id, ...body } = request` gives it. The request is
+ * read once, inside the call, so a getter that throws rejects its promise.
  */
-function queryOf({ query, queryFields }: Operation): object | undefined {
+function splitQuery(operation: Operation): { query: object | undefined; operation: Operation } {
+    const { query, queryFields } = operation;
     if (queryFields === undefined) {
-        return query;
+        return { query, operation };
     }
-    const given: Record<string, unknown> = { ...query };
-    return Object.fromEntries(Object.entries(given).filter(([name]) => queryFields.includes(name)));
+    const given: Record<PropertyKey, unknown> = { ...query };
+    const picked = Object.fromEntries(Object.entries(given).filter(([name]) => queryFields.includes(name)));
+    const inBody = query != null && operation.body === query;
+    const inForm = query != null && operation.form === query;
+    if (!inBody && !inForm) {
+        return { query: picked, operation };
+    }
+    const rest = given;
+    for (const name of queryFields) {
+        delete rest[name];
+    }
+    return {
+        query: picked,
+        operation: { ...operation, ...(inBody ? { body: rest } : {}), ...(inForm ? { form: rest } : {}) },
+    };
 }
 
 /** The method that passes `Operation.only`, and where its refused fields belong instead, by operation, for the message. */
