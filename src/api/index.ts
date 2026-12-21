@@ -13,3 +13,5 @@ export type { UpdateVoiceResponse } from "./resources/voices/types/UpdateVoiceRe
 export type { ModelCreateRequest } from "./resources/voices/ivc/requests/ModelCreateRequest.js";
 export type { APICreditResponse } from "./resources/user/types/APICreditResponse.js";
 export type { PackageResponse } from "./resources/user/types/PackageResponse.js";
+export type { BillingUsage, BillingUsageDay, BillingUsageItem, BillingUsagePricingBasis, BillingUsageSummary } from "./resources/user/types/BillingUsage.js";
+export type { BillingUsageGroupBy, GetBillingUsageParams } from "./resources/user/requests/GetBillingUsageParams.js";
