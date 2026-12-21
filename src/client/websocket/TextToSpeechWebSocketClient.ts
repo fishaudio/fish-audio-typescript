@@ -13,6 +13,7 @@ import { realtimeUrl } from "./realtimeUrl.js";
 import { warnIfDeprecatedModel } from "../../api/resources/deprecatedModels.js";
 import { connectExpired, startConnectTimer } from "./connectTimer.js";
 import { onAbort } from "./abortListener.js";
+import { checkedHeader } from "../../http/guards.js";
 import { RealtimeTTSError } from "../../errors/RealtimeTTSError.js";
 
 /** Whether `autoFlush` is on when the caller does not say. */
@@ -138,6 +139,9 @@ export class TextToSpeechWebSocket extends TextToSpeech {
                     model: backend,
                 }),
             );
+            for (const [name, value] of Object.entries(headers)) {
+                checkedHeader(name, value);
+            }
             return { uri, headers };
         };
         // Already aborted, also while the options were read: no supplier is called and nothing is sent.

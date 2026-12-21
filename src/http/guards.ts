@@ -1,17 +1,23 @@
 import { FishAudioError } from "../errors/FishAudioError.js";
 import type { Operation } from "./types.js";
 
+/** Characters forbidden in HTTP header field values (RFC 9110 §5.5 / `node:http`). */
+const INVALID_HEADER_VALUE = /[^\t\x20-\x7e\x80-\xff]/;
+
 /**
- * Checked here because the error of `fetch` quotes the header, which may hold
- * the API key. A bad name is not named either: it may be a key put in its place.
+ * Checked here because the errors of `fetch` and `ws` (`node:http`) quote the
+ * header, which may hold the API key, and `Headers` alone allows control
+ * characters such as `0x7f` and edge line breaks. A bad name is not named
+ * either: it may be a key put in its place.
  */
 export function checkedHeader(name: string, value: string): string {
     if (!allowed(name, "")) {
         throw new FishAudioError({ message: "A header name is not allowed by HTTP." });
     }
-    if (!allowed(name, value)) {
-        // Names reach here in lower case; the message spells them as HTTP documents them.
-        const shown = name.replace(/(^|-)([a-z])/g, (_, dash: string, letter: string) => dash + letter.toUpperCase());
+    if (!allowed(name, value) || INVALID_HEADER_VALUE.test(String(value))) {
+        const shown = name
+            .toLowerCase()
+            .replace(/(^|-)([a-z])/g, (_, dash: string, letter: string) => dash + letter.toUpperCase());
         throw new FishAudioError({ message: `The ${shown} header has a value that HTTP does not allow.` });
     }
     return value;
