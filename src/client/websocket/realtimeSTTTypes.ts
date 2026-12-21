@@ -353,7 +353,7 @@ export interface RealtimeSTTEagerEndOfTurnEvent {
     turn_index: number;
     /** Exactly what `committed` will say unless `turn_resumed` follows. */
     text: string;
-    /** With `results.speaker_turns: true` and `diarize` not `false`: as `committed` will give it, without `start` and `end`. */
+    /** With `results.speaker_turns: true` and `diarize` not `false`: as `committed` will give it, without `start` and `end`, unless `turn_resumed` follows. */
     speaker_turns?: RealtimeSTTEagerSpeakerTurn[];
     language?: string;
     language_code?: string;

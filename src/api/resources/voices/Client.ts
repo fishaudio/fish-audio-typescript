@@ -16,6 +16,24 @@ import { HttpClient } from "../../../http/HttpClient.js";
 import type { HttpClientOptions, UploadPart } from "../../../http/types.js";
 import { sendWrite } from "../sendWrite.js";
 
+/**
+ * The fields of `ModelListRequest` that `voices.search()` sends. Typed with every key of the request, so a field added
+ * to `ModelListRequest` and left out here fails to compile.
+ */
+const SEARCH_FIELDS: { readonly [K in keyof Required<ModelListRequest>]: true } = {
+    page_size: true,
+    page_number: true,
+    title: true,
+    tag: true,
+    self: true,
+    author_id: true,
+    language: true,
+    title_language: true,
+    licensed: true,
+    source: true,
+    sort_by: true,
+};
+
 export declare namespace Voices {
     export interface Options {
         environment?: core.Supplier<environments.FishAudioEnvironment | string>;
@@ -101,9 +119,12 @@ export class Voices {
         request: ModelListRequest = {},
         requestOptions?: Voices.RequestOptions,
     ): core.HttpResponsePromise<ModelListResponse> {
+        // Only the documented fields go into the URL, in the caller's order as before; other query parameters go in
+        // `requestOptions.queryParams`.
+        const query = Object.fromEntries(Object.entries(request ?? {}).filter(([name]) => Object.hasOwn(SEARCH_FIELDS, name)));
         return core.HttpResponsePromise.fromPromise(
             this._http
-                .request<ModelListResponse>({ method: "GET", path: "/model", query: { ...request }, retry: "read", relativeBaseUrl: true }, requestOptions)
+                .request<ModelListResponse>({ method: "GET", path: "/model", query, retry: "read", relativeBaseUrl: true }, requestOptions)
                 .withRawResponse(),
         );
     }
