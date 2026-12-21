@@ -5,6 +5,10 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ## [Unreleased]
 
+### Fixes
+
+- **Realtime connections check their headers before connecting, and never quote an API key.** `textToSpeech.convertRealtime()`, `speechToText.convertRealtime()` and `duplex.converse()` used to pass headers straight to the WebSocket handshake, so a key put where a header name goes (such as `{ "Bearer sk-...": "x" }`) came back in the error message (`Header name must be a valid HTTP token ["Bearer sk-..."]`), and an `apiKey` read from a file with its line break failed with a raw `TypeError`. Now a bad header gives the same `FishAudioError` message as on HTTP requests (`A header name is not allowed by HTTP.`, `The Authorization header has a value that HTTP does not allow.`), as a `RealtimeSTTError` or `DuplexError` on those streams, and nothing is sent. Spaces, tabs and line breaks at either end of a header value are dropped, as `fetch` does on HTTP requests, so that `apiKey` now works on realtime connections too. On HTTP requests, a header value with a control character such as `0x7f` now throws `FishAudioError` before sending, instead of failing as a `FishAudioConnectionError`. No type or signature changed. ([#130](https://github.com/fishaudio/fish-audio-typescript/pull/130))
+
 ## [0.19.0] - 2026-12-21
 
 ### Added

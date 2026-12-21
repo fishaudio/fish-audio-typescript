@@ -368,11 +368,12 @@ export abstract class RealtimeSession<E> {
         try {
             // Checked before `new WebSocket`: Node's error for a bad header name
             // quotes the name, which may hold a misplaced API key.
+            const headers: Record<string, string> = {};
             for (const [name, value] of Object.entries(params.headers)) {
-                checkedHeader(name, value);
+                headers[name] = checkedHeader(name, value);
             }
             // Throws at once for a malformed URL.
-            websocket = new WebSocket(params.url, { headers: params.headers });
+            websocket = new WebSocket(params.url, { headers });
         } catch (error) {
             const cause = toError(error);
             if (error instanceof FishAudioError) {

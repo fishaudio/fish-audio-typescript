@@ -4,17 +4,25 @@ import type { Operation } from "./types.js";
 /** Characters forbidden in HTTP header field values (RFC 9110 §5.5 / `node:http`). */
 const INVALID_HEADER_VALUE = /[^\t\x20-\x7e\x80-\xff]/;
 
+/** Spaces, tabs and line breaks at either end, which `fetch` drops from a header value. */
+const EDGE_WHITESPACE = /^[\t\n\r ]+|[\t\n\r ]+$/g;
+
 /**
+ * The value as it is sent: without the whitespace `fetch` drops at either end,
+ * so that a key read from a file with its line break works on WebSocket
+ * connections as it does on HTTP requests.
+ *
  * Checked here because the errors of `fetch` and `ws` (`node:http`) quote the
  * header, which may hold the API key, and `Headers` alone allows control
- * characters such as `0x7f` and edge line breaks. A bad name is not named
- * either: it may be a key put in its place.
+ * characters such as `0x7f`. A bad name is not named either: it may be a key
+ * put in its place.
  */
 export function checkedHeader(name: string, value: string): string {
     if (!allowed(name, "")) {
         throw new FishAudioError({ message: "A header name is not allowed by HTTP." });
     }
-    if (!allowed(name, value) || INVALID_HEADER_VALUE.test(String(value))) {
+    value = String(value).replace(EDGE_WHITESPACE, "");
+    if (!allowed(name, value) || INVALID_HEADER_VALUE.test(value)) {
         const shown = name
             .toLowerCase()
             .replace(/(^|-)([a-z])/g, (_, dash: string, letter: string) => dash + letter.toUpperCase());

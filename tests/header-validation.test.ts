@@ -139,9 +139,9 @@ const HTTP_CALLS: readonly [string, (client: FishAudioClient, headers?: HeaderMa
 ];
 
 describe("HTTP header validation", () => {
-    it.each(HTTP_CALLS)("%s refuses control characters and edge line breaks in apiKey before sending", async (_name, call) => {
+    it.each(HTTP_CALLS)("%s refuses control characters in apiKey before sending", async (_name, call) => {
         const server = await startHttpServer();
-        for (const apiKey of [`${SECRET}\x7f`, `${SECRET}\x01`, `${SECRET}\x1f`, `${SECRET}\n`, `\r\n${SECRET}`]) {
+        for (const apiKey of [`${SECRET}\x7f`, `${SECRET}\x01`, `${SECRET}\x1f`, `${SECRET}\nx`, `\r\n${SECRET}`]) {
             const client = new FishAudioClient({ apiKey, baseUrl: server.url, maxRetries: 2 });
             const error = await catchError(call(client));
             expectHttpInputError(error, "The Authorization header has a value that HTTP does not allow.", SECRET);
@@ -149,10 +149,10 @@ describe("HTTP header validation", () => {
         expect(server.headers).toHaveLength(0);
     });
 
-    it.each(HTTP_CALLS)("%s refuses control characters and edge line breaks in custom headers before sending", async (_name, call) => {
+    it.each(HTTP_CALLS)("%s refuses control characters in custom headers before sending", async (_name, call) => {
         const server = await startHttpServer();
         const client = new FishAudioClient({ apiKey: "valid-key", baseUrl: server.url, maxRetries: 2 });
-        for (const value of ["a\x7fb", "a\x01b", "a\x1fb", "a\n", "\na", "a\r"]) {
+        for (const value of ["a\x7fb", "a\x01b", "a\x1fb", "a\nb", "a\rb"]) {
             const error = await catchError(call(client, { "X-Test": value }));
             expectHttpInputError(error, "The X-Test header has a value that HTTP does not allow.");
         }
@@ -165,6 +165,13 @@ describe("HTTP header validation", () => {
         const error = await catchError(client.voices.get("v1", { headers: { "X-CUSTOM": "a\x7fb" } }));
         expectHttpInputError(error, "The X-Custom header has a value that HTTP does not allow.");
         expect(server.headers).toHaveLength(0);
+    });
+
+    it("sends an apiKey with a trailing line break without it, as fetch does", async () => {
+        const server = await startHttpServer();
+        const client = new FishAudioClient({ apiKey: `${SECRET}\r\n`, baseUrl: server.url });
+        await client.voices.get("v1");
+        expect(server.headers[0]?.authorization).toBe(`Bearer ${SECRET}`);
     });
 
     it("still allows tabs and spaces in header values", async () => {
@@ -264,7 +271,7 @@ describe.each(WS_TARGETS)("$name WebSocket handshake header validation", (target
     });
 
     it.each([
-        ["trailing LF", `${SECRET}\n`],
+        ["embedded LF", `${SECRET}\nx`],
         ["embedded CRLF", `${SECRET}\r\nx`],
         ["DEL 0x7f", `${SECRET}\x7f`],
         ["NUL 0x00", `${SECRET}\x00`],
@@ -280,14 +287,14 @@ describe.each(WS_TARGETS)("$name WebSocket handshake header validation", (target
     it("refuses an invalid per-call Authorization header without leaking it", async () => {
         const server = await startWsServer();
         const client = new FishAudioClient({ apiKey: "valid-key", baseUrl: server.url });
-        const error = await catchError(target.open(client, { headers: { authorization: `Bearer ${TOKEN}\n` } }));
+        const error = await catchError(target.open(client, { headers: { authorization: `Bearer ${TOKEN}\x7f` } }));
         target.expectError(error, "The Authorization header has a value that HTTP does not allow.", TOKEN);
         expect(server.connections).toHaveLength(0);
     });
 
     it("allows a valid per-call Authorization header to override an invalid client apiKey", async () => {
         const server = await startWsServer();
-        const client = new FishAudioClient({ apiKey: `${SECRET}\n`, baseUrl: server.url });
+        const client = new FishAudioClient({ apiKey: `${SECRET}\x7f`, baseUrl: server.url });
         await target.open(client, { headers: { Authorization: "Bearer valid-call-key" } });
         const connection: FakeConnection = await server.connection(0);
         expect(connection.headerValues("authorization")).toEqual(["Bearer valid-call-key"]);
@@ -296,7 +303,7 @@ describe.each(WS_TARGETS)("$name WebSocket handshake header validation", (target
     it.each([
         ["X-Test", "a\r\nb", "The X-Test header has a value that HTTP does not allow."],
         ["X-TEST", "a\x7fb", "The X-Test header has a value that HTTP does not allow."],
-        ["X-Test", "a\n", "The X-Test header has a value that HTTP does not allow."],
+        ["X-Test", "a\nb", "The X-Test header has a value that HTTP does not allow."],
         ["User-Agent", "my-app\r\nX-Injected: 1", "The User-Agent header has a value that HTTP does not allow."],
     ])("refuses an invalid %s header value", async (name, value, message) => {
         const server = await startWsServer();
@@ -304,6 +311,15 @@ describe.each(WS_TARGETS)("$name WebSocket handshake header validation", (target
         const error = await catchError(target.open(client, { headers: { [name]: value } }));
         target.expectError(error, message);
         expect(server.connections).toHaveLength(0);
+    });
+
+    it("sends an apiKey with a trailing line break without it, as HTTP requests do", async () => {
+        const server = await startWsServer();
+        const client = new FishAudioClient({ apiKey: `${SECRET}\n`, baseUrl: server.url });
+        await target.open(client, { headers: { "X-Test": " a " } });
+        const connection: FakeConnection = await server.connection(0);
+        expect(connection.headerValues("authorization")).toEqual([`Bearer ${SECRET}`]);
+        expect(connection.headerValues("x-test")).toEqual(["a"]);
     });
 
     it("still allows a tab in a header value", async () => {
@@ -317,8 +333,8 @@ describe.each(WS_TARGETS)("$name WebSocket handshake header validation", (target
 
 describe("WebSocket model header validation", () => {
     it.each([
-        ["TTS", WS_TARGETS[0]!, "s3-pro\n"],
-        ["STT", WS_TARGETS[1]!, "transcribe-stream-2\n"],
+        ["TTS", WS_TARGETS[0]!, "s3-pro\nx"],
+        ["STT", WS_TARGETS[1]!, "transcribe-stream-2\nx"],
     ] as const)("%s refuses a model header with a line break", async (_name, target, model) => {
         const server = await startWsServer();
         const client = new FishAudioClient({ apiKey: "valid-key", baseUrl: server.url });

@@ -140,7 +140,7 @@ export class TextToSpeechWebSocket extends TextToSpeech {
                 }),
             );
             for (const [name, value] of Object.entries(headers)) {
-                checkedHeader(name, value);
+                headers[name] = checkedHeader(name, value);
             }
             return { uri, headers };
         };
