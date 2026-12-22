@@ -445,6 +445,16 @@ describe("the trace id and the error code", () => {
         expect(error.traceId).toBe("trace-1");
     });
 
+    it.each([
+        ["a trailing space", "trace-1 ", "invalid_api_key "],
+        ["a trailing tab", "trace-1\t", "invalid_api_key\t"],
+        ["spaces and tabs on both sides", " \ttrace-1 \t", "\t invalid_api_key\t "],
+    ])("a trace id and code header with %s are read without it, as Python and Go do", async (_name, traceId, code) => {
+        const fish = await serve(answerWith(401, {}, { "X-Fish-Trace-Id": traceId, "X-Fish-Error-Code": code }));
+        const error = await failure(fish.voices.get("abc", NO_RETRY));
+        expect([error.traceId, error.errorCode]).toEqual(["trace-1", "invalid_api_key"]);
+    });
+
     it("a JSON body labelled text keeps its body, message and reason as they were", async () => {
         const fish = await serve(answerWith(403, { reason: "a_reason", message: "m" }, { "Content-Type": "text/plain" }));
         const error = await failure(fish.voices.get("abc", NO_RETRY));
