@@ -5,15 +5,21 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-22
+
 ### Added
 
-- **Live transcription can change the expected language during the session.** `configure({ language_hints: ["ja"] })` sets the language hint on `transcribe-stream-2` for the turns that open after the `configured` event, and `language_hints: []` clears it and returns to automatic detection.
-- **Text to speech with word timestamps.** `textToSpeech.convertWithTimestamps(request, backend?, requestOptions?)` returns the audio with the time each word is spoken (`{ audio, segments, duration }`, times in seconds from the start of the audio, also for long text generated in several chunks); `textToSpeech.streamWithTimestamps()` gives a `TTSTimestampStream` to iterate with `for await`, with the audio of each event as it arrives and `stream.segments`, the timings so far. Both call `POST /v1/tts/stream/with-timestamp`, take the same arguments as `convert()`, and work in Node.js and browsers. Leaving the loop, `stream.close()` or `abortSignal` closes the connection, and no more events arrive after it. A failure after the response headers throws the new `TTSStreamError` (a `FishAudioError`) with `kind` `"server_error"`, `"malformed_event"`, `"incomplete"` or `"closed"` and the headers in `rawResponse`; a lost connection throws `FishAudioConnectionError`, with `rawResponse` too. An answer that is not an event stream throws `FishAudioError`. Both are sent again after 408, 429 and 5xx, as `convert()` is, which can bill a synthesis twice; `maxRetries: 0` sends once. New: `TTSStreamError`, and the types `TTSStreamErrorKind`, `TTSTimestampStream`, `TTSTimestampEvent`, `TTSTimestampResult`, `TTSTimestampSegment`, `TTSAlignment`.
+- **Live transcription can change the expected language during the session.** `configure({ language_hints: ["ja"] })` sets the language hint on `transcribe-stream-2` for the turns that open after the `configured` event, and `language_hints: []` clears it and returns to automatic detection. ([#133](https://github.com/fishaudio/fish-audio-typescript/pull/133))
+- **Text to speech with word timestamps.** `textToSpeech.convertWithTimestamps(request, backend?, requestOptions?)` returns the audio with the time each word is spoken (`{ audio, segments, duration }`, times in seconds from the start of the audio, also for long text generated in several chunks); `textToSpeech.streamWithTimestamps()` gives a `TTSTimestampStream` to iterate with `for await`, with the audio of each event as it arrives and `stream.segments`, the timings so far. Both call `POST /v1/tts/stream/with-timestamp`, take the same arguments as `convert()`, and work in Node.js and browsers. Leaving the loop, `stream.close()` or `abortSignal` closes the connection, and no more events arrive after it. A failure after the response headers throws the new `TTSStreamError` (a `FishAudioError`) with `kind` `"server_error"`, `"malformed_event"`, `"incomplete"` or `"closed"` and the headers in `rawResponse`; a lost connection throws `FishAudioConnectionError`, with `rawResponse` too. An answer that is not an event stream throws `FishAudioError`. Both are sent again after 408, 429 and 5xx, as `convert()` is, which can bill a synthesis twice; `maxRetries: 0` sends once. New: `TTSStreamError`, and the types `TTSStreamErrorKind`, `TTSTimestampStream`, `TTSTimestampEvent`, `TTSTimestampResult`, `TTSTimestampSegment`, `TTSAlignment`. ([#135](https://github.com/fishaudio/fish-audio-typescript/pull/135))
 
 ### Fixes
 
 - **Realtime connections check headers before opening.** Before opening a realtime connection (`textToSpeech.convertRealtime()`, `speechToText.convertRealtime()`, `duplex.converse()`), the SDK checks the custom header names and string values it is about to send, after its usual handling of its own headers such as `User-Agent`. A name that is not a valid HTTP token or a string value with a character HTTP does not allow fails with an SDK error that does not repeat the name or value, and no connection is opened. Leading and trailing spaces, tabs and line breaks in string values are removed, as on HTTP calls; a value consisting only of spaces and tabs is sent as given. ([#130](https://github.com/fishaudio/fish-audio-typescript/pull/130))
 - **A realtime connection that Node refuses as its request is sent no longer ends the process.** With a header such as `Trailer`, the call failed and, once the server closed the connection that had been started, an unhandled `socket hang up` error ended the process even when the failure was caught. Now that connection is closed and only the call fails. ([#130](https://github.com/fishaudio/fish-audio-typescript/pull/130))
+
+### Upgrade notes
+
+- **Existing types have new members, which can clash with members of your own of the same name.** `RealtimeSTTConfigureRequest` gained the optional field `language_hints` ([#133](https://github.com/fishaudio/fish-audio-typescript/pull/133)); the `textToSpeech` client gained `convertWithTimestamps()` and `streamWithTimestamps()` ([#135](https://github.com/fishaudio/fish-audio-typescript/pull/135)). A type or class of yours that extends one of them with one of the new names and an incompatible type no longer compiles: rename your member.
 
 ## [0.19.0] - 2026-12-21
 
@@ -442,6 +448,7 @@ All for `user.get_package()`, `user.get_api_credit()`, `voices.get()` and `voice
 
 - Default TTS model `s2-pro` in the source; the package published to npm sends `s1`.
 
+[0.20.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.17.1...v0.18.0
 [0.17.1]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.17.0...v0.17.1
