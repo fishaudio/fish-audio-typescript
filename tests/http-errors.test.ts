@@ -368,6 +368,37 @@ describe("retries", () => {
         expect(requests).toBe(2);
         expect(Date.now() - started).toBeGreaterThanOrEqual(950);
     });
+
+    it.each([
+        ["a header of 400 digits, with a wait in the body", "9".repeat(400), '{"retry_after":0}', 0],
+        ["a header of 400 digits alone", "9".repeat(400), "{}", undefined],
+        ["1e999 in the body", undefined, '{"retry_after":1e999}', undefined],
+    ])("a wait too large for a number is ignored, and the read is sent again: %s", async (_name, header, body, expected) => {
+        let requests = 0;
+        let ok = false;
+        const fish = await serve((_request, response) => {
+            requests++;
+            response.writeHead(ok ? 200 : 503, { "Content-Type": "application/json", ...(header ? { "Retry-After": header } : {}) });
+            response.end(ok ? '{"_id":"abc"}' : body);
+            ok = true;
+        });
+        expect((await fish.voices.get("abc"))._id).toBe("abc");
+        expect(requests).toBe(2);
+        ok = false;
+        const error = await failure(fish.voices.get("abc", NO_RETRY));
+        expect(error.retryAfter).toBe(expected);
+    });
+
+    it("text to speech is sent again too after a Retry-After too large for a number", async () => {
+        let requests = 0;
+        const fish = await serve((_request, response) => {
+            requests++;
+            response.writeHead(requests === 1 ? 503 : 200, requests === 1 ? { "Retry-After": "9".repeat(400) } : { "Content-Type": "audio/mpeg" });
+            response.end(requests === 1 ? undefined : "audio");
+        });
+        await fish.textToSpeech.convert({ text: "hi" }, "s3-pro");
+        expect(requests).toBe(2);
+    });
 });
 
 /** Answers with a JSON body and only the given headers. */

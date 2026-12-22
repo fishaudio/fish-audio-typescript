@@ -41,7 +41,7 @@ function readFields(body: unknown, headers: Pick<Headers, "get"> | undefined): P
         ...(typeof reason === "string" ? { reason } : {}),
         ...(typeof errorCode === "string" && errorCode !== "" ? { errorCode } : {}),
         ...(Array.isArray(errors) ? { errors } : {}),
-        ...(typeof retryAfter === "number" && retryAfter >= 0 ? { retryAfter } : {}),
+        ...(typeof retryAfter === "number" && Number.isFinite(retryAfter) && retryAfter >= 0 ? { retryAfter } : {}),
         ...(typeof requestId === "string" ? { requestId } : {}),
     };
 }
@@ -50,7 +50,8 @@ function readFields(body: unknown, headers: Pick<Headers, "get"> | undefined): P
 export function retryAfterSeconds(value: string | null | undefined): number | undefined {
     const text = value?.trim() ?? "";
     if (/^\d+(\.\d+)?$/.test(text)) {
-        return Number(text);
+        const seconds = Number(text);
+        return Number.isFinite(seconds) ? seconds : undefined; // hundreds of digits are Infinity: not a wait
     }
     // `Date.parse` alone reads "-1" as a day in 2001. An HTTP date is in GMT, also
     // the asctime form, which does not say so (`Wed Dec  9 07:31:53 2026`);
