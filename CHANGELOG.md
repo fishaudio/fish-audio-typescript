@@ -19,7 +19,7 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ### Upgrade notes
 
-- **An answer without a class of its own is now an `APIError`, not a plain `FishAudioError`.** This is a status outside the table in the guide (such as 415), a redirect the SDK does not follow, a success whose body is not what the call returns, and a realtime connection refused with a status below 400. `instanceof FishAudioError` still matches; only code that compares `err.name` with `"Error"` or `err.constructor` with `FishAudioError` sees the change: the name is `"APIError"`.
+- **An answer without a class of its own is now an `APIError`, not a plain `FishAudioError`.** This is a status outside the table in the guide (such as 415), a redirect the SDK does not follow, a success whose body is not what the call returns, and a realtime connection refused with a status below 400. `instanceof FishAudioError` still matches; what changes is `err.constructor` and `err.name`, which is `"APIError"` where it was `"Error"`, also at the start of `String(err)` and of the stack in your logs.
 - **`FishAudioError` has the new optional fields `traceId` and `errorCode`, and `statusCode` is a `number` on the status classes.** A subclass of yours that already has a `traceId` or `errorCode` can clash with them: a field of another type or a getter no longer compiles, and a getter without a setter throws when the SDK's constructor sets the field. Rename yours, or drop it.
 
 ## [0.19.0] - 2026-12-21
