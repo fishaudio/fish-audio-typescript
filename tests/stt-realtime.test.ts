@@ -487,6 +487,55 @@ describe("realtime STT session", () => {
         });
     });
 
+    it("configure() sends language_hints, [] included, and the configured event shows the hint in effect", async () => {
+        // Answers as the API does: "ja-JP" is normalized to "ja", an unsupported code is
+        // refused and the hint stays, [] clears it and the echo then has no language_hints.
+        const server = await serve(async (connection) => {
+            await connection.start();
+            let hints: string[] | undefined;
+            for (let i = 0; i < 3; i++) {
+                const sent = (await connection.until("configure")).language_hints as string[];
+                const ok = !sent.includes("zz");
+                if (ok) hints = sent.length > 0 ? sent.map((hint) => hint.split("-")[0]!) : undefined;
+                connection.send({
+                    type: "configured",
+                    ok,
+                    config: hints ? { language_hints: hints } : {},
+                    ...(ok ? {} : { message: 'unsupported language_hints value "zz"' }),
+                });
+            }
+            await connection.until("keepalive");
+            connection.done();
+        });
+        const stream = transcribe(server, silentMicrophone());
+
+        expect((await stream.next()).value.type).toBe("session_started");
+        const configured = [];
+        for (const language_hints of [["ja-JP"], ["zz"], []]) {
+            await stream.configure({ language_hints });
+            configured.push((await stream.next()).value);
+        }
+        await stream.keepalive();
+        await collect(stream);
+
+        expect(configured).toEqual([
+            { type: "configured", seq: expect.any(Number), ok: true, config: { language_hints: ["ja"] } },
+            {
+                type: "configured",
+                seq: expect.any(Number),
+                ok: false,
+                config: { language_hints: ["ja"] },
+                message: 'unsupported language_hints value "zz"',
+            },
+            { type: "configured", seq: expect.any(Number), ok: true, config: {} },
+        ]);
+        expect(server.connections[0]!.received.slice(1, 4)).toEqual([
+            { type: "configure", language_hints: ["ja-JP"] },
+            { type: "configure", language_hints: ["zz"] },
+            { type: "configure", language_hints: [] },
+        ]);
+    });
+
     it("control messages in the audio stream keep their position", async () => {
         const server = await serve(async (connection) => {
             await connection.start();

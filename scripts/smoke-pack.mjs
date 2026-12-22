@@ -49,6 +49,7 @@ export async function main(): Promise<void> {
     const transcript = await client.speechToText.convert({ audio: new File([], "audio.wav") });
     const requestId: string | undefined = transcript.request_id;
     const stream = client.speechToText.convertRealtime({ diarize: false }, [new Uint8Array(1280)]);
+    await stream.configure({ language_hints: ["ja"] });
     try {
         for await (const event of stream) {
             const typed: RealtimeSTTEvent = event;
