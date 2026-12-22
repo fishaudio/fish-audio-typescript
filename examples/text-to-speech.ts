@@ -74,11 +74,11 @@ async function main() {
 }
 
 main().catch((err: unknown) => {
-    // Log the message, status and request id only: the whole error object can
+    // Log the message, status and trace id only: the whole error object can
     // include the response headers (cookies among them) and the body.
     const status = err instanceof FishAudioError ? err.statusCode : undefined;
-    const requestId = err instanceof FishAudioError ? err.requestId : undefined;
-    const details = [status && `status ${status}`, requestId && `request id ${requestId}`].filter(Boolean);
+    const traceId = err instanceof FishAudioError ? err.traceId : undefined;
+    const details = [status && `status ${status}`, traceId && `trace id ${traceId}`].filter(Boolean);
     console.error("Text to speech failed:", err instanceof Error ? err.message : String(err), details.length ? `(${details.join(", ")})` : "");
     process.exit(1);
 });

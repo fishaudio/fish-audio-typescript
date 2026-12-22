@@ -7,8 +7,13 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ### Added
 
+- **`ASRSegment`, the type of `STTResponse.segments`, is exported**, so `import type { ASRSegment } from "fish-audio"` compiles.
 - **`APIError` catches any error the API answered with.** The class of each status (`BadRequestError`, `UnauthorizedError`, `NotFoundError`, ...) now extends the new `APIError`, which extends `FishAudioError`, so `err instanceof APIError` tells an answer of the API from a failed connection or a timeout, and its `statusCode` is always a number. Code that catches the existing classes or `FishAudioError` works as before.
 - **Errors carry the trace id, and an `APIError` the error code.** `err.traceId` is the `x-fish-trace-id` header, on every error that has a `rawResponse` with one. `err.errorCode` is the API's machine-readable code of an error response, such as `invalid_api_key` or `invalid_audio`: the `x-fish-error-code` header, else the body's `reason`, else its `code`. Both are set only when the API sent one that is a short plain token; `reason` and `rawResponse.headers` have the values as sent.
+
+### Changed
+
+- **The doc comment of `textToSpeech.convert()`, the guide and the text-to-speech example name `x-fish-trace-id` (`err.traceId`) as the id to keep for support**, in place of `x-request-id` (`err.requestId`), which `/v1/tts` does not send. Doc and example text only.
 
 ### Fixes
 

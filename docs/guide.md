@@ -1074,12 +1074,12 @@ An HTTP request answered with 408, 429 or 5xx is retried twice before the error 
 
 Not every error is a `FishAudioError`. An invalid argument the SDK checks itself, such as a `keyterms` that is not an array, throws a plain `TypeError` before any request.
 
-The audio stream that `textToSpeech.convert()` returns is the response body itself, handed over when the response headers arrive. A break while you read it is the runtime's own error, as in 0.13.1: a `TypeError` with the message `terminated` when the connection is lost, and your `abortSignal`'s reason when it aborts: a `DOMException` named `AbortError` for `controller.abort()`, `TimeoutError` for `AbortSignal.timeout()`. Cancel the stream, or abort, to stop it and free the connection. To keep the request id for such a break, take it with the headers:
+The audio stream that `textToSpeech.convert()` returns is the response body itself, handed over when the response headers arrive. A break while you read it is the runtime's own error, as in 0.13.1: a `TypeError` with the message `terminated` when the connection is lost, and your `abortSignal`'s reason when it aborts: a `DOMException` named `AbortError` for `controller.abort()`, `TimeoutError` for `AbortSignal.timeout()`. Cancel the stream, or abort, to stop it and free the connection. To keep the trace id for such a break, take it with the headers:
 
 ```ts
 const { data: audio, rawResponse } = await fishAudio.textToSpeech.convert({ text: "Hello" }).withRawResponse();
-const requestId = rawResponse.headers.get("x-request-id");
-for await (const chunk of audio) process.stdout.write(chunk); // a break here throws; log requestId with it
+const traceId = rawResponse.headers.get("x-fish-trace-id");
+for await (const chunk of audio) process.stdout.write(chunk); // a break here throws; log traceId with it
 ```
 
 `instanceof` does not hold between the package's CommonJS and ES module builds: an error thrown by one build (for example through a CommonJS dependency) is not an instance of the class imported from the other. `statusCode` is the check that works across that boundary.
