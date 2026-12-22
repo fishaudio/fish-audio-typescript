@@ -8,16 +8,16 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 ### Added
 
 - **`APIError` catches any error the API answered with.** The class of each status (`BadRequestError`, `UnauthorizedError`, `NotFoundError`, ...) now extends the new `APIError`, which extends `FishAudioError`, so `err instanceof APIError` tells an answer of the API from a failed connection or a timeout, and its `statusCode` is always a number. Code that catches the existing classes or `FishAudioError` works as before.
-- **Errors carry the trace id, and an `APIError` the error code.** `err.traceId` is the `x-fish-trace-id` header, on every error that has a `rawResponse` with one. `err.errorCode` is the API's machine-readable code of an error response, such as `invalid_api_key` or `invalid_audio`: the `x-fish-error-code` header, else the body's `reason`, else its `code`. `errorCode` too is set only when the API sent one.
+- **Errors carry the trace id, and an `APIError` the error code.** `err.traceId` is the `x-fish-trace-id` header, on every error that has a `rawResponse` with one. `err.errorCode` is the API's machine-readable code of an error response, such as `invalid_api_key` or `invalid_audio`: the `x-fish-error-code` header, else the body's `reason`, else its `code`. Both are set only when the API sent one that is a short plain token, so they are safe to log; `reason` and `rawResponse.headers` have the values as sent.
 
 ### Fixes
 
-- **A `Retry-After` too large for a number is ignored.** A header of hundreds of digits, or a `retry_after` such as `1e999` in the body, set `err.retryAfter` to `Infinity`, and the SDK did not send the request again. It now uses the body's wait where the call reads it, else its usual backoff, and `err.retryAfter` is the body's wait or not set.
+- **A `Retry-After` too large for a number is ignored.** A `Retry-After` or `X-RateLimit-Reset` header of hundreds of digits, or a `retry_after` such as `1e999` in the body, set `err.retryAfter` to `Infinity`, and the SDK did not send the request again. It now uses the body's wait where the call reads it, else its usual backoff, and `err.retryAfter` is the body's wait or not set.
 
 ### Upgrade notes
 
 - **An answer without a class of its own is now an `APIError`, not a plain `FishAudioError`.** This is a status outside the table in the guide (such as 415), a redirect the SDK does not follow, a success whose body is not what the call returns, and a realtime connection refused with a status below 400. `instanceof FishAudioError` still matches; what changes is `err.constructor` and `err.name`, which is `"APIError"` where it was `"Error"`, also at the start of `String(err)` and of the stack in your logs. `console.error(err)` in Node.js starts with `APIError:` where it was `FishAudioError:`.
-- **`FishAudioError` has the new optional fields `traceId` and `errorCode`, and `statusCode` is a `number` on the status classes.** A subclass of yours that already has a `traceId` or `errorCode` can clash with them: a field of another type or a getter no longer compiles, and a getter without a setter throws when the SDK's constructor sets the field. Rename yours, or drop it.
+- **`FishAudioError` has the new optional fields `traceId` and `errorCode`, and `statusCode` is a `number` on the status classes.** A subclass of yours that already has a `traceId` or `errorCode` can clash with them: a field of another type or a getter no longer compiles, and a getter without a setter throws when the SDK's constructor sets the field. Rename yours, or drop it. An object without a `statusCode`, such as `const fake: NotFoundError = new Error("x")` in a test, no longer compiles as one; build it with the class.
 
 ## [0.20.0] - 2026-12-22
 

@@ -18,6 +18,6 @@ export class APIError extends FishAudioError {
     constructor(statusCode: number, body?: unknown, rawResponse?: core.RawResponse, message?: string) {
         super({ message: message ?? httpErrorMessage(statusCode, body, rawResponse?.statusText) });
         this.name = "APIError";
-        withResponse(this, statusCode, body, rawResponse);
+        withResponse(this, statusCode, body, rawResponse, body);
     }
 }

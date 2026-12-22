@@ -6,7 +6,7 @@ import { APIError } from "../errors/APIError.js";
 import { FishAudioConnectionError } from "../errors/FishAudioConnectionError.js";
 import { FishAudioError } from "../errors/FishAudioError.js";
 import { FishAudioTimeoutError } from "../errors/FishAudioTimeoutError.js";
-import { hasBodyReason, retryAfterSeconds } from "../errors/httpErrorMessage.js";
+import { hasBodyReason, retryAfterSeconds, withResponse } from "../errors/httpErrorMessage.js";
 import { appendFormField, checkBodyFieldOptions, checkFormFields, setFormFields, type BodyFieldOptions } from "./extraFields.js";
 import { checkedHeader, fillPath } from "./guards.js";
 import { Page, PagePromise } from "./page.js";
@@ -250,10 +250,13 @@ export class HttpClient {
         const location = response.headers.get("location");
         if (response.status >= 300 && response.status < 400 && location !== null) {
             const message = `HTTP ${response.status}: ${endpoint(call.operation)} is redirected to ${shownLocation(location, response.url || requestUrl(call))}, which the SDK does not follow. Check baseUrl.`;
-            throw new APIError(response.status, errorBody(body, response.headers), rawResponse, message);
+            const shown = errorBody(body, response.headers);
+            throw withResponse(new APIError(response.status, shown, rawResponse, message), response.status, shown, rawResponse, codeBody(body, response.headers, shown));
         }
         if (!response.ok) {
-            const error = statusError(response.status, errorBody(body, response.headers), rawResponse, readError);
+            const shown = errorBody(body, response.headers);
+            const error = statusError(response.status, shown, rawResponse, readError);
+            withResponse(error, response.status, shown, rawResponse, codeBody(body, response.headers, shown));
             throw answered(call, withResetWait(withEndpoint(error, call.operation)));
         }
         return { rawResponse, body };
@@ -827,9 +830,7 @@ function parseJson(text: string): unknown {
  */
 function errorBody(body: ArrayBuffer, headers: Headers): unknown {
     const text = decode(body);
-    const type = headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase() ?? "";
-    const json = type === "" || type === "application/json" || type === "text/json" || type.endsWith("+json");
-    if (!json) {
+    if (!labelledJson(headers)) {
         return text;
     }
     if (text === "") {
@@ -837,6 +838,17 @@ function errorBody(body: ArrayBuffer, headers: Headers): unknown {
     }
     const data = parseJson(text);
     return data === undefined ? text : data;
+}
+
+/** Whether the body is labelled JSON, or not labelled. */
+function labelledJson(headers: Headers): boolean {
+    const type = headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+    return type === "" || type === "application/json" || type === "text/json" || type.endsWith("+json");
+}
+
+/** What the error code is looked for in: the body as JSON, whatever it is labelled. `shown` is its `errorBody`. */
+function codeBody(body: ArrayBuffer, headers: Headers, shown: unknown): unknown {
+    return labelledJson(headers) ? shown : parseJson(decode(body));
 }
 
 /** Whether `fetch` or `new URL()` refused the URL itself. */
@@ -960,13 +972,14 @@ function withResetWait(error: FishAudioError): FishAudioError {
 
 /**
  * Seconds until the time in `X-RateLimit-Reset` (Unix seconds), which a proxy
- * may send instead of `Retry-After`; `undefined` when it is missing or past.
+ * may send instead of `Retry-After`; `undefined` when it is missing, past or too
+ * large for a number.
  */
 function rateLimitReset(error: FishAudioError): number | undefined {
     const value = error.rawResponse?.headers?.get("x-ratelimit-reset");
     const reset = value != null && /^\d+(\.\d+)?$/.test(value.trim()) ? Number(value) : NaN;
     const seconds = reset - Date.now() / 1000;
-    return seconds > 0 ? seconds : undefined;
+    return seconds > 0 && Number.isFinite(seconds) ? seconds : undefined;
 }
 
 /** Waits, or throws as soon as the signal aborts. */

@@ -19,6 +19,7 @@ export class FishAudioError extends Error {
     /**
      * The API's machine-readable code for an error response, such as `invalid_api_key` or
      * `invalid_audio`: the `x-fish-error-code` header, else the body's `reason`, else its `code`.
+     * Only a short plain token (at most 64 letters, digits and `_.:-`) counts.
      * Set on an `APIError` only: an error after a success's headers, such as a `TTSStreamError`,
      * and an error on an open realtime connection have none.
      */
@@ -46,10 +47,21 @@ export class FishAudioError extends Error {
     }
 }
 
+// A response is untrusted text. Only a short plain token is a code or a trace id,
+// so both are safe to log as they are; anything else counts as not sent.
+const CODE = /^[A-Za-z0-9_.:-]{1,64}$/;
+const TRACE_ID = /^[!-~]{1,128}$/;
+
+/** `value` when it can be an error code, else `undefined`. */
+export function codeToken(value: unknown): string | undefined {
+    return typeof value === "string" && CODE.test(value) ? value : undefined;
+}
+
 /** The trace id in the response's headers. Never throws in place of the error. */
 export function traceIdOf(rawResponse: Pick<core.RawResponse, "headers"> | undefined): string | undefined {
     try {
-        return rawResponse?.headers.get("x-fish-trace-id") || undefined;
+        const value = rawResponse?.headers.get("x-fish-trace-id");
+        return typeof value === "string" && TRACE_ID.test(value) ? value : undefined;
     } catch {
         return undefined;
     }
@@ -58,7 +70,7 @@ export function traceIdOf(rawResponse: Pick<core.RawResponse, "headers"> | undef
 /** The error code in the headers. Never throws: the other fields of the error do not depend on it. */
 export function errorCodeHeader(headers: Pick<Headers, "get"> | undefined): string | undefined {
     try {
-        return headers?.get("x-fish-error-code") || undefined;
+        return codeToken(headers?.get("x-fish-error-code"));
     } catch {
         return undefined;
     }

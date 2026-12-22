@@ -37,7 +37,7 @@ export function handshakeError(url: string, response: IncomingMessage, body: unk
         type: "basic",
         url,
     };
-    // The message reads only a body received whole; `body` keeps what arrived.
+    // The message and the error code read only a body received whole; `body` keeps what arrived.
     const shown = complete ? body : undefined;
     const error =
         statusCode >= 400
@@ -48,7 +48,7 @@ export function handshakeError(url: string, response: IncomingMessage, body: unk
                   rawResponse,
                   `The realtime connection was refused. ${httpErrorMessage(statusCode, undefined, rawResponse.statusText)}`,
               );
-    return withResponse(error, statusCode, body, rawResponse);
+    return withResponse(error, statusCode, body, rawResponse, shown);
 }
 
 /** The handshake response in the shape HTTP calls report theirs. */

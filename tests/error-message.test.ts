@@ -700,6 +700,16 @@ describe("a refused realtime transcription handshake", () => {
         expect(error.body).toEqual(expected);
     });
 
+    it.each([
+        ["cut before its Content-Length", '{"reason":"a_reason"}', 90_000, undefined],
+        ["over 64 KiB", '{"reason":"a_reason"}'.padEnd(70_000), undefined, undefined],
+        ["whole", '{"reason":"a_reason"}', undefined, "a_reason"],
+    ])("gives the error code only of a body received whole: %s", async (_name, body, declared, code) => {
+        const error = await refused({ status: 403, reason: "Forbidden", headers: [], body, ...(declared === undefined ? {} : { declared }) });
+        expect(error.statusCode).toBe(403);
+        expect(error.errorCode).toBe(code);
+    });
+
     it("says the connection was refused for a 200 with no reason phrase, with the standard one", async () => {
         const error = await refused({ status: 200, reason: "", headers: [], body: "" });
         expect(error.message).toBe("The realtime connection was refused. HTTP 200: OK");

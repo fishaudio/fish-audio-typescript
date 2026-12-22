@@ -389,6 +389,19 @@ describe("retries", () => {
         expect(error.retryAfter).toBe(expected);
     });
 
+    it("nor does an X-RateLimit-Reset too large for a number next to it stop the resend", async () => {
+        const headers = { "Retry-After": "9".repeat(400), "X-RateLimit-Reset": "9".repeat(400) };
+        let requests = 0;
+        const fish = await serve((_request, response) => {
+            requests++;
+            response.writeHead(requests === 2 ? 200 : 503, { "Content-Type": "application/json", ...(requests === 2 ? {} : headers) });
+            response.end(requests === 2 ? '{"_id":"abc"}' : "{}");
+        });
+        expect((await fish.voices.get("abc"))._id).toBe("abc");
+        expect(requests).toBe(2);
+        expect((await failure(fish.voices.get("abc", NO_RETRY))).retryAfter).toBeUndefined();
+    });
+
     it("text to speech is sent again too after a Retry-After too large for a number", async () => {
         let requests = 0;
         const fish = await serve((_request, response) => {
@@ -418,11 +431,32 @@ describe("the trace id and the error code", () => {
         ["`reason` before `code`, as `reason` does", { reason: "a_reason", code: "a_code" }, {}, "a_reason"],
         ["`code` when `reason` is empty", { reason: "", code: "a_code" }, {}, "a_code"],
         ["the body when the header is empty", { code: "a_code" }, { "X-Fish-Error-Code": "" }, "a_code"],
+        ["`code` when `reason` is not a plain token", { reason: "denied\nBearer x", code: "a_code" }, {}, "a_code"],
+        ["not a lone surrogate", { reason: "\ud800" }, {}, undefined],
+        ["not a code with a line break after it", { code: "a_code\n" }, {}, undefined],
+        ["at most 64 characters", { code: "a".repeat(64) }, {}, "a".repeat(64)],
+        ["not longer", { code: "a".repeat(65) }, {}, undefined],
+        ["the body when the header is not a plain token", { code: "a_code" }, { "X-Fish-Error-Code": "two words" }, "a_code"],
+        ["the body when it is not labelled JSON", { reason: "a_reason" }, { "Content-Type": "text/plain" }, "a_reason"],
     ])("errorCode is %s", async (_name, body, headers, expected) => {
         const fish = await serve(answerWith(400, body, { "X-Fish-Trace-Id": "trace-1", ...headers }));
         const error = await failure(fish.voices.get("abc", NO_RETRY));
         expect(error.errorCode).toBe(expected);
         expect(error.traceId).toBe("trace-1");
+    });
+
+    it("a JSON body labelled text keeps its body, message and reason as they were", async () => {
+        const fish = await serve(answerWith(403, { reason: "a_reason", message: "m" }, { "Content-Type": "text/plain" }));
+        const error = await failure(fish.voices.get("abc", NO_RETRY));
+        expect([error.body, error.reason]).toEqual(['{"reason":"a_reason","message":"m"}', undefined]);
+        expect(error.message).toBe("HTTP 403: Forbidden on GET /model/{voice_id}");
+        expect(error.errorCode).toBe("a_reason");
+    });
+
+    it.each([["too long", "t".repeat(129)], ["sent twice", ["a", "b"]]])("a trace id or code header that is %s is not one", async (_name, value) => {
+        const fish = await serve(answerWith(400, {}, { "X-Fish-Trace-Id": value, "X-Fish-Error-Code": value } as never));
+        const error = await failure(fish.voices.get("abc", NO_RETRY));
+        expect("traceId" in error || "errorCode" in error).toBe(false);
     });
 
     it("neither is a field of an error whose response has none", async () => {

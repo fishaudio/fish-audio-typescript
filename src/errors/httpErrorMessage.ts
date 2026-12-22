@@ -1,17 +1,20 @@
 import type * as core from "../core/index.js";
-import { errorCodeHeader, traceIdOf, type FishAudioError } from "./FishAudioError.js";
+import { codeToken, errorCodeHeader, traceIdOf, type FishAudioError } from "./FishAudioError.js";
 
 /**
  * Sets the response fields of an error that was built with its final message
  * only, so the message is made once.
+ *
+ * @param codeBody - The parsed body the error code is looked for in: `body`, unless that was cut or is text the SDK did not parse.
  */
 export function withResponse<E extends FishAudioError>(
     error: E,
     statusCode: number,
     body: unknown,
     rawResponse: core.RawResponse | undefined,
+    codeBody: unknown,
 ): E {
-    return Object.assign(withRawResponse(error, rawResponse), { statusCode, body }, responseFields(body, rawResponse?.headers));
+    return Object.assign(withRawResponse(error, rawResponse), { statusCode, body }, responseFields(body, rawResponse?.headers, codeBody));
 }
 
 /** Sets the response an error belongs to, with its trace id. */
@@ -21,25 +24,24 @@ export function withRawResponse<E extends FishAudioError>(error: E, rawResponse:
 }
 
 /** The fields the response has, and no others. Like the message, it never throws in place of the error. */
-function responseFields(body: unknown, headers: Pick<Headers, "get"> | undefined): Partial<FishAudioError> {
+function responseFields(body: unknown, headers: Pick<Headers, "get"> | undefined, codeBody: unknown): Partial<FishAudioError> {
     try {
-        return readFields(body, headers);
+        return readFields(body, headers, codeBody);
     } catch {
         return {};
     }
 }
 
-function readFields(body: unknown, headers: Pick<Headers, "get"> | undefined): Partial<FishAudioError> {
-    const code = field(body, "code");
-    const reason = [field(body, "reason"), code].find((value) => typeof value === "string");
-    // `reason` stays as it is when empty, since what is sent again depends on it; the code skips it.
-    const errorCode = errorCodeHeader(headers) || reason || code;
+function readFields(body: unknown, headers: Pick<Headers, "get"> | undefined, codeBody: unknown): Partial<FishAudioError> {
+    // `reason` stays as sent, also when empty, since what is sent again depends on it.
+    const reason = [field(body, "reason"), field(body, "code")].find((value) => typeof value === "string");
+    const errorCode = errorCodeHeader(headers) ?? codeToken(field(codeBody, "reason")) ?? codeToken(field(codeBody, "code"));
     const errors = field(body, "errors");
     const retryAfter = retryAfterSeconds(headers?.get("retry-after")) ?? field(body, "retry_after");
     const requestId = headers?.get("x-request-id") ?? field(body, "request_id");
     return {
         ...(typeof reason === "string" ? { reason } : {}),
-        ...(typeof errorCode === "string" && errorCode !== "" ? { errorCode } : {}),
+        ...(errorCode !== undefined ? { errorCode } : {}),
         ...(Array.isArray(errors) ? { errors } : {}),
         ...(typeof retryAfter === "number" && Number.isFinite(retryAfter) && retryAfter >= 0 ? { retryAfter } : {}),
         ...(typeof requestId === "string" ? { requestId } : {}),
