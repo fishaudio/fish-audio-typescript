@@ -6,7 +6,6 @@ import { codeToken, errorCodeHeader, traceIdOf, type FishAudioError } from "./Fi
  * only, so the message is made once.
  *
  * @param codeBody - The parsed body the error code is looked for in: `body`, unless that was cut or is text the SDK did not parse.
- * @param read - `readBody(body)`, when the message was made from it.
  */
 export function withResponse<E extends FishAudioError>(
     error: E,
@@ -14,10 +13,9 @@ export function withResponse<E extends FishAudioError>(
     body: unknown,
     rawResponse: core.RawResponse | undefined,
     codeBody: unknown,
-    read: unknown = readBody(body),
 ): E {
-    const code = codeBody === body ? read : readBody(codeBody);
-    return Object.assign(withRawResponse(error, rawResponse), { statusCode, body }, responseFields(read, rawResponse?.headers, code));
+    const { fields } = readError(statusCode, body, codeBody, rawResponse, error.message);
+    return Object.assign(withRawResponse(error, rawResponse), { statusCode, body }, fields);
 }
 
 /** Sets the response an error belongs to, with its trace id. */
@@ -26,32 +24,79 @@ export function withRawResponse<E extends FishAudioError>(error: E, rawResponse:
     return Object.assign(error, { rawResponse, ...(traceId !== undefined ? { traceId } : {}) });
 }
 
-/** The fields the response has, and no others. Both bodies are from `readBody`, so reading them never throws. */
-function responseFields(body: unknown, headers: Pick<Headers, "get"> | undefined, codeBody: unknown): Partial<FishAudioError> {
-    const sentReason = field(body, "reason");
-    const sentCode = field(body, "code");
-    // `reason` stays as sent, also when empty, since what is sent again depends on it.
-    const reason = [sentReason, sentCode].find((value) => typeof value === "string");
-    const errorCode = errorCodeHeader(headers) ?? codeToken(field(codeBody, "reason")) ?? codeToken(field(codeBody, "code"));
-    const errors = field(body, "errors");
-    const retryAfter = retryAfterSeconds(headerOrNone(headers, "retry-after")) ?? field(body, "retry_after");
-    const requestId = headerOrNone(headers, "x-request-id") ?? field(body, "request_id");
+type ResponseFields = { -readonly [K in "reason" | "errorCode" | "errors" | "retryAfter" | "requestId"]?: FishAudioError[K] };
+
+/**
+ * The message of an error and the fields its response has, and no others. This
+ * is the one place an `APIError` reads its body, and it never throws: the body of an
+ * error a caller builds can do anything when it is read, such as revoke itself.
+ * Then the error keeps what was read before that, and always `message` and what
+ * is in the headers.
+ *
+ * @param codeBody - As in `withResponse`.
+ * @param message - The message, when it is not made from the status and the body.
+ */
+export function readError(
+    statusCode: number,
+    body: unknown,
+    codeBody: unknown,
+    rawResponse: core.RawResponse | undefined,
+    message: string | undefined,
+): { message: string; fields: ResponseFields } {
+    const fields = headerFields(rawResponse?.headers);
+    let shown = message;
+    try {
+        const read = readBody(body);
+        shown ??= httpErrorMessage(statusCode, read, rawResponse?.statusText);
+        addBodyFields(fields, read, codeBody === body ? read : readBody(codeBody));
+    } catch {
+        // What was read before stays.
+    }
+    return { message: shown ?? httpErrorMessage(statusCode, undefined), fields };
+}
+
+function headerFields(headers: Pick<Headers, "get"> | undefined): ResponseFields {
+    const errorCode = errorCodeHeader(headers);
+    const retryAfter = retryAfterSeconds(headerOrNone(headers, "retry-after"));
+    const requestId = headerOrNone(headers, "x-request-id");
     return {
-        ...(typeof reason === "string" ? { reason } : {}),
         ...(errorCode !== undefined ? { errorCode } : {}),
-        ...(isList(errors) ? { errors } : {}),
-        ...(typeof retryAfter === "number" && Number.isFinite(retryAfter) && retryAfter >= 0 ? { retryAfter } : {}),
-        ...(typeof requestId === "string" ? { requestId } : {}),
+        ...(retryAfter !== undefined ? { retryAfter } : {}),
+        ...(requestId !== undefined ? { requestId } : {}),
     };
+}
+
+/** Adds what the body has. A header that is there comes first. */
+function addBodyFields(fields: ResponseFields, body: unknown, codeBody: unknown): void {
+    // `reason` stays as sent, also when empty, since what is sent again depends on it.
+    const reason = [field(body, "reason"), field(body, "code")].find((value) => typeof value === "string");
+    if (typeof reason === "string") {
+        fields.reason = reason;
+    }
+    const errorCode = fields.errorCode ?? codeToken(field(codeBody, "reason")) ?? codeToken(field(codeBody, "code"));
+    if (errorCode !== undefined) {
+        fields.errorCode = errorCode;
+    }
+    const errors = field(body, "errors");
+    if (isList(errors)) {
+        fields.errors = errors;
+    }
+    const retryAfter = fields.retryAfter ?? field(body, "retry_after");
+    if (typeof retryAfter === "number" && Number.isFinite(retryAfter) && retryAfter >= 0) {
+        fields.retryAfter = retryAfter;
+    }
+    const requestId = fields.requestId ?? field(body, "request_id");
+    if (typeof requestId === "string") {
+        fields.requestId = requestId;
+    }
 }
 
 /**
  * The fields of a body an error reads, each read once, so that the message and
  * the error's fields agree. The body of an error a caller builds can have
- * getters or be a `Proxy`: a field whose read fails is absent, and nothing here
- * throws. A body that is not an object is returned as it is.
+ * getters or be a `Proxy`: a field whose read fails is absent. A body that is not an object is returned as it is.
  */
-export function readBody(body: unknown): unknown {
+function readBody(body: unknown): unknown {
     if (body == null || typeof body !== "object") {
         return body;
     }

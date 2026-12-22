@@ -1,6 +1,6 @@
 import type * as core from "../core/index.js";
 import { FishAudioError } from "./FishAudioError.js";
-import { httpErrorMessage, readBody, withResponse } from "./httpErrorMessage.js";
+import { readError, withRawResponse } from "./httpErrorMessage.js";
 
 /**
  * The API answered with an HTTP status the call cannot use: an error status,
@@ -16,9 +16,9 @@ export class APIError extends FishAudioError {
 
     /** @param message - Replaces the message made from the status and the body. */
     constructor(statusCode: number, body?: unknown, rawResponse?: core.RawResponse, message?: string) {
-        const read = readBody(body);
-        super({ message: message ?? httpErrorMessage(statusCode, read, rawResponse?.statusText) });
+        const read = readError(statusCode, body, body, rawResponse, message);
+        super({ message: read.message });
         this.name = "APIError";
-        withResponse(this, statusCode, body, rawResponse, body, read);
+        Object.assign(withRawResponse(this, rawResponse), { statusCode, body }, read.fields);
     }
 }
