@@ -459,22 +459,6 @@ describe("the trace id and the error code", () => {
         expect("traceId" in error || "errorCode" in error).toBe(false);
     });
 
-    it.each(["demo-secret", "x.demo-secret"])("the API key or the call's own credential is neither: %s", async (sent) => {
-        const fish = await serve(answerWith(400, { reason: sent, code: sent }, { "X-Fish-Trace-Id": sent, "X-Fish-Error-Code": sent }));
-        const asked = [{ apiKey: "demo-secret" }, { headers: { "api-key": "demo-secret" } }, { queryParams: { token: "demo-secret" } }];
-        for (const options of asked) {
-            const error = await failure(fish.voices.get("abc", { ...NO_RETRY, ...options }));
-            expect([error.traceId, error.errorCode, error.reason]).toEqual([undefined, undefined, sent]);
-        }
-        const other = await failure(fish.voices.get("abc", NO_RETRY));
-        expect([other.traceId, other.errorCode]).toEqual([sent, sent]);
-    });
-
-    it("a placeholder key does not hide the code of the refusal", async () => {
-        const fish = await serve(answerWith(401, {}, { "X-Fish-Error-Code": "invalid_api_key" }));
-        expect((await failure(fish.voices.get("abc", { ...NO_RETRY, apiKey: "key" }))).errorCode).toBe("invalid_api_key");
-    });
-
     it("an error built by hand reads each field of its body once, and one that throws costs no other", () => {
         const reads: string[] = [];
         const error = new NotFoundError({

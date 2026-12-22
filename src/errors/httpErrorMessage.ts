@@ -32,14 +32,14 @@ function responseFields(body: unknown, headers: Pick<Headers, "get"> | undefined
     const sentCode = field(body, "code");
     // `reason` stays as sent, also when empty, since what is sent again depends on it.
     const reason = [sentReason, sentCode].find((value) => typeof value === "string");
-    const errorCode = errorCodeHeader(headers) ?? codeToken(field(codeBody, "reason"), headers) ?? codeToken(field(codeBody, "code"), headers);
+    const errorCode = errorCodeHeader(headers) ?? codeToken(field(codeBody, "reason")) ?? codeToken(field(codeBody, "code"));
     const errors = field(body, "errors");
     const retryAfter = retryAfterSeconds(headerOrNone(headers, "retry-after")) ?? field(body, "retry_after");
     const requestId = headerOrNone(headers, "x-request-id") ?? field(body, "request_id");
     return {
         ...(typeof reason === "string" ? { reason } : {}),
         ...(errorCode !== undefined ? { errorCode } : {}),
-        ...(Array.isArray(errors) ? { errors } : {}),
+        ...(isList(errors) ? { errors } : {}),
         ...(typeof retryAfter === "number" && Number.isFinite(retryAfter) && retryAfter >= 0 ? { retryAfter } : {}),
         ...(typeof requestId === "string" ? { requestId } : {}),
     };
@@ -59,7 +59,7 @@ export function readBody(body: unknown): unknown {
         return body;
     }
     const read = readFields(body, ["message", "detail", "errors", "error", "reason", "code", "retry_after", "request_id"]);
-    if (read.detail != null && typeof read.detail === "object" && !Array.isArray(read.detail)) {
+    if (read.detail != null && typeof read.detail === "object" && !isList(read.detail)) {
         read.detail = readFields(read.detail, ["message", "code"]);
     }
     return read;
@@ -79,7 +79,8 @@ function readFields(data: object, keys: string[]): Record<string, unknown> {
     return read;
 }
 
-function isList(value: object): boolean {
+/** `Array.isArray`, and `false` for a `Proxy` that was revoked, also after its field was read. */
+function isList(value: unknown): value is any[] {
     try {
         return Array.isArray(value);
     } catch {
@@ -199,7 +200,7 @@ function stringAt(value: unknown): string {
 function validationEntries(data: object): string {
     const places = Array.isArray(data) ? [data] : [field(data, "message"), field(data, "detail"), field(data, "errors")];
     for (const place of places) {
-        if (Array.isArray(place)) {
+        if (isList(place)) {
             let line = "";
             try {
                 line = entriesLine(place);

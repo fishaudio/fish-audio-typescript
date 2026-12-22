@@ -873,6 +873,25 @@ describe("size and failures", () => {
         }
     });
 
+    it.each(["message", "detail", "errors", "error"])("a list in %s revoked while another field is read costs only itself", (name) => {
+        for (const later of ["code", "retry_after", "request_id"]) {
+            const { proxy, revoke } = Proxy.revocable([], {});
+            const { errors: _errors, ...rest } = body();
+            const hostile = Object.defineProperty({ ...rest, [name]: proxy }, later, {
+                enumerable: true,
+                get: () => {
+                    revoke();
+                    return (rest as Record<string, unknown>)[later];
+                },
+            });
+            for (const error of [new NotFoundError(hostile as never), new APIError(404, hostile)]) {
+                expect(error.message).toBe("HTTP 404: a_code");
+                expect([error.reason, error.errorCode, error.retryAfter, error.requestId]).toEqual(["a_reason", "a_reason", 15, "r"]);
+                expect("errors" in error).toBe(false);
+            }
+        }
+    });
+
     it.each(FIELDS)("a failed read of %s costs only that field", (name) => {
         const throwing = Object.defineProperty(body(), name, {
             enumerable: true,

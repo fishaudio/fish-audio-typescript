@@ -1,6 +1,4 @@
-import type { IncomingMessage } from "node:http";
 import WebSocket from "ws";
-import { noteCredentials } from "../../errors/sentCredentials.js";
 
 /**
  * `new WebSocket`, except that a socket whose request Node refuses as it is
@@ -12,10 +10,6 @@ export function openWebSocket(url: string, headers: Record<string, string>): Web
     return new WebSocket(url, {
         headers,
         finishRequest(request, websocket) {
-            // Before the listeners of `ws`, which hand the response on.
-            const note = (response: IncomingMessage) => noteCredentials(response, headers, url);
-            request.prependListener("upgrade", note);
-            request.prependListener("response", note);
             try {
                 request.end();
             } catch (error) {
