@@ -459,6 +459,41 @@ describe("the trace id and the error code", () => {
         expect("traceId" in error || "errorCode" in error).toBe(false);
     });
 
+    it.each(["demo-secret", "x.demo-secret"])("the API key or the call's own credential is neither: %s", async (sent) => {
+        const fish = await serve(answerWith(400, { reason: sent, code: sent }, { "X-Fish-Trace-Id": sent, "X-Fish-Error-Code": sent }));
+        const asked = [{ apiKey: "demo-secret" }, { headers: { "api-key": "demo-secret" } }, { queryParams: { token: "demo-secret" } }];
+        for (const options of asked) {
+            const error = await failure(fish.voices.get("abc", { ...NO_RETRY, ...options }));
+            expect([error.traceId, error.errorCode, error.reason]).toEqual([undefined, undefined, sent]);
+        }
+        const other = await failure(fish.voices.get("abc", NO_RETRY));
+        expect([other.traceId, other.errorCode]).toEqual([sent, sent]);
+    });
+
+    it("a placeholder key does not hide the code of the refusal", async () => {
+        const fish = await serve(answerWith(401, {}, { "X-Fish-Error-Code": "invalid_api_key" }));
+        expect((await failure(fish.voices.get("abc", { ...NO_RETRY, apiKey: "key" }))).errorCode).toBe("invalid_api_key");
+    });
+
+    it("an error built by hand reads each field of its body once, and one that throws costs no other", () => {
+        const reads: string[] = [];
+        const error = new NotFoundError({
+            message: "bad",
+            get reason() {
+                reads.push("reason");
+                if (reads.length > 1) throw new Error("again");
+                return "missing";
+            },
+            get code() {
+                throw new Error("never");
+            },
+            request_id: "r",
+            retry_after: 15,
+        } as never);
+        expect(reads).toEqual(["reason"]);
+        expect([error.reason, error.errorCode, error.requestId, error.retryAfter]).toEqual(["missing", "missing", "r", 15]);
+    });
+
     it("neither is a field of an error whose response has none", async () => {
         const fish = await serve(answerWith(404, { status: 404, message: "Model not found", code: 7 }, {}));
         const error = await failure(fish.voices.get("abc", NO_RETRY));

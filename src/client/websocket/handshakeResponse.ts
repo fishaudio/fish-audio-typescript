@@ -4,6 +4,7 @@ import { Headers } from "../../core/fetcher/Headers.js";
 import type { RawResponse } from "../../core/fetcher/RawResponse.js";
 import { APIError } from "../../errors/APIError.js";
 import { httpErrorMessage, withResponse } from "../../errors/httpErrorMessage.js";
+import { copyCredentials } from "../../errors/sentCredentials.js";
 
 // The handshake response of both realtime clients (speech to text and text to
 // speech), so that a refused connection is reported the same way by both.
@@ -23,6 +24,7 @@ const REFUSAL_BODY_WAIT_MS = 1000;
  */
 export function handshakeError(url: string, response: IncomingMessage, body: unknown, complete: boolean): APIError {
     const headers = new Headers();
+    copyCredentials(headers, response);
     for (const [name, value] of Object.entries(response.headers)) {
         for (const item of Array.isArray(value) ? value : value === undefined ? [] : [value]) {
             headers.append(name, item);
@@ -54,6 +56,7 @@ export function handshakeError(url: string, response: IncomingMessage, body: unk
 /** The handshake response in the shape HTTP calls report theirs. */
 export function upgradeResponse(url: string, response: IncomingMessage): RawResponse {
     const headers = new Headers();
+    copyCredentials(headers, response);
     for (const [name, value] of Object.entries(response.headers)) {
         for (const item of Array.isArray(value) ? value : [value ?? ""]) {
             headers.append(name, item);

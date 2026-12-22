@@ -99,6 +99,27 @@ describe("a refused realtime text-to-speech handshake", () => {
         expect(refused.errorCode).toBe("invalid_api_key");
     });
 
+    it("does not give the API key as the trace id or the code, on both clients", async () => {
+        const body = '{"reason":"trace-123"}';
+        for (const refuse of [{ status: 403, body }, undefined]) {
+            const server = await serve((connection) => connection.socket.terminate(), refuse ? { refuse } : undefined);
+            for (const apiKey of ["trace-123", "invalid_api_key"]) {
+                const fish = new FishAudioClient({ apiKey, baseUrl: server.url });
+                const tts = (await errorsOf(await fish.textToSpeech.convertRealtime({ text: "" }, ["Hello."]))).errors[0] as FishAudioError;
+                const stt = await (async () => {
+                    for await (const _event of fish.speechToText.convertRealtime({}, [new Uint8Array(1280)])) {
+                        // No events are expected.
+                    }
+                })().catch((error: unknown) => error as FishAudioError);
+                for (const error of [tts, stt as FishAudioError]) {
+                    expect(error).toBeInstanceOf(FishAudioError);
+                    expect(error.traceId).toBe(apiKey === "trace-123" ? undefined : error.rawResponse?.headers.get("x-fish-trace-id") ?? undefined);
+                    expect(error.errorCode).not.toBe(apiKey);
+                }
+            }
+        }
+    });
+
     // One mapping for HTTP requests and both realtime clients: the class of the
     // status, whichever way the API was called.
     it.each([

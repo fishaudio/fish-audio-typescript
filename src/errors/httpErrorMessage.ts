@@ -23,22 +23,21 @@ export function withRawResponse<E extends FishAudioError>(error: E, rawResponse:
     return Object.assign(error, { rawResponse, ...(traceId !== undefined ? { traceId } : {}) });
 }
 
-/** The fields the response has, and no others. Like the message, it never throws in place of the error. */
+/**
+ * The fields the response has, and no others. Each field of the body is read
+ * once: the body of an error a caller builds can have getters. One that throws
+ * counts as missing. Like the message, it never throws in place of the error.
+ */
 function responseFields(body: unknown, headers: Pick<Headers, "get"> | undefined, codeBody: unknown): Partial<FishAudioError> {
-    try {
-        return readFields(body, headers, codeBody);
-    } catch {
-        return {};
-    }
-}
-
-function readFields(body: unknown, headers: Pick<Headers, "get"> | undefined, codeBody: unknown): Partial<FishAudioError> {
+    const sentReason = fieldOrNone(body, "reason");
+    const sentCode = fieldOrNone(body, "code");
+    const codes = codeBody === body ? [sentReason, sentCode] : [fieldOrNone(codeBody, "reason"), fieldOrNone(codeBody, "code")];
     // `reason` stays as sent, also when empty, since what is sent again depends on it.
-    const reason = [field(body, "reason"), field(body, "code")].find((value) => typeof value === "string");
-    const errorCode = errorCodeHeader(headers) ?? codeToken(field(codeBody, "reason")) ?? codeToken(field(codeBody, "code"));
-    const errors = field(body, "errors");
-    const retryAfter = retryAfterSeconds(headers?.get("retry-after")) ?? field(body, "retry_after");
-    const requestId = headers?.get("x-request-id") ?? field(body, "request_id");
+    const reason = [sentReason, sentCode].find((value) => typeof value === "string");
+    const errorCode = errorCodeHeader(headers) ?? codeToken(codes[0], headers) ?? codeToken(codes[1], headers);
+    const errors = fieldOrNone(body, "errors");
+    const retryAfter = retryAfterSeconds(headerOrNone(headers, "retry-after")) ?? fieldOrNone(body, "retry_after");
+    const requestId = headerOrNone(headers, "x-request-id") ?? fieldOrNone(body, "request_id");
     return {
         ...(typeof reason === "string" ? { reason } : {}),
         ...(errorCode !== undefined ? { errorCode } : {}),
@@ -46,6 +45,23 @@ function readFields(body: unknown, headers: Pick<Headers, "get"> | undefined, co
         ...(typeof retryAfter === "number" && Number.isFinite(retryAfter) && retryAfter >= 0 ? { retryAfter } : {}),
         ...(typeof requestId === "string" ? { requestId } : {}),
     };
+}
+
+function fieldOrNone(body: unknown, key: string): unknown {
+    try {
+        return field(body, key);
+    } catch {
+        return undefined;
+    }
+}
+
+function headerOrNone(headers: Pick<Headers, "get"> | undefined, name: string): string | undefined {
+    try {
+        const value = headers?.get(name);
+        return typeof value === "string" ? value : undefined;
+    } catch {
+        return undefined;
+    }
 }
 
 /** `Retry-After` is a number of seconds or an HTTP date, which starts with the weekday. Anything else is ignored. */

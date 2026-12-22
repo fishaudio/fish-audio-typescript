@@ -7,6 +7,7 @@ import { FishAudioConnectionError } from "../errors/FishAudioConnectionError.js"
 import { FishAudioError } from "../errors/FishAudioError.js";
 import { FishAudioTimeoutError } from "../errors/FishAudioTimeoutError.js";
 import { hasBodyReason, retryAfterSeconds, withResponse } from "../errors/httpErrorMessage.js";
+import { noteCredentials } from "../errors/sentCredentials.js";
 import { appendFormField, checkBodyFieldOptions, checkFormFields, setFormFields, type BodyFieldOptions } from "./extraFields.js";
 import { checkedHeader, fillPath } from "./guards.js";
 import { Page, PagePromise } from "./page.js";
@@ -307,6 +308,7 @@ export class HttpClient {
             });
             call.mayHaveReached = true;
             received = response;
+            noteCredentials(response.headers, headers, url);
             if (call.stream && response.ok) {
                 // A stream can be long, so the timeout ends with the headers, as it always
                 // has for audio. The body is handed over as it is: an error while it is
