@@ -114,7 +114,7 @@ export class TextToSpeechWebSocket extends TextToSpeech {
         textStream: Iterable<string | FlushEvent> | AsyncIterable<string | FlushEvent>,
         backend: Backends = "s3-pro",
         requestOptions: Pick<TextToSpeech.RequestOptions, "headers" | "timeoutInSeconds" | "abortSignal"> & {
-            autoFlush?: boolean;
+            autoFlush?: boolean | undefined;
         } = {},
     ): Promise<RealtimeConnection> {
         handleRejectionsLater(requestOptions.headers);

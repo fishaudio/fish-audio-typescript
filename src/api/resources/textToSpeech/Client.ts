@@ -40,28 +40,28 @@ export type Backends =
 
 export declare namespace TextToSpeech {
     export interface Options {
-        environment?: core.Supplier<environments.FishAudioEnvironment | string>;
+        environment?: core.Supplier<environments.FishAudioEnvironment | string> | undefined;
         /** Specify a custom URL to connect the client to. */
-        baseUrl?: core.Supplier<string>;
+        baseUrl?: core.Supplier<string> | undefined;
         /** Override the Authorization header */
         apiKey?: core.Supplier<string | undefined>;
         /** Additional headers to include in requests. */
-        headers?: Record<string, string | core.Supplier<string | null | undefined> | null | undefined>;
+        headers?: Record<string, string | core.Supplier<string | null | undefined> | null | undefined> | undefined;
     }
 
     export interface RequestOptions {
         /** The maximum time to wait for the response headers in seconds. Defaults to the client's, else 240. */
-        timeoutInSeconds?: number;
+        timeoutInSeconds?: number | undefined;
         /** The number of times to retry the request. Defaults to the client's, else 2. */
-        maxRetries?: number;
+        maxRetries?: number | undefined;
         /** A hook to abort the request. */
-        abortSignal?: AbortSignal;
+        abortSignal?: AbortSignal | undefined;
         /** Override the Authorization header */
         apiKey?: string | undefined;
         /** Additional query string parameters to include in the request. */
-        queryParams?: Record<string, unknown>;
+        queryParams?: Record<string, unknown> | undefined;
         /** Additional headers to include in the request. */
-        headers?: Record<string, string | core.Supplier<string | null | undefined> | null | undefined>;
+        headers?: Record<string, string | core.Supplier<string | null | undefined> | null | undefined> | undefined;
         /**
          * Top-level fields to add to the request body, such as one this version of the SDK does not have yet,
          * each replacing a field of its name. Named as in the ElevenLabs SDK; this call takes no `bodyParams`.

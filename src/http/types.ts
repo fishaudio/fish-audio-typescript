@@ -7,10 +7,10 @@ export type HeaderValues = Record<string, Supplier<string | null | undefined>>;
 
 /** The options of `FishAudioClient` that a request needs. */
 export interface HttpClientOptions {
-    environment?: Supplier<string>;
-    baseUrl?: Supplier<string>;
+    environment?: Supplier<string> | undefined;
+    baseUrl?: Supplier<string> | undefined;
     apiKey?: Supplier<string | undefined>;
-    headers?: HeaderValues;
+    headers?: HeaderValues | undefined;
     timeoutInSeconds?: number | undefined;
     maxRetries?: number | undefined;
 }
