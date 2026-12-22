@@ -101,7 +101,11 @@ function buildMessage({
     }
 
     if (body != null) {
-        lines.push(`Body: ${toJson(body, undefined, 2)}`);
+        try {
+            lines.push(`Body: ${toJson(body, undefined, 2)}`);
+        } catch {
+            // A body that cannot be shown never costs the caller the error.
+        }
     }
 
     return lines.join("\n");

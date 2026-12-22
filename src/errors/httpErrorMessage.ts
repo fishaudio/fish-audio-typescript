@@ -6,6 +6,7 @@ import { codeToken, errorCodeHeader, traceIdOf, type FishAudioError } from "./Fi
  * only, so the message is made once.
  *
  * @param codeBody - The parsed body the error code is looked for in: `body`, unless that was cut or is text the SDK did not parse.
+ * @param read - `readBody(body)`, when the message was made from it.
  */
 export function withResponse<E extends FishAudioError>(
     error: E,
@@ -13,8 +14,10 @@ export function withResponse<E extends FishAudioError>(
     body: unknown,
     rawResponse: core.RawResponse | undefined,
     codeBody: unknown,
+    read: unknown = readBody(body),
 ): E {
-    return Object.assign(withRawResponse(error, rawResponse), { statusCode, body }, responseFields(body, rawResponse?.headers, codeBody));
+    const code = codeBody === body ? read : readBody(codeBody);
+    return Object.assign(withRawResponse(error, rawResponse), { statusCode, body }, responseFields(read, rawResponse?.headers, code));
 }
 
 /** Sets the response an error belongs to, with its trace id. */
@@ -23,21 +26,16 @@ export function withRawResponse<E extends FishAudioError>(error: E, rawResponse:
     return Object.assign(error, { rawResponse, ...(traceId !== undefined ? { traceId } : {}) });
 }
 
-/**
- * The fields the response has, and no others. Each field of the body is read
- * once: the body of an error a caller builds can have getters. One that throws
- * counts as missing. Like the message, it never throws in place of the error.
- */
+/** The fields the response has, and no others. Both bodies are from `readBody`, so reading them never throws. */
 function responseFields(body: unknown, headers: Pick<Headers, "get"> | undefined, codeBody: unknown): Partial<FishAudioError> {
-    const sentReason = fieldOrNone(body, "reason");
-    const sentCode = fieldOrNone(body, "code");
-    const codes = codeBody === body ? [sentReason, sentCode] : [fieldOrNone(codeBody, "reason"), fieldOrNone(codeBody, "code")];
+    const sentReason = field(body, "reason");
+    const sentCode = field(body, "code");
     // `reason` stays as sent, also when empty, since what is sent again depends on it.
     const reason = [sentReason, sentCode].find((value) => typeof value === "string");
-    const errorCode = errorCodeHeader(headers) ?? codeToken(codes[0], headers) ?? codeToken(codes[1], headers);
-    const errors = fieldOrNone(body, "errors");
-    const retryAfter = retryAfterSeconds(headerOrNone(headers, "retry-after")) ?? fieldOrNone(body, "retry_after");
-    const requestId = headerOrNone(headers, "x-request-id") ?? fieldOrNone(body, "request_id");
+    const errorCode = errorCodeHeader(headers) ?? codeToken(field(codeBody, "reason"), headers) ?? codeToken(field(codeBody, "code"), headers);
+    const errors = field(body, "errors");
+    const retryAfter = retryAfterSeconds(headerOrNone(headers, "retry-after")) ?? field(body, "retry_after");
+    const requestId = headerOrNone(headers, "x-request-id") ?? field(body, "request_id");
     return {
         ...(typeof reason === "string" ? { reason } : {}),
         ...(errorCode !== undefined ? { errorCode } : {}),
@@ -47,11 +45,45 @@ function responseFields(body: unknown, headers: Pick<Headers, "get"> | undefined
     };
 }
 
-function fieldOrNone(body: unknown, key: string): unknown {
+/**
+ * The fields of a body an error reads, each read once, so that the message and
+ * the error's fields agree. The body of an error a caller builds can have
+ * getters or be a `Proxy`: a field whose read fails is absent, and nothing here
+ * throws. A body that is not an object is returned as it is.
+ */
+export function readBody(body: unknown): unknown {
+    if (body == null || typeof body !== "object") {
+        return body;
+    }
+    if (isList(body)) {
+        return body;
+    }
+    const read = readFields(body, ["message", "detail", "errors", "error", "reason", "code", "retry_after", "request_id"]);
+    if (read.detail != null && typeof read.detail === "object" && !Array.isArray(read.detail)) {
+        read.detail = readFields(read.detail, ["message", "code"]);
+    }
+    return read;
+}
+
+function readFields(data: object, keys: string[]): Record<string, unknown> {
+    const read: Record<string, unknown> = {};
+    for (const key of keys) {
+        try {
+            const value = field(data, key);
+            Array.isArray(value); // throws for a revoked `Proxy`, which nothing can read
+            read[key] = value;
+        } catch {
+            // Absent.
+        }
+    }
+    return read;
+}
+
+function isList(value: object): boolean {
     try {
-        return field(body, key);
+        return Array.isArray(value);
     } catch {
-        return undefined;
+        return false;
     }
 }
 
@@ -168,7 +200,12 @@ function validationEntries(data: object): string {
     const places = Array.isArray(data) ? [data] : [field(data, "message"), field(data, "detail"), field(data, "errors")];
     for (const place of places) {
         if (Array.isArray(place)) {
-            const line = entriesLine(place);
+            let line = "";
+            try {
+                line = entriesLine(place);
+            } catch {
+                // Entries that cannot be read show nothing.
+            }
             if (line !== "") {
                 return line;
             }

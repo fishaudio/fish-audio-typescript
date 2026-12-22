@@ -849,6 +849,85 @@ describe("size and failures", () => {
         expect(error.body).toBe(hostile);
     });
 
+    const revoked = (target: object = {}): never => {
+        const { proxy, revoke } = Proxy.revocable(target, {});
+        revoke();
+        return proxy as never;
+    };
+    const FIELDS = ["message", "detail", "errors", "error", "reason", "code", "retry_after", "request_id"];
+    const body = () => ({ reason: "a_reason", code: "a_code", errors: [{ field: "f" }], retry_after: 15, request_id: "r" });
+
+    it.each([
+        ["object", revoked()],
+        ["list", revoked([])],
+    ])("a revoked Proxy as the body still gives the error: %s", (_name, hostile) => {
+        for (const error of [
+            new APIError(400, hostile),
+            new APIError(400, hostile, undefined, "mine"),
+            new UnprocessableEntityError(hostile),
+            new FishAudioError({ message: "mine", body: hostile }),
+        ]) {
+            expect(error).toBeInstanceOf(FishAudioError);
+            expect(error.body === hostile).toBe(true);
+            expect(error.message).toMatch(/^(HTTP 4\d\d: \w+|mine)/);
+        }
+    });
+
+    it.each(FIELDS)("a failed read of %s costs only that field", (name) => {
+        const throwing = Object.defineProperty(body(), name, {
+            enumerable: true,
+            get() {
+                throw new Error("boom");
+            },
+        });
+        for (const hostile of [throwing, { ...body(), [name]: revoked() }, { ...body(), [name]: revoked([]) }]) {
+            for (const message of [undefined, "mine"]) {
+                const error = new APIError(400, hostile, undefined, message);
+                expect(error.message).toBe(message ?? (name === "code" ? "HTTP 400: Bad Request" : "HTTP 400: a_code"));
+                expect(error.reason).toBe(name === "reason" ? "a_code" : "a_reason");
+                expect(error.errorCode).toBe(error.reason);
+                expect(error.errors).toEqual(name === "errors" ? undefined : [{ field: "f" }]);
+                expect(error.retryAfter).toBe(name === "retry_after" ? undefined : 15);
+                expect(error.requestId).toBe(name === "request_id" ? undefined : "r");
+            }
+        }
+    });
+
+    it("a failed read inside detail or an entry leaves the other sources of the message", () => {
+        const throwing = {
+            get message() {
+                throw new Error("boom");
+            },
+            get msg() {
+                throw new Error("boom");
+            },
+            code: "detail_code",
+        };
+        expect(new APIError(400, { detail: throwing }).message).toBe("HTTP 400: detail_code");
+        expect(new APIError(400, { errors: [throwing], code: "a_code" }).message).toBe("HTTP 400: a_code");
+        expect(new APIError(400, { errors: [revoked()], code: "a_code" }).message).toBe("HTTP 400: a_code");
+    });
+
+    it("reads each field once, with a message given or not, so message and fields agree", () => {
+        for (const message of [undefined, "mine"]) {
+            const reads: Record<string, number> = {};
+            const counted = {};
+            for (const name of ["reason", "code", "errors"]) {
+                Object.defineProperty(counted, name, {
+                    enumerable: true,
+                    get() {
+                        reads[name] = (reads[name] ?? 0) + 1;
+                        return name === "errors" ? [] : `${name}_${reads[name]}`;
+                    },
+                });
+            }
+            const error = new APIError(400, counted, undefined, message);
+            expect(reads).toEqual({ reason: 1, code: 1, errors: 1 });
+            expect(error.message).toBe(message ?? "HTTP 400: code_1");
+            expect(error.errorCode).toBe("reason_1");
+        }
+    });
+
     it("keeps the class, statusCode and body unchanged", async () => {
         const body = { detail: [{ loc: ["text"], msg: "Field required", input: SECRET }] };
         const error = await json(body);
