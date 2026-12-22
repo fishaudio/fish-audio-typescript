@@ -579,6 +579,7 @@ describe("the answer must be an event stream", () => {
         expect((error as FishAudioError).body).toBeUndefined();
         expect((error as FishAudioError).requestId).toBe("req-1");
         expect((error as FishAudioError).rawResponse?.headers.get("x-fish-trace-id")).toBe("trace-1");
+        expect((error as FishAudioError).traceId).toBe("trace-1");
         expect((error as Error).message).toBe(`POST /v1/tts/stream/with-timestamp answered ${status} with ${problem}, not an event stream.`);
         await closed[0];
     });
