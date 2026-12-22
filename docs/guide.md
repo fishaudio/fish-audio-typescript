@@ -178,6 +178,41 @@ const request: TTSRequest = {
 const audio = await fishAudio.textToSpeech.convert(request, "s3-pro");
 ```
 
+#### Word timestamps
+
+`convertWithTimestamps` returns the audio together with the time each word is spoken, for captions, highlighting words during playback, or editing on a timeline. It takes the same arguments as `convert` and calls [`POST /v1/tts/stream/with-timestamp`](https://docs.fish.audio/api-reference/endpoint/openapi-v1/text-to-speech-stream-with-timestamps).
+
+```typescript
+const result = await fishAudio.textToSpeech.convertWithTimestamps({ text: "Hello! Welcome to Fish Audio." });
+// result.audio is the whole MP3 file as a Uint8Array; new Blob([result.audio]) works.
+for (const segment of result.segments) {
+    console.log(`${segment.start.toFixed(2)}-${segment.end.toFixed(2)}  ${segment.text}`);
+}
+if (result.duration !== null) {
+    console.log(`${result.duration.toFixed(2)} seconds`);
+}
+```
+
+- `start` and `end` are seconds from the start of `result.audio`, also for long text that is generated in several chunks.
+- A segment is usually one word without punctuation; text without spaces, such as Chinese, comes one character per segment. When the API cannot time the text (only punctuation, or a sound tag such as `[sigh]`), the audio is complete but `segments` is `[]` and `duration` is `null`.
+
+To use audio and timings while they arrive, call `streamWithTimestamps` and iterate the stream. Each event carries the next piece of audio in `event.audio`, which can be empty, and `stream.segments` holds the timings received so far:
+
+```typescript
+const stream = await fishAudio.textToSpeech.streamWithTimestamps({ text: "A long passage...", format: "opus" });
+for await (const event of stream) {
+    // play or save event.audio here
+    const latest = stream.segments.at(-1);
+    if (latest) console.log(`timed up to ${latest.end.toFixed(2)} s: ${latest.text}`);
+}
+```
+
+- Read `stream.segments` again after each event instead of keeping an earlier copy: later events can still correct the last entries. An event is yours to change; that does not change `stream.segments`.
+- Leaving the loop (`break`, an error), `stream.close()` or the call's `abortSignal` closes the connection; no more events arrive after it, also none already received. It works in Node.js and in browsers.
+- `stream.collect()` returns the same result as `convertWithTimestamps`; call it instead of iterating, not after. Called after iterating has started, it throws and leaves the stream open, so close it. A stream closed or aborted before its end never gives a result from `collect()`: it throws.
+- Errors after the response headers carry them (`x-fish-trace-id`) in `rawResponse`. A `TTSStreamError` tells by its `kind` what happened: `"server_error"` (the API reported an error inside the stream), `"malformed_event"` (an event the SDK cannot read), `"incomplete"` (the stream stopped in the middle of an event) or `"closed"` (`collect()` on a stream closed before its end). A lost connection throws `FishAudioConnectionError`; your `abortSignal` throws its reason. A success answer that is not an event stream throws a `FishAudioError` with its `statusCode`, `requestId` and `rawResponse`; its body is not read. A wrong use of the stream (`next()` during `collect()`, `collect()` twice or after iterating) throws a `FishAudioError` with `rawResponse` too.
+- Both calls are sent again, as `convert()` is, after 408, 429 and 5xx, but not after a lost connection or a timeout before a status arrives. A resend after the synthesis began can be billed again; pass `maxRetries: 0` to send once. The SDK does not follow redirects, so a redirect never sends the request again: it throws a `FishAudioError` with the status. The timeout ends with the response headers.
+
 #### WebSocket
 
 The TTS websocket provides real-time streaming.
@@ -876,9 +911,9 @@ try {
 
 #### Good to know
 
-- **Which writes are sent again:** `voices.ivc.create()`, `voices.update()`, `voices.delete()`, `speechToText.convert()` and `textToSpeech.convert()` are sent again after 408, 429 and 5xx, but not after a lost connection or a timeout before a status arrives; the API does not recognise a repeat, so a gateway error after the work was done can mean a second voice, transcription or synthesis (set `maxRetries: 0`, on the call or on `new FishAudioClient()`, to send once; see [Errors](#errors)). `fishAudio.agents` never resends a write, except `calls.create` and `campaigns.create`, each with its own key. Node's fetch itself sends any request once more after a 421 (Misdirected Request), but a 421 means the server did not process the request, so the write still takes effect at most once. For other creates, the API does not recognise a repeat (except `agents.create` with an `import_id`, which answers 409 to a repeat). After a `FishAudioTimeoutError` or `FishAudioConnectionError`, look whether it exists before you create it again, with the `list` beside the `create`, such as `agents.tools.list()`.
+- **Which writes are sent again:** `voices.ivc.create()`, `voices.update()`, `voices.delete()`, `speechToText.convert()`, `textToSpeech.convert()`, `textToSpeech.streamWithTimestamps()` and `textToSpeech.convertWithTimestamps()` are sent again after 408, 429 and 5xx, but not after a lost connection or a timeout before a status arrives; the API does not recognise a repeat, so a gateway error after the work was done can mean a second voice, transcription or synthesis (set `maxRetries: 0`, on the call or on `new FishAudioClient()`, to send once; see [Errors](#errors)). `fishAudio.agents` never resends a write, except `calls.create` and `campaigns.create`, each with its own key. Node's fetch itself sends any request once more after a 421 (Misdirected Request), but a 421 means the server did not process the request, so the write still takes effect at most once. For other creates, the API does not recognise a repeat (except `agents.create` with an `import_id`, which answers 409 to a repeat). After a `FishAudioTimeoutError` or `FishAudioConnectionError`, look whether it exists before you create it again, with the `list` beside the `create`, such as `agents.tools.list()`.
 - **Reads are sent again** after a failed connection, 408, 429 or 5xx (`maxRetries`, 2 by default), but not after a timeout, when the API asks for a wait of more than 60 s (`error.retryAfter`), or when made with a one-time `ek-fish-` token.
-- **`timeoutInSeconds` bounds one attempt**, to the last byte of the response: 240 by default, longer for a few slow operations. For the audio stream of `textToSpeech.convert()` it ends with the response headers.
+- **`timeoutInSeconds` bounds one attempt**, to the last byte of the response: 240 by default, longer for a few slow operations. For the audio stream of `textToSpeech.convert()`, `streamWithTimestamps()` and `convertWithTimestamps()` it ends with the response headers.
 - **Options go in the last argument of a call**: `timeoutInSeconds`, `maxRetries`, `abortSignal` or `headers`. Pass the first two to `new FishAudioClient()` for every HTTP call, `textToSpeech.convert()` and `speechToText.convert()` included; an option on the call wins over the client's.
 - **Node's fetch stops waiting after 300 s**, whatever `timeoutInSeconds` says: 300 s without response headers, or without more of the body, ends the call with `FishAudioTimeoutError`. This can cut `tools.test` short, which may take up to 330 s. To wait longer, raise Node's limits with the `undici` package: `setGlobalDispatcher(new Agent({ headersTimeout: 600_000, bodyTimeout: 600_000 }))`.
 - **`undefined` is left out, `null` is sent** in a JSON body. In a query or an upload, both are left out.
@@ -1033,7 +1068,7 @@ When the response has them, the error also carries `reason` (a machine-readable 
 
 After `HTTP 404: ` the message has the first of the JSON body's `message`, its `detail`, its validation entries as `loc: msg` (never their `input`), `detail.message`, `detail.code`, `error` and `code`; else the status phrase (`Not Found`). It is one line of at most 300 characters, with control characters escaped. The message comes from the API's JSON fields or is the status phrase; a non-JSON body is in `error.body`: a plain-text 404 gives `HTTP 404: Not Found`, and `body` keeps the whole response.
 
-An HTTP request answered with 408, 429 or 5xx is retried twice before the error is thrown (`maxRetries`), writes such as `voices.delete()` included; a request made with a one-time `ek-fish-` token is not sent again. Writes of `fishAudio.agents` and `fishAudio.auth.tokens.create()` are the exception, see [Good to know](#good-to-know). An HTTP request that does not complete within its timeout (`timeoutInSeconds`, 240 s by default) throws `FishAudioTimeoutError` (`name` is `"TimeoutError"`). In every HTTP call, a connection that cannot be made or is lost throws `FishAudioConnectionError`; a read is then sent again, a write (`voices.ivc.create()`, `voices.update()`, `voices.delete()`, `speechToText.convert()`, `textToSpeech.convert()`) is not, and its error says what to do for that kind of call (`voices.delete()`: `It may already be deleted; sending it again is safe, and returns 404 if it was.`), unless the connection never opened (such as a refused connection). The timeout applies to each attempt and covers the header functions, an `apiKey` function included, the request, and reading the response body. An upload given as a stream (`voices.ivc.create()`, `voices.update()`, `speechToText.convert()`) is read whole when the call starts, before that: the timeout starts, and `abortSignal` is checked, when the request is sent. Audio from `textToSpeech.convert()` is a stream that can take longer than the timeout in all, so there the timeout ends with the response headers. After them, the runtime's own limit applies (on Node.js, 300 s with no data); pass an `abortSignal` to stop a stream sooner. A request stopped by your `abortSignal` before a status arrives, also while a header function is still running, throws a `FishAudioError` with the message `The user aborted a request`; once an error status has been received, the status error wins over a later abort, with the abort as `cause`. An error thrown by a header function is wrapped in a `FishAudioError` carrying its message.
+An HTTP request answered with 408, 429 or 5xx is retried twice before the error is thrown (`maxRetries`), writes such as `voices.delete()` included; a request made with a one-time `ek-fish-` token is not sent again. Writes of `fishAudio.agents` and `fishAudio.auth.tokens.create()` are the exception, see [Good to know](#good-to-know). An HTTP request that does not complete within its timeout (`timeoutInSeconds`, 240 s by default) throws `FishAudioTimeoutError` (`name` is `"TimeoutError"`). In every HTTP call, a connection that cannot be made or is lost throws `FishAudioConnectionError`; a read is then sent again, a write (`voices.ivc.create()`, `voices.update()`, `voices.delete()`, `speechToText.convert()`, `textToSpeech.convert()`, `textToSpeech.streamWithTimestamps()`, `textToSpeech.convertWithTimestamps()`) is not, and its error says what to do for that kind of call (`voices.delete()`: `It may already be deleted; sending it again is safe, and returns 404 if it was.`), unless the connection never opened (such as a refused connection). The timeout applies to each attempt and covers the header functions, an `apiKey` function included, the request, and reading the response body. An upload given as a stream (`voices.ivc.create()`, `voices.update()`, `speechToText.convert()`) is read whole when the call starts, before that: the timeout starts, and `abortSignal` is checked, when the request is sent. Audio from `textToSpeech.convert()`, `streamWithTimestamps()` and `convertWithTimestamps()` is a stream that can take longer than the timeout in all, so there the timeout ends with the response headers. After them, the runtime's own limit applies (on Node.js, 300 s with no data); pass an `abortSignal` to stop a stream sooner. A request stopped by your `abortSignal` before a status arrives, also while a header function is still running, throws a `FishAudioError` with the message `The user aborted a request`; once an error status has been received, the status error wins over a later abort, with the abort as `cause`. An error thrown by a header function is wrapped in a `FishAudioError` carrying its message.
 
 Not every error is a `FishAudioError`. An invalid argument the SDK checks itself, such as a `keyterms` that is not an array, throws a plain `TypeError` before any request.
 
@@ -1075,7 +1110,7 @@ const { data: audio, rawResponse } = await fishAudio.textToSpeech
 const traceId = rawResponse.headers.get("x-fish-trace-id"); // null if not sent
 ```
 
-`speechToText.convert()` works the same way; its result has `request_id` when the API returns one. A realtime transcription stream has the handshake response as `stream.rawResponse` once the first event has arrived; it stays there after the session has ended or failed. On `textToSpeech.convertRealtime()`, a `RealtimeTTSError` carries it as `error.rawResponse`.
+`speechToText.convert()`, `textToSpeech.streamWithTimestamps()` and `convertWithTimestamps()` work the same way (the stream also has `stream.rawResponse`, and its errors carry it); the result of `speechToText.convert()` has `request_id` when the API returns one. A realtime transcription stream has the handshake response as `stream.rawResponse` once the first event has arrived; it stays there after the session has ended or failed. On `textToSpeech.convertRealtime()`, a `RealtimeTTSError` carries it as `error.rawResponse`.
 
 ## Tracing
 

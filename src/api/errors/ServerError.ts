@@ -9,6 +9,7 @@ import { httpErrorMessage, withResponse } from "../../errors/httpErrorMessage.js
  * reads and `calls.create()`. A read and `calls.create()` wait as the
  * `Retry-After` header, else `retry_after` in the body, says, and are not sent
  * again when that is more than 60 s. `textToSpeech.convert()`,
+ * `textToSpeech.streamWithTimestamps()`, `textToSpeech.convertWithTimestamps()`,
  * `speechToText.convert()` and the voice writes wait only as the `Retry-After` or
  * `X-RateLimit-Reset` header says, and are not sent again when that is more than
  * 60 s; a `retry_after` in the body does not change their wait and does not stop

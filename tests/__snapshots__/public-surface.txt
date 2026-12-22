@@ -999,6 +999,10 @@ class StartEvent
   readonly request: TTSRequest
   toJSON(): { event: string; request: TTSRequest; }
 
+interface TTSAlignment
+  audio_duration: number
+  segments: TTSTimestampSegment[]
+
 interface TTSRequest
   chunk_length?: number
   condition_on_previous_chunks?: boolean
@@ -1022,6 +1026,47 @@ interface TTSRequest
   text: string
   top_p?: number
 
+class TTSStreamError extends FishAudioError
+  new(__0: { message: string; kind: TTSStreamErrorKind; rawResponse: RawResponse; cause?: unknown; }): TTSStreamError
+  readonly body?: unknown
+  readonly errors?: FieldError[] | undefined
+  readonly kind: TTSStreamErrorKind
+  readonly rawResponse: RawResponse
+  readonly reason?: string | undefined
+  readonly requestId?: string | undefined
+  readonly retryAfter?: number | undefined
+  readonly statusCode?: number | undefined
+
+type TTSStreamErrorKind = "closed" | "incomplete" | "malformed_event" | "server_error"
+
+interface TTSTimestampEvent
+  [key: string]: unknown
+  alignment: TTSAlignment | null
+  audio: Uint8Array<ArrayBufferLike> & { readonly buffer: ArrayBuffer; }
+  chunk_audio_offset_sec: number
+  chunk_seq: number
+  content: string
+
+interface TTSTimestampResult
+  audio: Uint8Array<ArrayBufferLike> & { readonly buffer: ArrayBuffer; }
+  duration: number | null
+  segments: TTSTimestampSegment[]
+
+interface TTSTimestampSegment
+  end: number
+  start: number
+  text: string
+
+class TTSTimestampStream  (type-only export)
+  new(body: ResponseBody, rawResponse: RawResponse, abortSignal?: AbortSignal | undefined): TTSTimestampStream
+  [Symbol.asyncIterator](): TTSTimestampStream
+  close(): Promise<void>
+  collect(): Promise<TTSTimestampResult>
+  get segments: TTSTimestampSegment[]
+  next(): Promise<IteratorResult<TTSTimestampEvent, undefined>>
+  readonly rawResponse: RawResponse
+  return(): Promise<IteratorResult<TTSTimestampEvent, undefined>>
+
 class TextEvent
   new(text: string): TextEvent
   readonly event: "text"
@@ -1033,6 +1078,8 @@ class TextToSpeechWebSocket extends TextToSpeech
   [Symbol.INSPECT](_depth: number, _options: unknown, inspect: (value: unknown) => string): string
   convert(request: TTSRequest, backend?: Backends = "s3-pro", requestOptions?: RequestOptions | undefined): HttpResponsePromise<ReadableStream<Uint8Array<ArrayBufferLike>>>
   convertRealtime(request: TTSRequest, textStream: AsyncIterable<string | FlushEvent> | Iterable<string | FlushEvent>, backend?: Backends = "s3-pro", requestOptions?: Pick<RequestOptions, "abortSignal" | "headers" | "timeoutInSeconds"> & { autoFlush?: boolean; } = {}): Promise<RealtimeConnection>
+  convertWithTimestamps(request: TTSRequest, backend?: Backends = "s3-pro", requestOptions?: RequestOptions | undefined): HttpResponsePromise<TTSTimestampResult>
+  streamWithTimestamps(request: TTSRequest, backend?: Backends = "s3-pro", requestOptions?: RequestOptions | undefined): HttpResponsePromise<TTSTimestampStream>
   toJSON(): Record<string, string>
 
 class TooEarlyError extends FishAudioError
@@ -1152,6 +1199,9 @@ interface textToSpeech.ProsodyControl
 interface textToSpeech.ReferenceAudio
   audio: File
   text: string
+interface textToSpeech.TTSAlignment
+  audio_duration: number
+  segments: TTSTimestampSegment[]
 interface textToSpeech.TTSRequest
   chunk_length?: number
   condition_on_previous_chunks?: boolean
@@ -1174,6 +1224,30 @@ interface textToSpeech.TTSRequest
   temperature?: number
   text: string
   top_p?: number
+interface textToSpeech.TTSTimestampEvent
+  [key: string]: unknown
+  alignment: TTSAlignment | null
+  audio: Uint8Array<ArrayBufferLike> & { readonly buffer: ArrayBuffer; }
+  chunk_audio_offset_sec: number
+  chunk_seq: number
+  content: string
+interface textToSpeech.TTSTimestampResult
+  audio: Uint8Array<ArrayBufferLike> & { readonly buffer: ArrayBuffer; }
+  duration: number | null
+  segments: TTSTimestampSegment[]
+interface textToSpeech.TTSTimestampSegment
+  end: number
+  start: number
+  text: string
+class textToSpeech.TTSTimestampStream  (type-only export)
+  new(body: ResponseBody, rawResponse: RawResponse, abortSignal?: AbortSignal | undefined): TTSTimestampStream
+  [Symbol.asyncIterator](): TTSTimestampStream
+  close(): Promise<void>
+  collect(): Promise<TTSTimestampResult>
+  get segments: TTSTimestampSegment[]
+  next(): Promise<IteratorResult<TTSTimestampEvent, undefined>>
+  readonly rawResponse: RawResponse
+  return(): Promise<IteratorResult<TTSTimestampEvent, undefined>>
 
 namespace user
 interface user.APICreditResponse
@@ -1466,6 +1540,8 @@ type HeaderValues = { [x: string]: Supplier<string | null | undefined>; }
 type OpenEnum<T extends string> = T | (string & {})
 
 type RawResponse = { readonly headers: Headers; readonly redirected: boolean; readonly status: number; readonly statusText: string; readonly type: ResponseType; readonly url: string; }
+
+type ResponseBody = AsyncIterable<Uint8Array<ArrayBufferLike>> | ReadableStream<Uint8Array<ArrayBufferLike>> | undefined
 
 type Supplier<T> = T | Promise<T> | (() => T | Promise<T>)
 
