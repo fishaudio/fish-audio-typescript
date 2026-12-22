@@ -665,12 +665,14 @@ interface RealtimeSTTCommittedSpeakerTurn
 
 interface RealtimeSTTConfigureMessage
   context?: { terms?: string[]; }
+  language_hints?: string[]
   results?: RealtimeSTTResults
   turn_detection?: RealtimeSTTTurnDetection
   type: "configure"
 
 interface RealtimeSTTConfigureRequest
   context?: { terms?: string[]; }
+  language_hints?: string[]
   results?: RealtimeSTTResults
   turn_detection?: RealtimeSTTTurnDetection
 
