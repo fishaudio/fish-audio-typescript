@@ -74,7 +74,7 @@ export class Ivc {
      * @param {ModelCreateRequest} request
      * @param {Ivc.RequestOptions} requestOptions - Request-specific configuration.
      *
-     * @throws {@link errors.FishAudioError} or a subclass: one per HTTP status (such as {@link apiErrors.NotFoundError}),
+     * @throws {@link errors.FishAudioError} or a subclass: an {@link errors.APIError} per HTTP status (such as {@link apiErrors.NotFoundError}),
      * {@link errors.FishAudioConnectionError} when the connection fails, {@link errors.FishAudioTimeoutError} on a timeout.
      *
      * @example

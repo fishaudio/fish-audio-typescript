@@ -14,7 +14,7 @@ export type TTSStreamErrorKind = "server_error" | "malformed_event" | "incomplet
 /**
  * A text-to-speech stream with timestamps (`textToSpeech.streamWithTimestamps()`,
  * `convertWithTimestamps()`) failed after its response headers arrived. Check `kind`, not the
- * message. `rawResponse` holds the response headers, such as `x-fish-trace-id`, for support.
+ * message. `traceId` is the id for support, and `rawResponse` holds the response headers.
  */
 export class TTSStreamError extends FishAudioError {
     /** The response headers and status; always present here. */

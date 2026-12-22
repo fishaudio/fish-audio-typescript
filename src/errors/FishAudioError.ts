@@ -14,7 +14,10 @@ export class FishAudioError extends Error {
     declare public readonly retryAfter?: number | undefined;
     /** The API's id for this request, when it sends one. Include it when you contact support. */
     declare public readonly requestId?: string | undefined;
-    /** The `x-fish-trace-id` of the response the error belongs to, when it has one. Include it when you contact support. */
+    /**
+     * The `x-fish-trace-id` of `rawResponse`. Include it when you contact support. `undefined` when there
+     * is none of at most 128 printable ASCII characters without a space, and always on a `RealtimeSTTError`.
+     */
     declare public readonly traceId?: string | undefined;
     /**
      * The API's machine-readable code for an error response, such as `invalid_api_key` or
