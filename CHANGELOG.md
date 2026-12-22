@@ -12,7 +12,7 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ### Fixes
 
-- **A `Retry-After` too large for a number is ignored.** A `Retry-After` or `X-RateLimit-Reset` header of hundreds of digits, or a `retry_after` such as `1e999` in the body, set `err.retryAfter` to `Infinity`, and the SDK did not send the request again. It now uses the body's wait where the call reads it, else its usual backoff, and `err.retryAfter` is the body's wait or not set.
+- **A `Retry-After` too large for a number is ignored.** A `Retry-After` or `X-RateLimit-Reset` header of hundreds of digits, or a `retry_after` such as `1e999` in the body, set `err.retryAfter` to `Infinity`, and the SDK did not send the request again. It now uses the body's wait where the call reads it, else the time in a valid `X-RateLimit-Reset`, else its usual backoff, and `err.retryAfter` is one of those two waits or not set.
 
 ### Upgrade notes
 

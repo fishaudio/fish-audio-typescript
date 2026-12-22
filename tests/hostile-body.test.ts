@@ -2,9 +2,10 @@ import { describe, expect, it } from "vitest";
 import { statusError } from "../src/api/errors/toFishAudioError.js";
 import * as sdk from "../src/index.js";
 
-// The body of an error a caller builds can do anything when it is read. Here
-// every object in a body is a Proxy, and every operation on one (each trap that
-// `Reflect` names) is an access point: at each in turn it throws or revokes.
+// The body and the response of an error a caller builds can do anything when they
+// are read. Here every object in them is a Proxy, and every operation on one (each
+// trap that `Reflect` names) is an access point: at each in turn it throws or
+// revokes.
 
 type Act = "throw once" | "throw from here on" | "revoke this" | "revoke all";
 const ACTS: Act[] = ["throw once", "throw from here on", "revoke this", "revoke all"];
@@ -129,5 +130,78 @@ describe("an error is built whatever its body does", () => {
             }
         }
         expect(points).toBeGreaterThan(1000);
+    });
+
+    // A response whose every property read, and every step inside `headers.get`, is an access point too.
+    const plainResponse = () => ({
+        headers: {
+            sent: HEADERS as Record<string, string>,
+            get(name: string): string | null {
+                return this.sent[name] ?? null;
+            },
+            entries() {
+                return Object.entries(this.sent)[Symbol.iterator]();
+            },
+        },
+        redirected: false,
+        status: 400,
+        statusText: "Sent",
+        type: "basic",
+        url: "https://api.example",
+    });
+    const BODY = { errors: ENTRIES, reason: "a_reason", code: "a_code", retry_after: 15, request_id: "r" };
+
+    it.each<[string, unknown, (response: sdk.RawResponse) => sdk.FishAudioError]>([
+        ...STATUSES.flatMap((status) =>
+            [BODY, undefined].map((body): [string, unknown, (response: sdk.RawResponse) => sdk.FishAudioError] => [
+                `status ${status}, ${body === undefined ? "no body" : "a body"}`,
+                body,
+                (response) => statusError(status, body, response),
+            ]),
+        ),
+        ["a message given", BODY, (response) => new sdk.APIError(400, BODY, response, "mine")],
+        ["FishAudioError", undefined, (response) => new sdk.FishAudioError({ message: "mine", rawResponse: response })],
+        ["FishAudioTimeoutError", undefined, (response) => new sdk.FishAudioTimeoutError("mine", response)],
+    ])("whatever its response does: %s", (_name, body, build) => {
+        const calm = hostile(plainResponse(), -1, "throw once");
+        const expected = build(calm.body as sdk.RawResponse);
+        expect(expected.traceId).toBe("t");
+        expect(calm.accesses()).toBeGreaterThan(2);
+        for (let at = 0; at < calm.accesses(); at++) {
+            for (const act of ACTS) {
+                const response = hostile(plainResponse(), at, act).body as sdk.RawResponse;
+                const where = `${act} at access ${at}`;
+                let error: sdk.FishAudioError;
+                try {
+                    error = build(response);
+                } catch (thrown) {
+                    throw new Error(`The constructor threw ${String(thrown)} for ${where}`);
+                }
+                expect(error.constructor === expected.constructor, where).toBe(true);
+                expect(error.rawResponse === response, where).toBe(true);
+                expect([undefined, "t"], where).toContain(error.traceId);
+                // A header that cannot be read is absent, and the body is read as without it.
+                expect([error.reason, error.errors], where).toEqual([expected.reason, expected.errors]);
+                expect(body === undefined ? [undefined, "h"] : ["a_reason", "h"], where).toContain(error.errorCode);
+                expect(body === undefined ? [undefined, 3] : [15, 3], where).toContain(error.retryAfter);
+                expect(body === undefined ? [undefined, "q"] : ["r", "q"], where).toContain(error.requestId);
+                if (body !== undefined) {
+                    expect(error.message, where).toBe(expected.message);
+                }
+                expect(error.message, where).toMatch(/^(HTTP \d{3}: .|mine)/);
+            }
+        }
+    });
+
+    it("the headers are read before the body, which can break the response", () => {
+        const { proxy, revoke } = Proxy.revocable(response(400), {});
+        const body = {
+            get message() {
+                revoke();
+                return "bad";
+            },
+        };
+        const error = new sdk.APIError(400, body, proxy);
+        expect([error.message, error.traceId, error.errorCode, error.requestId]).toEqual(["HTTP 400: bad", "t", "h", "q"]);
     });
 });

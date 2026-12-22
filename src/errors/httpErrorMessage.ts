@@ -15,7 +15,7 @@ export function withResponse<E extends FishAudioError>(
     codeBody: unknown,
 ): E {
     const { fields } = readError(statusCode, body, codeBody, rawResponse, error.message);
-    return Object.assign(withRawResponse(error, rawResponse), { statusCode, body }, fields);
+    return Object.assign(error, { rawResponse, statusCode, body }, fields);
 }
 
 /** Sets the response an error belongs to, with its trace id. */
@@ -24,14 +24,15 @@ export function withRawResponse<E extends FishAudioError>(error: E, rawResponse:
     return Object.assign(error, { rawResponse, ...(traceId !== undefined ? { traceId } : {}) });
 }
 
-type ResponseFields = { -readonly [K in "reason" | "errorCode" | "errors" | "retryAfter" | "requestId"]?: FishAudioError[K] };
+type ResponseFields = { -readonly [K in "traceId" | "reason" | "errorCode" | "errors" | "retryAfter" | "requestId"]?: FishAudioError[K] };
 
 /**
  * The message of an error and the fields its response has, and no others. This
- * is the one place an `APIError` reads its body, and it never throws: the body of an
- * error a caller builds can do anything when it is read, such as revoke itself.
- * Then the error keeps what was read before that, and always `message` and what
- * is in the headers.
+ * is the one place an `APIError` reads its body and response, and it never
+ * throws: those of an error a caller builds can do anything when they are read,
+ * such as revoke themselves. Then the error keeps what was read before that, and
+ * always `message`. The headers are read first, and one that cannot be read is
+ * absent.
  *
  * @param codeBody - As in `withResponse`.
  * @param message - The message, when it is not made from the status and the body.
@@ -43,23 +44,34 @@ export function readError(
     rawResponse: core.RawResponse | undefined,
     message: string | undefined,
 ): { message: string; fields: ResponseFields } {
-    const fields = headerFields(rawResponse?.headers);
+    const fields = headerFields(orAbsent(() => rawResponse?.headers));
+    const statusText = orAbsent(() => rawResponse?.statusText);
     let shown = message;
     try {
         const read = readBody(body);
-        shown ??= httpErrorMessage(statusCode, read, rawResponse?.statusText);
+        shown ??= httpErrorMessage(statusCode, read, statusText);
         addBodyFields(fields, read, codeBody === body ? read : readBody(codeBody));
     } catch {
         // What was read before stays.
     }
-    return { message: shown ?? httpErrorMessage(statusCode, undefined), fields };
+    return { message: shown ?? httpErrorMessage(statusCode, undefined, statusText), fields };
 }
 
-function headerFields(headers: Pick<Headers, "get"> | undefined): ResponseFields {
+function orAbsent<T>(read: () => T): T | undefined {
+    try {
+        return read();
+    } catch {
+        return undefined;
+    }
+}
+
+function headerFields(headers: core.RawResponse["headers"] | undefined): ResponseFields {
+    const traceId = headers !== undefined ? traceIdOf({ headers }) : undefined;
     const errorCode = errorCodeHeader(headers);
     const retryAfter = retryAfterSeconds(headerOrNone(headers, "retry-after"));
     const requestId = headerOrNone(headers, "x-request-id");
     return {
+        ...(traceId !== undefined ? { traceId } : {}),
         ...(errorCode !== undefined ? { errorCode } : {}),
         ...(retryAfter !== undefined ? { retryAfter } : {}),
         ...(requestId !== undefined ? { requestId } : {}),
