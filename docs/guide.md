@@ -1097,6 +1097,8 @@ try {
         // the voice does not exist
     } else if (err instanceof APIError) {
         console.error(err.message, err.traceId, err.errorCode);
+    } else {
+        throw err; // no answer from the API, such as a lost connection or a timeout
     }
 }
 ```
