@@ -9,6 +9,11 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 - **Live transcription can change the expected language during the session.** `configure({ language_hints: ["ja"] })` sets the language hint on `transcribe-stream-2` for the turns that open after the `configured` event, and `language_hints: []` clears it and returns to automatic detection.
 
+### Fixes
+
+- **Realtime connections check headers before opening.** Before opening a realtime connection (`textToSpeech.convertRealtime()`, `speechToText.convertRealtime()`, `duplex.converse()`), the SDK checks the custom header names and string values it is about to send, after its usual handling of its own headers such as `User-Agent`. A name that is not a valid HTTP token or a string value with a character HTTP does not allow fails with an SDK error that does not repeat the name or value, and no connection is opened. Leading and trailing spaces, tabs and line breaks in string values are removed, as on HTTP calls; a value consisting only of spaces and tabs is sent as given. ([#130](https://github.com/fishaudio/fish-audio-typescript/pull/130))
+- **A realtime connection that Node refuses as its request is sent no longer ends the process.** With a header such as `Trailer`, the call failed and, once the server closed the connection that had been started, an unhandled `socket hang up` error ended the process even when the failure was caught. Now that connection is closed and only the call fails. ([#130](https://github.com/fishaudio/fish-audio-typescript/pull/130))
+
 ## [0.19.0] - 2026-12-21
 
 ### Added
