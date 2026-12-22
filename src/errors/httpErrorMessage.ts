@@ -30,9 +30,10 @@ function responseFields(body: unknown, headers: Pick<Headers, "get"> | undefined
 }
 
 function readFields(body: unknown, headers: Pick<Headers, "get"> | undefined): Partial<FishAudioError> {
-    const reason = [field(body, "reason"), field(body, "code")].find((value) => typeof value === "string");
+    const code = field(body, "code");
+    const reason = [field(body, "reason"), code].find((value) => typeof value === "string");
     // `reason` stays as it is when empty, since what is sent again depends on it; the code skips it.
-    const errorCode = errorCodeHeader(headers) || reason || field(body, "code");
+    const errorCode = errorCodeHeader(headers) || reason || code;
     const errors = field(body, "errors");
     const retryAfter = retryAfterSeconds(headers?.get("retry-after")) ?? field(body, "retry_after");
     const requestId = headers?.get("x-request-id") ?? field(body, "request_id");

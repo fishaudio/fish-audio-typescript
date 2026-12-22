@@ -19,7 +19,8 @@ export class FishAudioError extends Error {
     /**
      * The API's machine-readable code for an error response, such as `invalid_api_key` or
      * `invalid_audio`: the `x-fish-error-code` header, else the body's `reason`, else its `code`.
-     * Not set by an error on an open realtime connection.
+     * Set on an `APIError` only: an error after a success's headers, such as a `TTSStreamError`,
+     * and an error on an open realtime connection have none.
      */
     declare public readonly errorCode?: string | undefined;
 
