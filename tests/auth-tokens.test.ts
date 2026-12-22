@@ -2,6 +2,7 @@ import { inspect } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
     FishAudioClient,
+    APIError,
     FishAudioError,
     ForbiddenError,
     TooManyRequestsError,
@@ -157,7 +158,7 @@ describe("client.auth.tokens.create", () => {
         fetchMock.mockResolvedValueOnce(response);
         const error = await client.auth.tokens.create({ scopes: ["stt:write"] }).catch((e: unknown) => e);
         expect(error).toBeInstanceOf(FishAudioError);
-        expect((error as FishAudioError).constructor).toBe(FishAudioError);
+        expect((error as FishAudioError).constructor).toBe(APIError);
         expect((error as FishAudioError).message).toBe(
             `POST /v1/auth/tokens answered ${response.status} with ${problem}.`,
         );

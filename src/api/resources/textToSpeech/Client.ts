@@ -96,7 +96,7 @@ export class TextToSpeech {
      * Converts text into speech using a voice of your choice and returns audio, as a stream that starts when
      * the response headers arrive. The timeout ends then; after it, `abortSignal` stops the stream.
      * Sent again after 408, 429 or 5xx, but not after a lost connection or a timeout before a status arrives.
-     * @throws {@link errors.FishAudioError} or a subclass: one per HTTP status (such as {@link apiErrors.NotFoundError}),
+     * @throws {@link errors.FishAudioError} or a subclass: an {@link errors.APIError} per HTTP status (such as {@link apiErrors.NotFoundError}),
      * {@link errors.FishAudioConnectionError} when the connection fails, {@link errors.FishAudioTimeoutError} on a timeout.
      * The stream is the response body itself: reading it throws the runtime's own error, such as `TypeError`
      * "terminated" when the connection breaks off, or a `DOMException` named `AbortError` when `abortSignal` aborts.
@@ -127,9 +127,9 @@ export class TextToSpeech {
      * does leaving the loop or `stream.close()`, which frees the connection. The SDK hears an abort through the
      * signal's `abort` event: a listener of yours that stops it (`stopImmediatePropagation()`) keeps a waiting
      * read from ending until more data arrives.
-     * @throws {@link errors.FishAudioError} or a subclass, from this call: one per HTTP status (such as
+     * @throws {@link errors.FishAudioError} or a subclass, from this call: an {@link errors.APIError} per HTTP status (such as
      * {@link apiErrors.BadRequestError} for an unknown `reference_id`), {@link errors.FishAudioConnectionError}
-     * when the connection fails, {@link errors.FishAudioTimeoutError} on a timeout, and a `FishAudioError`
+     * when the connection fails, {@link errors.FishAudioTimeoutError} on a timeout, and an `APIError`
      * with `statusCode` and `requestId` when a success answer is not an event stream (its body unread). While iterating: see {@link TTSTimestampStream}.
      * @example
      * import { FishAudioClient } from "fish-audio";

@@ -1,6 +1,5 @@
-import * as errors from "../../errors/index.js";
-import * as core from "../../core/index.js";
-import { httpErrorMessage, withResponse } from "../../errors/httpErrorMessage.js";
+import type * as core from "../../core/index.js";
+import { APIError } from "../../errors/APIError.js";
 
 /**
  * HTTP 5xx: the server failed. `statusCode` says which status. The SDK may
@@ -16,10 +15,9 @@ import { httpErrorMessage, withResponse } from "../../errors/httpErrorMessage.js
  * them sending again (it is still in `retryAfter`). A refused realtime connection
  * is never retried.
  */
-export class ServerError extends errors.FishAudioError {
+export class ServerError extends APIError {
     constructor(statusCode: number, body?: unknown, rawResponse?: core.RawResponse) {
-        super({ message: httpErrorMessage(statusCode, body, rawResponse?.statusText) });
+        super(statusCode, body, rawResponse);
         this.name = "ServerError";
-        withResponse(this, statusCode, body, rawResponse);
     }
 }

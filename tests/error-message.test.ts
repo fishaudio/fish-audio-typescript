@@ -9,7 +9,7 @@ import { createServer, type OutgoingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Duplex } from "node:stream";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { FishAudioClient, FishAudioError, UnprocessableEntityError, NotFoundError, ForbiddenError } from "../src/index.js";
+import { APIError, FishAudioClient, FishAudioError, UnprocessableEntityError, NotFoundError, ForbiddenError } from "../src/index.js";
 import { httpErrorMessage } from "../src/errors/httpErrorMessage.js";
 
 const SECRET = "my private script text";
@@ -700,6 +700,16 @@ describe("a refused realtime transcription handshake", () => {
         expect(error.body).toEqual(expected);
     });
 
+    it.each([
+        ["cut before its Content-Length", '{"reason":"a_reason"}', 90_000, undefined],
+        ["over 64 KiB", '{"reason":"a_reason"}'.padEnd(70_000), undefined, undefined],
+        ["whole", '{"reason":"a_reason"}', undefined, "a_reason"],
+    ])("gives the error code only of a body received whole: %s", async (_name, body, declared, code) => {
+        const error = await refused({ status: 403, reason: "Forbidden", headers: [], body, ...(declared === undefined ? {} : { declared }) });
+        expect(error.statusCode).toBe(403);
+        expect(error.errorCode).toBe(code);
+    });
+
     it("says the connection was refused for a 200 with no reason phrase, with the standard one", async () => {
         const error = await refused({ status: 200, reason: "", headers: [], body: "" });
         expect(error.message).toBe("The realtime connection was refused. HTTP 200: OK");
@@ -708,7 +718,7 @@ describe("a refused realtime transcription handshake", () => {
     it("says the connection was refused for a 200 page, without the page", async () => {
         const page = "<!DOCTYPE html><html><body>Sign in</body></html>";
         const error = await refused({ status: 200, reason: "OK", headers: [["Content-Type", "text/html"]], body: page });
-        expect(error.constructor).toBe(FishAudioError);
+        expect(error.constructor).toBe(APIError);
         expect(error.message).toBe("The realtime connection was refused. HTTP 200: OK");
         expect(error.statusCode).toBe(200);
         expect(error.body).toBe(page);
@@ -837,6 +847,104 @@ describe("size and failures", () => {
         const error = new UnprocessableEntityError(hostile as never);
         expect(error.message).toBe("HTTP 422: Unprocessable Entity");
         expect(error.body).toBe(hostile);
+    });
+
+    const revoked = (target: object = {}): never => {
+        const { proxy, revoke } = Proxy.revocable(target, {});
+        revoke();
+        return proxy as never;
+    };
+    const FIELDS = ["message", "detail", "errors", "error", "reason", "code", "retry_after", "request_id"];
+    const body = () => ({ reason: "a_reason", code: "a_code", errors: [{ field: "f" }], retry_after: 15, request_id: "r" });
+
+    it.each([
+        ["object", revoked()],
+        ["list", revoked([])],
+    ])("a revoked Proxy as the body still gives the error: %s", (_name, hostile) => {
+        for (const error of [
+            new APIError(400, hostile),
+            new APIError(400, hostile, undefined, "mine"),
+            new UnprocessableEntityError(hostile),
+            new FishAudioError({ message: "mine", body: hostile }),
+        ]) {
+            expect(error).toBeInstanceOf(FishAudioError);
+            expect(error.body === hostile).toBe(true);
+            expect(error.message).toMatch(/^(HTTP 4\d\d: \w+|mine)/);
+        }
+    });
+
+    it.each(["message", "detail", "errors", "error"])("a list in %s revoked while another field is read costs only itself", (name) => {
+        for (const later of ["code", "retry_after", "request_id"]) {
+            const { proxy, revoke } = Proxy.revocable([], {});
+            const { errors: _errors, ...rest } = body();
+            const hostile = Object.defineProperty({ ...rest, [name]: proxy }, later, {
+                enumerable: true,
+                get: () => {
+                    revoke();
+                    return (rest as Record<string, unknown>)[later];
+                },
+            });
+            for (const error of [new NotFoundError(hostile as never), new APIError(404, hostile)]) {
+                expect(error.message).toBe("HTTP 404: a_code");
+                expect([error.reason, error.errorCode, error.retryAfter, error.requestId]).toEqual(["a_reason", "a_reason", 15, "r"]);
+                expect("errors" in error).toBe(false);
+            }
+        }
+    });
+
+    it.each(FIELDS)("a failed read of %s costs only that field", (name) => {
+        const throwing = Object.defineProperty(body(), name, {
+            enumerable: true,
+            get() {
+                throw new Error("boom");
+            },
+        });
+        for (const hostile of [throwing, { ...body(), [name]: revoked() }, { ...body(), [name]: revoked([]) }]) {
+            for (const message of [undefined, "mine"]) {
+                const error = new APIError(400, hostile, undefined, message);
+                expect(error.message).toBe(message ?? (name === "code" ? "HTTP 400: Bad Request" : "HTTP 400: a_code"));
+                expect(error.reason).toBe(name === "reason" ? "a_code" : "a_reason");
+                expect(error.errorCode).toBe(error.reason);
+                expect(error.errors).toEqual(name === "errors" ? undefined : [{ field: "f" }]);
+                expect(error.retryAfter).toBe(name === "retry_after" ? undefined : 15);
+                expect(error.requestId).toBe(name === "request_id" ? undefined : "r");
+            }
+        }
+    });
+
+    it("a failed read inside detail or an entry leaves the other sources of the message", () => {
+        const throwing = {
+            get message() {
+                throw new Error("boom");
+            },
+            get msg() {
+                throw new Error("boom");
+            },
+            code: "detail_code",
+        };
+        expect(new APIError(400, { detail: throwing }).message).toBe("HTTP 400: detail_code");
+        expect(new APIError(400, { errors: [throwing], code: "a_code" }).message).toBe("HTTP 400: a_code");
+        expect(new APIError(400, { errors: [revoked()], code: "a_code" }).message).toBe("HTTP 400: a_code");
+    });
+
+    it("reads each field once, with a message given or not, so message and fields agree", () => {
+        for (const message of [undefined, "mine"]) {
+            const reads: Record<string, number> = {};
+            const counted = {};
+            for (const name of ["reason", "code", "errors"]) {
+                Object.defineProperty(counted, name, {
+                    enumerable: true,
+                    get() {
+                        reads[name] = (reads[name] ?? 0) + 1;
+                        return name === "errors" ? [] : `${name}_${reads[name]}`;
+                    },
+                });
+            }
+            const error = new APIError(400, counted, undefined, message);
+            expect(reads).toEqual({ reason: 1, code: 1, errors: 1 });
+            expect(error.message).toBe(message ?? "HTTP 400: code_1");
+            expect(error.errorCode).toBe("reason_1");
+        }
     });
 
     it("keeps the class, statusCode and body unchanged", async () => {

@@ -270,6 +270,8 @@ describe("failures while streaming", () => {
         expect((error as TTSStreamError).kind).toBe("server_error");
         expect((error as Error).message).toBe("Text-to-speech stream failed: synthesis failed");
         expect((error as FishAudioError).rawResponse?.headers.get("x-fish-trace-id")).toBe("trace-1");
+        expect((error as FishAudioError).traceId).toBe("trace-1");
+        expect("errorCode" in (error as FishAudioError)).toBe(false);
         await closed[0];
     });
 
@@ -327,6 +329,7 @@ describe("failures while streaming", () => {
         })();
         expect(audio).toEqual(["aa"]);
         expect(error).toBeInstanceOf(FishAudioConnectionError);
+        expect((error as FishAudioError).traceId).toBe("trace-1");
         expect((error as Error).message).toMatch(/^Connection lost while reading POST \/v1\/tts\/stream\/with-timestamp: /);
         expect((error as Error).message).toMatch(/The API may have generated the audio; sending it again is safe, but may bill it twice\.$/);
         expect((error as Error).cause).toBeDefined();

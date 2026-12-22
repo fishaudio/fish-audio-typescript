@@ -1,6 +1,5 @@
 import * as errors from "../../errors/index.js";
 import * as core from "../../core/index.js";
-import { httpErrorMessage, withResponse } from "../../errors/httpErrorMessage.js";
 import { BadRequestError, type BadRequestErrorBody } from "./BadRequestError.js";
 import { UnauthorizedError } from "./UnauthorizedError.js";
 import { PaymentRequiredError } from "./PaymentRequiredError.js";
@@ -14,14 +13,14 @@ import { ServerError } from "./ServerError.js";
 
 /**
  * The error for an HTTP status the API answered with: a subclass of
- * `FishAudioError` per status, `FishAudioError` itself for any other.
+ * `APIError` per status, `APIError` itself for any other.
  */
 export function statusError(
     statusCode: number,
     body: unknown,
     rawResponse?: core.RawResponse,
     cause?: unknown,
-): errors.FishAudioError {
+): errors.APIError {
     const error = classFor(statusCode, body, rawResponse);
     if (cause !== undefined) {
         // The body could not be read; the status and headers are still known.
@@ -30,7 +29,7 @@ export function statusError(
     return error;
 }
 
-function classFor(statusCode: number, body: unknown, rawResponse?: core.RawResponse): errors.FishAudioError {
+function classFor(statusCode: number, body: unknown, rawResponse?: core.RawResponse): errors.APIError {
     switch (statusCode) {
         case 400:
             return new BadRequestError(body as BadRequestErrorBody, rawResponse);
@@ -54,8 +53,7 @@ function classFor(statusCode: number, body: unknown, rawResponse?: core.RawRespo
     if (statusCode >= 500 && statusCode <= 599) {
         return new ServerError(statusCode, body, rawResponse);
     }
-    const error = new errors.FishAudioError({ message: httpErrorMessage(statusCode, body, rawResponse?.statusText) });
-    return withResponse(error, statusCode, body, rawResponse);
+    return new errors.APIError(statusCode, body, rawResponse);
 }
 
 /**
@@ -102,7 +100,7 @@ function notJsonObject(
     body: unknown,
     rawResponse: core.RawResponse,
     expected = "a JSON object",
-): errors.FishAudioError {
+): errors.APIError {
     const message = `${endpoint} answered ${statusCode} with a body that is not ${expected}.`;
-    return withResponse(new errors.FishAudioError({ message }), statusCode, body, rawResponse);
+    return new errors.APIError(statusCode, body, rawResponse, message);
 }

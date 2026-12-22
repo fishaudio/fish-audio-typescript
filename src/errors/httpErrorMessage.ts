@@ -1,46 +1,165 @@
 import type * as core from "../core/index.js";
-import type { FishAudioError } from "./FishAudioError.js";
+import { codeToken, errorCodeHeader, traceIdOf, type FishAudioError } from "./FishAudioError.js";
 
 /**
  * Sets the response fields of an error that was built with its final message
  * only, so the message is made once.
+ *
+ * @param codeBody - The parsed body the error code is looked for in: `body`, unless that was cut or is text the SDK did not parse.
  */
 export function withResponse<E extends FishAudioError>(
     error: E,
     statusCode: number,
     body: unknown,
     rawResponse: core.RawResponse | undefined,
+    codeBody: unknown,
 ): E {
-    return Object.assign(error, { statusCode, body, rawResponse }, responseFields(body, rawResponse?.headers));
+    const { fields } = readError(statusCode, body, codeBody, rawResponse, error.message);
+    return Object.assign(error, { rawResponse, statusCode, body }, fields);
 }
 
-/** The fields the response has, and no others. Like the message, it never throws in place of the error. */
-function responseFields(body: unknown, headers: Pick<Headers, "get"> | undefined): Partial<FishAudioError> {
+/** Sets the response an error belongs to, with its trace id. */
+export function withRawResponse<E extends FishAudioError>(error: E, rawResponse: core.RawResponse | undefined): E {
+    const traceId = traceIdOf(rawResponse);
+    return Object.assign(error, { rawResponse, ...(traceId !== undefined ? { traceId } : {}) });
+}
+
+type ResponseFields = { -readonly [K in "traceId" | "reason" | "errorCode" | "errors" | "retryAfter" | "requestId"]?: FishAudioError[K] };
+
+/**
+ * The message of an error and the fields its response has, and no others. This
+ * is the one place an `APIError` reads its body and response, and it never
+ * throws: those of an error a caller builds can do anything when they are read,
+ * such as revoke themselves. Then the error keeps what was read before that, and
+ * always `message`. The headers are read first, and one that cannot be read is
+ * absent.
+ *
+ * @param codeBody - As in `withResponse`.
+ * @param message - The message, when it is not made from the status and the body.
+ */
+export function readError(
+    statusCode: number,
+    body: unknown,
+    codeBody: unknown,
+    rawResponse: core.RawResponse | undefined,
+    message: string | undefined,
+): { message: string; fields: ResponseFields } {
+    const fields = headerFields(orAbsent(() => rawResponse?.headers));
+    const statusText = orAbsent(() => rawResponse?.statusText);
+    let shown = message;
     try {
-        return readFields(body, headers);
+        const read = readBody(body);
+        shown ??= httpErrorMessage(statusCode, read, statusText);
+        addBodyFields(fields, read, codeBody === body ? read : readBody(codeBody));
     } catch {
-        return {};
+        // What was read before stays.
+    }
+    return { message: shown ?? httpErrorMessage(statusCode, undefined, statusText), fields };
+}
+
+function orAbsent<T>(read: () => T): T | undefined {
+    try {
+        return read();
+    } catch {
+        return undefined;
     }
 }
 
-function readFields(body: unknown, headers: Pick<Headers, "get"> | undefined): Partial<FishAudioError> {
-    const reason = [field(body, "reason"), field(body, "code")].find((value) => typeof value === "string");
-    const errors = field(body, "errors");
-    const retryAfter = retryAfterSeconds(headers?.get("retry-after")) ?? field(body, "retry_after");
-    const requestId = headers?.get("x-request-id") ?? field(body, "request_id");
+function headerFields(headers: core.RawResponse["headers"] | undefined): ResponseFields {
+    const traceId = headers !== undefined ? traceIdOf({ headers }) : undefined;
+    const errorCode = errorCodeHeader(headers);
+    const retryAfter = retryAfterSeconds(headerOrNone(headers, "retry-after"));
+    const requestId = headerOrNone(headers, "x-request-id");
     return {
-        ...(typeof reason === "string" ? { reason } : {}),
-        ...(Array.isArray(errors) ? { errors } : {}),
-        ...(typeof retryAfter === "number" && retryAfter >= 0 ? { retryAfter } : {}),
-        ...(typeof requestId === "string" ? { requestId } : {}),
+        ...(traceId !== undefined ? { traceId } : {}),
+        ...(errorCode !== undefined ? { errorCode } : {}),
+        ...(retryAfter !== undefined ? { retryAfter } : {}),
+        ...(requestId !== undefined ? { requestId } : {}),
     };
+}
+
+/** Adds what the body has. A header that is there comes first. */
+function addBodyFields(fields: ResponseFields, body: unknown, codeBody: unknown): void {
+    // `reason` stays as sent, also when empty, since what is sent again depends on it.
+    const reason = [field(body, "reason"), field(body, "code")].find((value) => typeof value === "string");
+    if (typeof reason === "string") {
+        fields.reason = reason;
+    }
+    const errorCode = fields.errorCode ?? codeToken(field(codeBody, "reason")) ?? codeToken(field(codeBody, "code"));
+    if (errorCode !== undefined) {
+        fields.errorCode = errorCode;
+    }
+    const errors = field(body, "errors");
+    if (isList(errors)) {
+        fields.errors = errors;
+    }
+    const retryAfter = fields.retryAfter ?? field(body, "retry_after");
+    if (typeof retryAfter === "number" && Number.isFinite(retryAfter) && retryAfter >= 0) {
+        fields.retryAfter = retryAfter;
+    }
+    const requestId = fields.requestId ?? field(body, "request_id");
+    if (typeof requestId === "string") {
+        fields.requestId = requestId;
+    }
+}
+
+/**
+ * The fields of a body an error reads, each read once, so that the message and
+ * the error's fields agree. The body of an error a caller builds can have
+ * getters or be a `Proxy`: a field whose read fails is absent. A body that is not an object is returned as it is.
+ */
+function readBody(body: unknown): unknown {
+    if (body == null || typeof body !== "object") {
+        return body;
+    }
+    if (isList(body)) {
+        return body;
+    }
+    const read = readFields(body, ["message", "detail", "errors", "error", "reason", "code", "retry_after", "request_id"]);
+    if (read.detail != null && typeof read.detail === "object" && !isList(read.detail)) {
+        read.detail = readFields(read.detail, ["message", "code"]);
+    }
+    return read;
+}
+
+function readFields(data: object, keys: string[]): Record<string, unknown> {
+    const read: Record<string, unknown> = {};
+    for (const key of keys) {
+        try {
+            const value = field(data, key);
+            Array.isArray(value); // throws for a revoked `Proxy`, which nothing can read
+            read[key] = value;
+        } catch {
+            // Absent.
+        }
+    }
+    return read;
+}
+
+/** `Array.isArray`, and `false` for a `Proxy` that was revoked, also after its field was read. */
+function isList(value: unknown): value is any[] {
+    try {
+        return Array.isArray(value);
+    } catch {
+        return false;
+    }
+}
+
+function headerOrNone(headers: Pick<Headers, "get"> | undefined, name: string): string | undefined {
+    try {
+        const value = headers?.get(name);
+        return typeof value === "string" ? value : undefined;
+    } catch {
+        return undefined;
+    }
 }
 
 /** `Retry-After` is a number of seconds or an HTTP date, which starts with the weekday. Anything else is ignored. */
 export function retryAfterSeconds(value: string | null | undefined): number | undefined {
     const text = value?.trim() ?? "";
     if (/^\d+(\.\d+)?$/.test(text)) {
-        return Number(text);
+        const seconds = Number(text);
+        return Number.isFinite(seconds) ? seconds : undefined; // hundreds of digits are Infinity: not a wait
     }
     // `Date.parse` alone reads "-1" as a day in 2001. An HTTP date is in GMT, also
     // the asctime form, which does not say so (`Wed Dec  9 07:31:53 2026`);
@@ -138,8 +257,13 @@ function stringAt(value: unknown): string {
 function validationEntries(data: object): string {
     const places = Array.isArray(data) ? [data] : [field(data, "message"), field(data, "detail"), field(data, "errors")];
     for (const place of places) {
-        if (Array.isArray(place)) {
-            const line = entriesLine(place);
+        if (isList(place)) {
+            let line = "";
+            try {
+                line = entriesLine(place);
+            } catch {
+                // Entries that cannot be read show nothing.
+            }
             if (line !== "") {
                 return line;
             }

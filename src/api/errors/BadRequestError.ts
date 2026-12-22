@@ -1,6 +1,5 @@
-import * as errors from "../../errors/index.js";
-import * as core from "../../core/index.js";
-import { httpErrorMessage, withResponse } from "../../errors/httpErrorMessage.js";
+import type * as core from "../../core/index.js";
+import { APIError } from "../../errors/APIError.js";
 
 /** The body of a 400 response. */
 export interface BadRequestErrorBody {
@@ -14,10 +13,9 @@ export interface BadRequestErrorBody {
 }
 
 /** HTTP 400: the request was refused, such as an invalid parameter or an unknown `reference_id`. */
-export class BadRequestError extends errors.FishAudioError {
+export class BadRequestError extends APIError {
     constructor(body: BadRequestErrorBody, rawResponse?: core.RawResponse) {
-        super({ message: httpErrorMessage(400, body, rawResponse?.statusText) });
+        super(400, body, rawResponse);
         this.name = "BadRequestError";
-        withResponse(this, 400, body, rawResponse);
     }
 }

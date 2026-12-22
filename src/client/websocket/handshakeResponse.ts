@@ -2,7 +2,7 @@ import type { IncomingMessage } from "node:http";
 import { statusError } from "../../api/errors/toFishAudioError.js";
 import { Headers } from "../../core/fetcher/Headers.js";
 import type { RawResponse } from "../../core/fetcher/RawResponse.js";
-import { FishAudioError } from "../../errors/FishAudioError.js";
+import { APIError } from "../../errors/APIError.js";
 import { httpErrorMessage, withResponse } from "../../errors/httpErrorMessage.js";
 
 // The handshake response of both realtime clients (speech to text and text to
@@ -21,7 +21,7 @@ const REFUSAL_BODY_WAIT_MS = 1000;
  * received whole; any other response (a 200 page, a redirect) says the
  * connection was refused.
  */
-export function handshakeError(url: string, response: IncomingMessage, body: unknown, complete: boolean): FishAudioError {
+export function handshakeError(url: string, response: IncomingMessage, body: unknown, complete: boolean): APIError {
     const headers = new Headers();
     for (const [name, value] of Object.entries(response.headers)) {
         for (const item of Array.isArray(value) ? value : value === undefined ? [] : [value]) {
@@ -37,15 +37,18 @@ export function handshakeError(url: string, response: IncomingMessage, body: unk
         type: "basic",
         url,
     };
-    // The message reads only a body received whole; `body` keeps what arrived.
+    // The message and the error code read only a body received whole; `body` keeps what arrived.
     const shown = complete ? body : undefined;
     const error =
         statusCode >= 400
             ? statusError(statusCode, shown, rawResponse)
-            : new FishAudioError({
-                  message: `The realtime connection was refused. ${httpErrorMessage(statusCode, undefined, rawResponse.statusText)}`,
-              });
-    return withResponse(error, statusCode, body, rawResponse);
+            : new APIError(
+                  statusCode,
+                  shown,
+                  rawResponse,
+                  `The realtime connection was refused. ${httpErrorMessage(statusCode, undefined, rawResponse.statusText)}`,
+              );
+    return withResponse(error, statusCode, body, rawResponse, shown);
 }
 
 /** The handshake response in the shape HTTP calls report theirs. */

@@ -1,12 +1,10 @@
-import * as errors from "../../errors/index.js";
-import * as core from "../../core/index.js";
-import { httpErrorMessage, withResponse } from "../../errors/httpErrorMessage.js";
+import type * as core from "../../core/index.js";
+import { APIError } from "../../errors/APIError.js";
 
 /** HTTP 404: the voice or other resource does not exist. */
-export class NotFoundError extends errors.FishAudioError {
+export class NotFoundError extends APIError {
     constructor(body?: unknown, rawResponse?: core.RawResponse) {
-        super({ message: httpErrorMessage(404, body, rawResponse?.statusText) });
+        super(404, body, rawResponse);
         this.name = "NotFoundError";
-        withResponse(this, 404, body, rawResponse);
     }
 }
