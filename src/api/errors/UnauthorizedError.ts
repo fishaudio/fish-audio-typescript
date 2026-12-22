@@ -1,12 +1,10 @@
-import * as errors from "../../errors/index.js";
-import * as core from "../../core/index.js";
-import { httpErrorMessage, withResponse } from "../../errors/httpErrorMessage.js";
+import type * as core from "../../core/index.js";
+import { APIError } from "../../errors/APIError.js";
 
 /** HTTP 401: the API key is missing or invalid. */
-export class UnauthorizedError extends errors.FishAudioError {
+export class UnauthorizedError extends APIError {
     constructor(body?: unknown, rawResponse?: core.RawResponse) {
-        super({ message: httpErrorMessage(401, body, rawResponse?.statusText) });
+        super(401, body, rawResponse);
         this.name = "UnauthorizedError";
-        withResponse(this, 401, body, rawResponse);
     }
 }

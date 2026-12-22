@@ -21,17 +21,31 @@ interface APICreditResponse
   updated_at: string
   user_id: string
 
-type Backends = "drama-3" | "s1" | "s2-pro" | "s2.1-pro" | "s2.1-pro-free" | "s3-pro" | "s3-pro-free" | (string & {})
-
-class BadRequestError extends FishAudioError
-  new(body: BadRequestErrorBody, rawResponse?: RawResponse | undefined): BadRequestError
+class APIError extends FishAudioError
+  new(statusCode: number, body?: unknown, rawResponse?: RawResponse | undefined, message?: string | undefined): APIError
   readonly body?: unknown
+  readonly errorCode?: string | undefined
   readonly errors?: FieldError[] | undefined
   readonly rawResponse?: RawResponse | undefined
   readonly reason?: string | undefined
   readonly requestId?: string | undefined
   readonly retryAfter?: number | undefined
-  readonly statusCode?: number | undefined
+  readonly statusCode: number
+  readonly traceId?: string | undefined
+
+type Backends = "drama-3" | "s1" | "s2-pro" | "s2.1-pro" | "s2.1-pro-free" | "s3-pro" | "s3-pro-free" | (string & {})
+
+class BadRequestError extends APIError
+  new(body: BadRequestErrorBody, rawResponse?: RawResponse | undefined): BadRequestError
+  readonly body?: unknown
+  readonly errorCode?: string | undefined
+  readonly errors?: FieldError[] | undefined
+  readonly rawResponse?: RawResponse | undefined
+  readonly reason?: string | undefined
+  readonly requestId?: string | undefined
+  readonly retryAfter?: number | undefined
+  readonly statusCode: number
+  readonly traceId?: string | undefined
 
 interface BadRequestErrorBody
   code?: string
@@ -101,15 +115,17 @@ class CloseEvent
   readonly event: "stop"
   toJSON(): { event: string; }
 
-class ConflictError extends FishAudioError
+class ConflictError extends APIError
   new(body?: unknown, rawResponse?: RawResponse | undefined): ConflictError
   readonly body?: unknown
+  readonly errorCode?: string | undefined
   readonly errors?: FieldError[] | undefined
   readonly rawResponse?: RawResponse | undefined
   readonly reason?: string | undefined
   readonly requestId?: string | undefined
   readonly retryAfter?: number | undefined
-  readonly statusCode?: number | undefined
+  readonly statusCode: number
+  readonly traceId?: string | undefined
 
 interface CreateEphemeralTokenParams
   allowed_origins?: readonly string[] | null | undefined
@@ -160,6 +176,7 @@ class DuplexError extends FishAudioError
   readonly body?: unknown
   readonly closeCode?: number | undefined
   readonly code?: string | undefined
+  readonly errorCode?: string | undefined
   readonly errors?: FieldError[] | undefined
   readonly rawResponse?: RawResponse | undefined
   readonly reason?: string | undefined
@@ -168,6 +185,7 @@ class DuplexError extends FishAudioError
   readonly retryAfter?: number | undefined
   readonly sessionId?: string | undefined
   readonly statusCode?: number | undefined
+  readonly traceId?: string | undefined
 
 interface DuplexErrorEvent
   code: string
@@ -417,47 +435,55 @@ interface FishAudioClient.RequestOptions
 class FishAudioConnectionError extends FishAudioError
   new(message: string, cause?: unknown): FishAudioConnectionError
   readonly body?: unknown
+  readonly errorCode?: string | undefined
   readonly errors?: FieldError[] | undefined
   readonly rawResponse?: RawResponse | undefined
   readonly reason?: string | undefined
   readonly requestId?: string | undefined
   readonly retryAfter?: number | undefined
   readonly statusCode?: number | undefined
+  readonly traceId?: string | undefined
 
 class FishAudioError extends Error
   new(__0: { message?: string; statusCode?: number; body?: unknown; rawResponse?: RawResponse; }): FishAudioError
   readonly body?: unknown
+  readonly errorCode?: string | undefined
   readonly errors?: FieldError[] | undefined
   readonly rawResponse?: RawResponse | undefined
   readonly reason?: string | undefined
   readonly requestId?: string | undefined
   readonly retryAfter?: number | undefined
   readonly statusCode?: number | undefined
+  readonly traceId?: string | undefined
 
 class FishAudioTimeoutError extends FishAudioError
   new(message: string, rawResponse?: RawResponse | undefined): FishAudioTimeoutError
   readonly body?: unknown
+  readonly errorCode?: string | undefined
   readonly errors?: FieldError[] | undefined
   readonly rawResponse?: RawResponse | undefined
   readonly reason?: string | undefined
   readonly requestId?: string | undefined
   readonly retryAfter?: number | undefined
   readonly statusCode?: number | undefined
+  readonly traceId?: string | undefined
 
 class FlushEvent
   new(): FlushEvent
   readonly event: "flush"
   toJSON(): { event: string; }
 
-class ForbiddenError extends FishAudioError
+class ForbiddenError extends APIError
   new(body?: unknown, rawResponse?: RawResponse | undefined): ForbiddenError
   readonly body?: unknown
+  readonly errorCode?: string | undefined
   readonly errors?: FieldError[] | undefined
   readonly rawResponse?: RawResponse | undefined
   readonly reason?: string | undefined
   readonly requestId?: string | undefined
   readonly retryAfter?: number | undefined
-  readonly statusCode?: number | undefined
+  readonly statusCode: number
+  readonly traceId?: string | undefined
 
 interface GetBillingUsageParams
   from?: string
@@ -552,15 +578,17 @@ interface ModelSample
 
 type ModelSource = "licensed" | "normal" | "pvc" | "voice_design"
 
-class NotFoundError extends FishAudioError
+class NotFoundError extends APIError
   new(body?: unknown, rawResponse?: RawResponse | undefined): NotFoundError
   readonly body?: unknown
+  readonly errorCode?: string | undefined
   readonly errors?: FieldError[] | undefined
   readonly rawResponse?: RawResponse | undefined
   readonly reason?: string | undefined
   readonly requestId?: string | undefined
   readonly retryAfter?: number | undefined
-  readonly statusCode?: number | undefined
+  readonly statusCode: number
+  readonly traceId?: string | undefined
 
 interface PackageResponse
   balance: number
@@ -579,15 +607,17 @@ class PagePromise<Item, Extra = unknown> extends ResponsePromise<Page<Item, Extr
   [Symbol.asyncIterator](): AsyncGenerator<Item, void, undefined>
   withRawResponse(): Promise<WithRawResponse<Page<Item, Extra>>>
 
-class PaymentRequiredError extends FishAudioError
+class PaymentRequiredError extends APIError
   new(body?: unknown, rawResponse?: RawResponse | undefined): PaymentRequiredError
   readonly body?: unknown
+  readonly errorCode?: string | undefined
   readonly errors?: FieldError[] | undefined
   readonly rawResponse?: RawResponse | undefined
   readonly reason?: string | undefined
   readonly requestId?: string | undefined
   readonly retryAfter?: number | undefined
-  readonly statusCode?: number | undefined
+  readonly statusCode: number
+  readonly traceId?: string | undefined
 
 interface PronunciationDictionaryInline
   items: PronunciationItem[]
@@ -746,6 +776,7 @@ class RealtimeSTTError extends FishAudioError
   new(__0: { message: string; statusCode?: number | undefined; errorType?: string | undefined; requestId?: string | undefined; closeCode?: number | undefined; recoverable?: boolean | undefined; cause?: unknown; }): RealtimeSTTError
   readonly body?: unknown
   readonly closeCode?: number | undefined
+  readonly errorCode?: string | undefined
   readonly errorType?: string | undefined
   readonly errors?: FieldError[] | undefined
   readonly rawResponse?: RawResponse | undefined
@@ -754,6 +785,7 @@ class RealtimeSTTError extends FishAudioError
   readonly requestId?: string | undefined
   readonly retryAfter?: number | undefined
   readonly statusCode?: number | undefined
+  readonly traceId?: string | undefined
 
 interface RealtimeSTTErrorEvent
   code: number
@@ -906,12 +938,14 @@ class RealtimeTTSError extends FishAudioError
   new(__0: { message: string; closeCode?: number | undefined; rawResponse?: RawResponse | undefined; }): RealtimeTTSError
   readonly body?: unknown
   readonly closeCode?: number | undefined
+  readonly errorCode?: string | undefined
   readonly errors?: FieldError[] | undefined
   readonly rawResponse?: RawResponse | undefined
   readonly reason?: string | undefined
   readonly requestId?: string | undefined
   readonly retryAfter?: number | undefined
   readonly statusCode?: number | undefined
+  readonly traceId?: string | undefined
 
 interface ReferenceAudio
   audio: File
@@ -976,15 +1010,17 @@ interface STTSpeakerTurn
 
 type STTTextFormat = "spoken" | "written"
 
-class ServerError extends FishAudioError
+class ServerError extends APIError
   new(statusCode: number, body?: unknown, rawResponse?: RawResponse | undefined): ServerError
   readonly body?: unknown
+  readonly errorCode?: string | undefined
   readonly errors?: FieldError[] | undefined
   readonly rawResponse?: RawResponse | undefined
   readonly reason?: string | undefined
   readonly requestId?: string | undefined
   readonly retryAfter?: number | undefined
-  readonly statusCode?: number | undefined
+  readonly statusCode: number
+  readonly traceId?: string | undefined
 
 class SpeechToTextWebSocket extends SpeechToText
   new(options?: Options = {}): SpeechToTextWebSocket
@@ -1029,6 +1065,7 @@ interface TTSRequest
 class TTSStreamError extends FishAudioError
   new(__0: { message: string; kind: TTSStreamErrorKind; rawResponse: RawResponse; cause?: unknown; }): TTSStreamError
   readonly body?: unknown
+  readonly errorCode?: string | undefined
   readonly errors?: FieldError[] | undefined
   readonly kind: TTSStreamErrorKind
   readonly rawResponse: RawResponse
@@ -1036,6 +1073,7 @@ class TTSStreamError extends FishAudioError
   readonly requestId?: string | undefined
   readonly retryAfter?: number | undefined
   readonly statusCode?: number | undefined
+  readonly traceId?: string | undefined
 
 type TTSStreamErrorKind = "closed" | "incomplete" | "malformed_event" | "server_error"
 
@@ -1082,45 +1120,53 @@ class TextToSpeechWebSocket extends TextToSpeech
   streamWithTimestamps(request: TTSRequest, backend?: Backends = "s3-pro", requestOptions?: RequestOptions | undefined): HttpResponsePromise<TTSTimestampStream>
   toJSON(): Record<string, string>
 
-class TooEarlyError extends FishAudioError
+class TooEarlyError extends APIError
   new(body?: unknown, rawResponse?: RawResponse | undefined): TooEarlyError
   readonly body?: unknown
+  readonly errorCode?: string | undefined
   readonly errors?: FieldError[] | undefined
   readonly rawResponse?: RawResponse | undefined
   readonly reason?: string | undefined
   readonly requestId?: string | undefined
   readonly retryAfter?: number | undefined
-  readonly statusCode?: number | undefined
+  readonly statusCode: number
+  readonly traceId?: string | undefined
 
-class TooManyRequestsError extends FishAudioError
+class TooManyRequestsError extends APIError
   new(body?: unknown, rawResponse?: RawResponse | undefined): TooManyRequestsError
   readonly body?: unknown
+  readonly errorCode?: string | undefined
   readonly errors?: FieldError[] | undefined
   readonly rawResponse?: RawResponse | undefined
   readonly reason?: string | undefined
   readonly requestId?: string | undefined
   readonly retryAfter?: number | undefined
-  readonly statusCode?: number | undefined
+  readonly statusCode: number
+  readonly traceId?: string | undefined
 
-class UnauthorizedError extends FishAudioError
+class UnauthorizedError extends APIError
   new(body?: unknown, rawResponse?: RawResponse | undefined): UnauthorizedError
   readonly body?: unknown
+  readonly errorCode?: string | undefined
   readonly errors?: FieldError[] | undefined
   readonly rawResponse?: RawResponse | undefined
   readonly reason?: string | undefined
   readonly requestId?: string | undefined
   readonly retryAfter?: number | undefined
-  readonly statusCode?: number | undefined
+  readonly statusCode: number
+  readonly traceId?: string | undefined
 
-class UnprocessableEntityError extends FishAudioError
+class UnprocessableEntityError extends APIError
   new(body: HttpValidationError, rawResponse?: RawResponse | undefined): UnprocessableEntityError
   readonly body?: unknown
+  readonly errorCode?: string | undefined
   readonly errors?: FieldError[] | undefined
   readonly rawResponse?: RawResponse | undefined
   readonly reason?: string | undefined
   readonly requestId?: string | undefined
   readonly retryAfter?: number | undefined
-  readonly statusCode?: number | undefined
+  readonly statusCode: number
+  readonly traceId?: string | undefined
 
 interface UpdateModelRequest
   cover_image?: File

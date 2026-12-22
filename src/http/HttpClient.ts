@@ -2,10 +2,11 @@ import { statusError } from "../api/errors/toFishAudioError.js";
 import { abortRawResponse, unknownRawResponse } from "../core/fetcher/RawResponse.js";
 import { withUserAgent } from "../core/userAgent.js";
 import { FishAudioEnvironment } from "../environments.js";
+import { APIError } from "../errors/APIError.js";
 import { FishAudioConnectionError } from "../errors/FishAudioConnectionError.js";
 import { FishAudioError } from "../errors/FishAudioError.js";
 import { FishAudioTimeoutError } from "../errors/FishAudioTimeoutError.js";
-import { hasBodyReason, retryAfterSeconds, withResponse } from "../errors/httpErrorMessage.js";
+import { hasBodyReason, retryAfterSeconds } from "../errors/httpErrorMessage.js";
 import { appendFormField, checkBodyFieldOptions, checkFormFields, setFormFields, type BodyFieldOptions } from "./extraFields.js";
 import { checkedHeader, fillPath } from "./guards.js";
 import { Page, PagePromise } from "./page.js";
@@ -249,7 +250,7 @@ export class HttpClient {
         const location = response.headers.get("location");
         if (response.status >= 300 && response.status < 400 && location !== null) {
             const message = `HTTP ${response.status}: ${endpoint(call.operation)} is redirected to ${shownLocation(location, response.url || requestUrl(call))}, which the SDK does not follow. Check baseUrl.`;
-            throw withResponse(new FishAudioError({ message }), response.status, errorBody(body, response.headers), rawResponse);
+            throw new APIError(response.status, errorBody(body, response.headers), rawResponse, message);
         }
         if (!response.ok) {
             const error = statusError(response.status, errorBody(body, response.headers), rawResponse, readError);
@@ -567,9 +568,9 @@ function shownLocation(location: string, base: string | undefined): string {
 }
 
 /** The error for a success status whose body is not what the operation returns. */
-function unexpected(operation: Operation, problem: string, rawResponse: RawResponse, body: unknown): FishAudioError {
+function unexpected(operation: Operation, problem: string, rawResponse: RawResponse, body: unknown): APIError {
     const message = `${endpoint(operation)} answered ${rawResponse.status} with ${problem}.`;
-    return withResponse(new FishAudioError({ message }), rawResponse.status, body, rawResponse);
+    return new APIError(rawResponse.status, body, rawResponse, message);
 }
 
 /**

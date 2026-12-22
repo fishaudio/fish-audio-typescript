@@ -3,6 +3,7 @@ export { play } from "./client/play.js";
 export * from "./client/websocket/index.js";
 export * from "./api/index.js";
 export {
+    APIError,
     DuplexError,
     FishAudioConnectionError,
     FishAudioError,

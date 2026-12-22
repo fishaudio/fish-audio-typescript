@@ -270,6 +270,7 @@ describe("failures while streaming", () => {
         expect((error as TTSStreamError).kind).toBe("server_error");
         expect((error as Error).message).toBe("Text-to-speech stream failed: synthesis failed");
         expect((error as FishAudioError).rawResponse?.headers.get("x-fish-trace-id")).toBe("trace-1");
+        expect((error as FishAudioError).traceId).toBe("trace-1");
         await closed[0];
     });
 

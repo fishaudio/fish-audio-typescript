@@ -1,5 +1,5 @@
 import type * as core from "../core/index.js";
-import type { FishAudioError } from "./FishAudioError.js";
+import { traceIdOf, type FishAudioError } from "./FishAudioError.js";
 
 /**
  * Sets the response fields of an error that was built with its final message
@@ -11,7 +11,13 @@ export function withResponse<E extends FishAudioError>(
     body: unknown,
     rawResponse: core.RawResponse | undefined,
 ): E {
-    return Object.assign(error, { statusCode, body, rawResponse }, responseFields(body, rawResponse?.headers));
+    return Object.assign(withRawResponse(error, rawResponse), { statusCode, body }, responseFields(body, rawResponse?.headers));
+}
+
+/** Sets the response an error belongs to, with its trace id. */
+export function withRawResponse<E extends FishAudioError>(error: E, rawResponse: core.RawResponse | undefined): E {
+    const traceId = traceIdOf(rawResponse);
+    return Object.assign(error, { rawResponse, ...(traceId !== undefined ? { traceId } : {}) });
 }
 
 /** The fields the response has, and no others. Like the message, it never throws in place of the error. */
@@ -24,12 +30,14 @@ function responseFields(body: unknown, headers: Pick<Headers, "get"> | undefined
 }
 
 function readFields(body: unknown, headers: Pick<Headers, "get"> | undefined): Partial<FishAudioError> {
-    const reason = [field(body, "reason"), field(body, "code")].find((value) => typeof value === "string");
+    const reason = [field(body, "reason"), field(body, "code")].find((value) => typeof value === "string" && value !== "");
+    const errorCode = headers?.get("x-fish-error-code") || reason;
     const errors = field(body, "errors");
     const retryAfter = retryAfterSeconds(headers?.get("retry-after")) ?? field(body, "retry_after");
     const requestId = headers?.get("x-request-id") ?? field(body, "request_id");
     return {
         ...(typeof reason === "string" ? { reason } : {}),
+        ...(typeof errorCode === "string" ? { errorCode } : {}),
         ...(Array.isArray(errors) ? { errors } : {}),
         ...(typeof retryAfter === "number" && retryAfter >= 0 ? { retryAfter } : {}),
         ...(typeof requestId === "string" ? { requestId } : {}),

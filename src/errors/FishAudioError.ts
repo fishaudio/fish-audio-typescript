@@ -14,6 +14,14 @@ export class FishAudioError extends Error {
     declare public readonly retryAfter?: number | undefined;
     /** The API's id for this request, when it sends one. Include it when you contact support. */
     declare public readonly requestId?: string | undefined;
+    /** The `x-fish-trace-id` of the response the error belongs to, when it has one. Include it when you contact support. */
+    declare public readonly traceId?: string | undefined;
+    /**
+     * The API's machine-readable code for an error response, such as `invalid_api_key` or
+     * `invalid_audio`: the `x-fish-error-code` header, else what `reason` holds. Not set by an
+     * error on an open realtime connection, which has the server's code in its own field.
+     */
+    declare public readonly errorCode?: string | undefined;
 
     constructor({
         message,
@@ -30,6 +38,19 @@ export class FishAudioError extends Error {
         this.statusCode = statusCode;
         this.body = body;
         this.rawResponse = rawResponse;
+        const traceId = traceIdOf(rawResponse);
+        if (traceId !== undefined) {
+            this.traceId = traceId;
+        }
+    }
+}
+
+/** The trace id in the response's headers. Never throws in place of the error. */
+export function traceIdOf(rawResponse: Pick<core.RawResponse, "headers"> | undefined): string | undefined {
+    try {
+        return rawResponse?.headers.get("x-fish-trace-id") || undefined;
+    } catch {
+        return undefined;
     }
 }
 

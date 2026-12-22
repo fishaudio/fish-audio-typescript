@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
     BadRequestError,
     FishAudioClient,
+    APIError,
     FishAudioError,
     ForbiddenError,
     NotFoundError,
@@ -94,6 +95,8 @@ describe("a refused realtime text-to-speech handshake", () => {
         expect(refused.rawResponse?.status).toBe(401);
         expect(refused.rawResponse?.headers.get("x-fish-trace-id")).toBe("trace-123");
         expect(refused.rawResponse?.headers.get("x-fish-error-code")).toBe("invalid_api_key");
+        expect(refused.traceId).toBe("trace-123");
+        expect(refused.errorCode).toBe("invalid_api_key");
     });
 
     // One mapping for HTTP requests and both realtime clients: the class of the
@@ -104,7 +107,7 @@ describe("a refused realtime text-to-speech handshake", () => {
         [402, PaymentRequiredError],
         [403, ForbiddenError],
         [404, NotFoundError],
-        [418, FishAudioError],
+        [418, APIError],
         [422, UnprocessableEntityError],
         [425, TooEarlyError],
         [429, TooManyRequestsError],

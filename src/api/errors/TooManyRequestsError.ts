@@ -1,6 +1,5 @@
-import * as errors from "../../errors/index.js";
-import * as core from "../../core/index.js";
-import { httpErrorMessage, withResponse } from "../../errors/httpErrorMessage.js";
+import type * as core from "../../core/index.js";
+import { APIError } from "../../errors/APIError.js";
 
 /**
  * HTTP 429: rate limited. The SDK may have sent the request again before it
@@ -15,10 +14,9 @@ import { httpErrorMessage, withResponse } from "../../errors/httpErrorMessage.js
  * their wait and does not stop them sending again (it is still in `retryAfter`).
  * A refused realtime connection is never retried.
  */
-export class TooManyRequestsError extends errors.FishAudioError {
+export class TooManyRequestsError extends APIError {
     constructor(body?: unknown, rawResponse?: core.RawResponse) {
-        super({ message: httpErrorMessage(429, body, rawResponse?.statusText) });
+        super(429, body, rawResponse);
         this.name = "TooManyRequestsError";
-        withResponse(this, 429, body, rawResponse);
     }
 }

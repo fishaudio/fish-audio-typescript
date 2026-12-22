@@ -9,7 +9,7 @@ import { createServer, type OutgoingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Duplex } from "node:stream";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { FishAudioClient, FishAudioError, UnprocessableEntityError, NotFoundError, ForbiddenError } from "../src/index.js";
+import { APIError, FishAudioClient, FishAudioError, UnprocessableEntityError, NotFoundError, ForbiddenError } from "../src/index.js";
 import { httpErrorMessage } from "../src/errors/httpErrorMessage.js";
 
 const SECRET = "my private script text";
@@ -708,7 +708,7 @@ describe("a refused realtime transcription handshake", () => {
     it("says the connection was refused for a 200 page, without the page", async () => {
         const page = "<!DOCTYPE html><html><body>Sign in</body></html>";
         const error = await refused({ status: 200, reason: "OK", headers: [["Content-Type", "text/html"]], body: page });
-        expect(error.constructor).toBe(FishAudioError);
+        expect(error.constructor).toBe(APIError);
         expect(error.message).toBe("The realtime connection was refused. HTTP 200: OK");
         expect(error.statusCode).toBe(200);
         expect(error.body).toBe(page);

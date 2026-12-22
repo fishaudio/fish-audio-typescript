@@ -1,4 +1,5 @@
 export { FishAudioError } from "./FishAudioError.js";
+export { APIError } from "./APIError.js";
 export { FishAudioConnectionError } from "./FishAudioConnectionError.js";
 export { FishAudioTimeoutError } from "./FishAudioTimeoutError.js";
 export { RealtimeSTTError } from "./RealtimeSTTError.js";

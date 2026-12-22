@@ -1,12 +1,10 @@
-import * as errors from "../../errors/index.js";
-import * as core from "../../core/index.js";
-import { httpErrorMessage, withResponse } from "../../errors/httpErrorMessage.js";
+import type * as core from "../../core/index.js";
+import { APIError } from "../../errors/APIError.js";
 
 /** HTTP 425. */
-export class TooEarlyError extends errors.FishAudioError {
+export class TooEarlyError extends APIError {
     constructor(body?: unknown, rawResponse?: core.RawResponse) {
-        super({ message: httpErrorMessage(425, body, rawResponse?.statusText) });
+        super(425, body, rawResponse);
         this.name = "TooEarlyError";
-        withResponse(this, 425, body, rawResponse);
     }
 }

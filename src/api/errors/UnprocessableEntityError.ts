@@ -1,6 +1,5 @@
-import * as errors from "../../errors/index.js";
-import * as core from "../../core/index.js";
-import { httpErrorMessage, withResponse } from "../../errors/httpErrorMessage.js";
+import type * as core from "../../core/index.js";
+import { APIError } from "../../errors/APIError.js";
 
 export type ValidationErrorLocItem = string | number;
 
@@ -28,10 +27,9 @@ export interface HttpValidationError {
 }
 
 /** HTTP 422: a parameter or form field failed validation. */
-export class UnprocessableEntityError extends errors.FishAudioError {
+export class UnprocessableEntityError extends APIError {
     constructor(body: HttpValidationError, rawResponse?: core.RawResponse) {
-        super({ message: httpErrorMessage(422, body, rawResponse?.statusText) });
+        super(422, body, rawResponse);
         this.name = "UnprocessableEntityError";
-        withResponse(this, 422, body, rawResponse);
     }
 }

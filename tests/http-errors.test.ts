@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+    APIError,
     BadRequestError,
     FishAudioClient,
     FishAudioError,
@@ -85,6 +86,7 @@ describe("HTTP status errors", () => {
         const error = await failure(fish.voices.get("abc", NO_RETRY));
 
         expect(error).toBeInstanceOf(cls);
+        expect(error).toBeInstanceOf(APIError);
         expect(error).toBeInstanceOf(FishAudioError);
         expect(error.message).toBe(message);
         expect(error.name).toBe(cls.name);
@@ -119,10 +121,12 @@ describe("HTTP status errors", () => {
         expect((await failure(other.voices.get("abc"))).message).toBe("HTTP 400: Bad Request on GET /model/{voice_id}");
     });
 
-    it("keeps a text body in body, gives the status phrase, and another status as FishAudioError", async () => {
+    it("keeps a text body in body, gives the status phrase, and another status as APIError", async () => {
         const fish = await serve(answer(415, "Entity body in unsupported format", "text/plain; charset=utf-8"));
         const error = await failure(fish.voices.get("abc"));
-        expect(error.constructor).toBe(FishAudioError);
+        expect(error.constructor).toBe(APIError);
+        expect(error.name).toBe("APIError");
+        expect(error).toBeInstanceOf(FishAudioError);
         expect(error.message).toBe("HTTP 415: Unsupported Media Type on GET /model/{voice_id}");
         expect(error.statusCode).toBe(415);
         expect(error.body).toBe("Entity body in unsupported format");
@@ -364,6 +368,79 @@ describe("retries", () => {
         expect(requests).toBe(2);
         expect(Date.now() - started).toBeGreaterThanOrEqual(950);
     });
+});
+
+/** Answers with a JSON body and only the given headers. */
+function answerWith(status: number, body: unknown, headers: Record<string, string>): Handler {
+    return (_request, response) => {
+        response.writeHead(status, { "Content-Type": "application/json", ...headers });
+        response.end(JSON.stringify(body));
+    };
+}
+
+describe("the trace id and the error code", () => {
+    it.each([
+        ["the header", { status: 401, message: "Invalid Token" }, { "X-Fish-Error-Code": "invalid_api_key" }, "invalid_api_key"],
+        ["the header before the body", { code: "body_code" }, { "X-Fish-Error-Code": "header_code" }, "header_code"],
+        ["`code` in the body", { code: "invalid_audio", message: "Could not decode" }, {}, "invalid_audio"],
+        ["`reason` in the body", { reason: "concurrency_limit", message: "x" }, {}, "concurrency_limit"],
+        ["`reason` before `code`, as `reason` does", { reason: "a_reason", code: "a_code" }, {}, "a_reason"],
+        ["`code` when `reason` is empty", { reason: "", code: "a_code" }, {}, "a_code"],
+        ["the body when the header is empty", { code: "a_code" }, { "X-Fish-Error-Code": "" }, "a_code"],
+    ])("errorCode is %s", async (_name, body, headers, expected) => {
+        const fish = await serve(answerWith(400, body, { "X-Fish-Trace-Id": "trace-1", ...headers }));
+        const error = await failure(fish.voices.get("abc", NO_RETRY));
+        expect(error.errorCode).toBe(expected);
+        expect(error.traceId).toBe("trace-1");
+    });
+
+    it("neither is a field of an error whose response has none", async () => {
+        const fish = await serve(answerWith(404, { status: 404, message: "Model not found", code: 7 }, {}));
+        const error = await failure(fish.voices.get("abc", NO_RETRY));
+        expect(error).toBeInstanceOf(NotFoundError);
+        expect("errorCode" in error).toBe(false);
+        expect("traceId" in error).toBe(false);
+    });
+
+    it("the trace id is set on a success whose body is not what the call returns", async () => {
+        const fish = await serve(answer(200, "[1]"));
+        const error = await failure(fish.voices.get("abc", NO_RETRY));
+        expect(error.constructor).toBe(APIError);
+        expect(error.statusCode).toBe(200);
+        expect(error.traceId).toBe("trace-1");
+    });
+
+    it("an error without a response has neither, and is not an APIError", async () => {
+        const fish = new FishAudioClient({ apiKey: "key", baseUrl: "http://127.0.0.1:1" });
+        const error = await failure(fish.voices.get("abc", NO_RETRY));
+        expect(error).toBeInstanceOf(FishAudioError);
+        expect(error).not.toBeInstanceOf(APIError);
+        expect("traceId" in error).toBe(false);
+        expect("errorCode" in error).toBe(false);
+    });
+});
+
+// Code written before APIError, traceId and errorCode: every line of it is one a user has today.
+it("code that catches the classes and reads the fields from before still works", async () => {
+    const fish = await serve(answerWith(401, { message: "Invalid Token" }, { "X-Fish-Trace-Id": "t", "X-Fish-Error-Code": "c" }));
+    const seen: string[] = [];
+    try {
+        await fish.voices.get("abc", NO_RETRY);
+    } catch (error) {
+        if (error instanceof UnauthorizedError) {
+            seen.push(error.name, String(error.statusCode), JSON.stringify(error.body));
+        }
+        if (error instanceof FishAudioError && !(error instanceof FishAudioTimeoutError)) {
+            seen.push(error.rawResponse!.headers.get("x-fish-trace-id")!, error.rawResponse!.headers.get("x-fish-error-code")!);
+        }
+        seen.push((error as Error).message);
+    }
+    expect(seen).toEqual(["UnauthorizedError", "401", '{"message":"Invalid Token"}', "t", "c", "HTTP 401: Invalid Token"]);
+    // The classes are still made by hand, for a caller's own tests.
+    expect(new UnauthorizedError({ message: "x" }).message).toBe("HTTP 401: x");
+    expect(new NotFoundError({ message: "x" }).statusCode).toBe(404);
+    expect(new ServerError(503, { message: "x" }).statusCode).toBe(503);
+    expect(new FishAudioError({ message: "x", statusCode: 418 }).name).toBe("Error");
 });
 
 describe("a caller's abort, reported as before", () => {

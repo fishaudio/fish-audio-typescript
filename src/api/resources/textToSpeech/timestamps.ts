@@ -1,8 +1,9 @@
 import type * as core from "../../../core/index.js";
+import { APIError } from "../../../errors/APIError.js";
 import { FishAudioError } from "../../../errors/FishAudioError.js";
 import { FishAudioConnectionError } from "../../../errors/FishAudioConnectionError.js";
 import { TTSStreamError, type TTSStreamErrorKind } from "../../../errors/TTSStreamError.js";
-import { withResponse } from "../../../errors/httpErrorMessage.js";
+import { withRawResponse } from "../../../errors/httpErrorMessage.js";
 import { lostNote } from "../../../http/lostConnection.js";
 
 /** The endpoint of `streamWithTimestamps()` and `convertWithTimestamps()`. */
@@ -353,7 +354,7 @@ function discard(body: ResponseBody): void {
 
 /**
  * Checks that a success response is an event stream. A 2xx with another content type, or with no
- * body (204 and 205 always, whatever their content type), is a `FishAudioError` with its status and headers (`requestId` and the trace
+ * body (204 and 205 always, whatever their content type), is an `APIError` with its status and headers (`requestId` and the trace
  * id as on any API error); the body is cancelled at once, unread. An empty `200 text/event-stream`
  * is a stream without events. Other statuses are handled as for `convert()`, before this.
  */
@@ -369,12 +370,8 @@ export function checkEventStream(body: ResponseBody, rawResponse: core.RawRespon
     }
     discard(body);
     const problem = noContent || body === undefined || body === null ? "no body" : type === "" ? "no content type" : `content type ${type}`;
-    throw withResponse(
-        new FishAudioError({ message: `${ENDPOINT} answered ${rawResponse.status} with ${problem}, not an event stream.` }),
-        rawResponse.status,
-        undefined,
-        rawResponse,
-    );
+    const message = `${ENDPOINT} answered ${rawResponse.status} with ${problem}, not an event stream.`;
+    throw new APIError(rawResponse.status, undefined, rawResponse, message);
 }
 
 type State = "open" | "done" | "closed" | "aborted" | "failed";
@@ -568,7 +565,7 @@ export class TTSTimestampStream implements AsyncIterableIterator<TTSTimestampEve
                     `Connection lost while reading ${ENDPOINT}: ${message}.${lostNote({ kind: "billed", what: "audio" }, ENDPOINT, false)}`,
                     cause,
                 );
-                throw this.#fail(Object.assign(error, { rawResponse: this.rawResponse }));
+                throw this.#fail(withRawResponse(error, this.rawResponse));
             }
             if (chunk.done) {
                 this.#eof = true;

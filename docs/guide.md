@@ -210,7 +210,7 @@ for await (const event of stream) {
 - Read `stream.segments` again after each event instead of keeping an earlier copy: later events can still correct the last entries. An event is yours to change; that does not change `stream.segments`.
 - Leaving the loop (`break`, an error), `stream.close()` or the call's `abortSignal` closes the connection; no more events arrive after it, also none already received. It works in Node.js and in browsers.
 - `stream.collect()` returns the same result as `convertWithTimestamps`; call it instead of iterating, not after. Called after iterating has started, it throws and leaves the stream open, so close it. A stream closed or aborted before its end never gives a result from `collect()`: it throws.
-- Errors after the response headers carry them (`x-fish-trace-id`) in `rawResponse`. A `TTSStreamError` tells by its `kind` what happened: `"server_error"` (the API reported an error inside the stream), `"malformed_event"` (an event the SDK cannot read), `"incomplete"` (the stream stopped in the middle of an event) or `"closed"` (`collect()` on a stream closed before its end). A lost connection throws `FishAudioConnectionError`; your `abortSignal` throws its reason. A success answer that is not an event stream throws a `FishAudioError` with its `statusCode`, `requestId` and `rawResponse`; its body is not read. A wrong use of the stream (`next()` during `collect()`, `collect()` twice or after iterating) throws a `FishAudioError` with `rawResponse` too.
+- Errors after the response headers carry them in `rawResponse`, and the trace id in `traceId`. A `TTSStreamError` tells by its `kind` what happened: `"server_error"` (the API reported an error inside the stream), `"malformed_event"` (an event the SDK cannot read), `"incomplete"` (the stream stopped in the middle of an event) or `"closed"` (`collect()` on a stream closed before its end). A lost connection throws `FishAudioConnectionError`; your `abortSignal` throws its reason. A success answer that is not an event stream throws an `APIError` with its `statusCode`, `requestId` and `rawResponse`; its body is not read. A wrong use of the stream (`next()` during `collect()`, `collect()` twice or after iterating) throws a `FishAudioError` with `rawResponse` too.
 - Both calls are sent again, as `convert()` is, after 408, 429 and 5xx, but not after a lost connection or a timeout before a status arrives. A resend after the synthesis began can be billed again; pass `maxRetries: 0` to send once. The SDK does not follow redirects, so a redirect never sends the request again: it throws a `FishAudioError` with the status. The timeout ends with the response headers.
 
 #### WebSocket
@@ -257,7 +257,7 @@ connection.on(RealtimeEvents.ERROR, (err) => {
     failed = true;
     // Log the message and the fields you need: the whole error object can
     // include the response headers (cookies among them), the body and the URL.
-    const traceId = err instanceof FishAudioError ? err.rawResponse?.headers.get("x-fish-trace-id") : undefined;
+    const traceId = err instanceof FishAudioError ? err.traceId : undefined;
     console.error("WebSocket error:", err.message, traceId ? `(trace id ${traceId})` : "");
 });
 connection.on(RealtimeEvents.CLOSE, async () => {
@@ -1046,7 +1046,7 @@ A caller is waiting during `call.inbound`: the platform waits 5 seconds (`timeou
 
 ### Errors
 
-An HTTP request the API refuses throws a subclass of `FishAudioError` for its status, with the API's reason as the message (`HTTP 404: Model not found`) and `statusCode`, `body` and `rawResponse`:
+An HTTP request the API refuses throws a subclass of `APIError` for its status, with the API's reason as the message (`HTTP 404: Model not found`) and `statusCode`, `body` and `rawResponse`:
 
 | Status | Class |
 |---|---|
@@ -1060,9 +1060,11 @@ An HTTP request the API refuses throws a subclass of `FishAudioError` for its st
 | 425 | `TooEarlyError` |
 | 429 | `TooManyRequestsError` |
 | 500–599 | `ServerError` |
-| any other | `FishAudioError` |
+| any other | `APIError` |
 
-When the response has them, the error also carries `reason` (a machine-readable code such as `concurrency_limit_exceeded`), `errors` (the fields that failed validation), `retryAfter` (seconds) and `requestId`.
+Each of them is also a `FishAudioError`. An `APIError` means the API answered; a failed connection, a timeout and an error on an open realtime connection are not one.
+
+When the response has them, the error also carries `traceId` (the `x-fish-trace-id` header), `errorCode` (a machine-readable code such as `invalid_api_key`: the `x-fish-error-code` header, else what `reason` holds), `reason` (the code in the body, such as `concurrency_limit_exceeded`), `errors` (the fields that failed validation), `retryAfter` (seconds) and `requestId`.
 
 `body` is the JSON the API sent, the text when it is not JSON (such as a proxy's error page), or `undefined` when it could not be read (then `cause` is the read error). It is typed `unknown`: check it before reading a field such as `body.request_id`.
 
@@ -1082,19 +1084,19 @@ for await (const chunk of audio) process.stdout.write(chunk); // a break here th
 
 `instanceof` does not hold between the package's CommonJS and ES module builds: an error thrown by one build (for example through a CommonJS dependency) is not an instance of the class imported from the other. `statusCode` is the check that works across that boundary.
 
-A refused realtime speech-to-text connection throws the class the table gives for its status, with `statusCode`, `body` and `rawResponse`, from the loop. The SDK does not retry it. An error status gets its message by the same rule as an HTTP call, read only from a body received whole; `body` holds at most the first 64 KiB. Any other answer, such as a 200 page or a redirect, gives `The realtime connection was refused. HTTP 302: Found`. A compressed refusal body is not decoded, so its message is the status phrase. A refused realtime text-to-speech connection gives the same error, as its `ERROR` event. A realtime connection that does not open within 30 s (`timeoutInSeconds`) gives a `RealtimeSTTError` or a `RealtimeTTSError`, not a `FishAudioTimeoutError`. When you contact support, include the trace id and the error code. Either can be absent.
+A refused realtime speech-to-text connection throws the class the table gives for its status, with `statusCode`, `body` and `rawResponse`, from the loop. The SDK does not retry it. An error status gets its message by the same rule as an HTTP call, read only from a body received whole; `body` holds at most the first 64 KiB. Any other answer, such as a 200 page or a redirect, gives `The realtime connection was refused. HTTP 302: Found`. A compressed refusal body is not decoded, so its message is the status phrase. A refused realtime text-to-speech connection gives the same error, as its `ERROR` event. A realtime connection that does not open within 30 s (`timeoutInSeconds`) gives a `RealtimeSTTError` or a `RealtimeTTSError`, not a `FishAudioTimeoutError`. When you contact support, include `traceId` and `errorCode`. Either can be absent.
 
 <!-- example: expects-api-error 404 -->
 ```ts
-import { FishAudioError, NotFoundError } from "fish-audio";
+import { APIError, NotFoundError } from "fish-audio";
 
 try {
     await client.voices.get("0123456789abcdef0123456789abcdef"); // no voice has this id
 } catch (err) {
     if (err instanceof NotFoundError) {
         // the voice does not exist
-    } else if (err instanceof FishAudioError) {
-        console.error(err.message, err.rawResponse?.headers.get("x-fish-trace-id"), err.rawResponse?.headers.get("x-fish-error-code"));
+    } else if (err instanceof APIError) {
+        console.error(err.message, err.traceId, err.errorCode);
     }
 }
 ```
@@ -1110,7 +1112,7 @@ const { data: audio, rawResponse } = await fishAudio.textToSpeech
 const traceId = rawResponse.headers.get("x-fish-trace-id"); // null if not sent
 ```
 
-`speechToText.convert()`, `textToSpeech.streamWithTimestamps()` and `convertWithTimestamps()` work the same way (the stream also has `stream.rawResponse`, and its errors carry it); the result of `speechToText.convert()` has `request_id` when the API returns one. A realtime transcription stream has the handshake response as `stream.rawResponse` once the first event has arrived; it stays there after the session has ended or failed. On `textToSpeech.convertRealtime()`, a `RealtimeTTSError` carries it as `error.rawResponse`.
+`speechToText.convert()`, `textToSpeech.streamWithTimestamps()` and `convertWithTimestamps()` work the same way (the stream also has `stream.rawResponse`, and its errors carry it); the result of `speechToText.convert()` has `request_id` when the API returns one. A realtime transcription stream has the handshake response as `stream.rawResponse` once the first event has arrived; it stays there after the session has ended or failed. On `textToSpeech.convertRealtime()`, a `RealtimeTTSError` carries it as `error.rawResponse`, and its trace id as `error.traceId`.
 
 ## Tracing
 
