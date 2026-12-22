@@ -719,7 +719,7 @@ interface RealtimeSTTContext
 
 interface RealtimeSTTContextAddMessage
   items: RealtimeSTTContextItem[]
-  reset_history?: boolean
+  reset_history?: boolean | undefined
   type: "context_add"
 
 interface RealtimeSTTContextItem

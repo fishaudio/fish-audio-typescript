@@ -233,7 +233,7 @@ export interface RealtimeSTTAgentSpeakingMessage {
 export interface RealtimeSTTContextAddMessage {
     type: "context_add";
     items: RealtimeSTTContextItem[];
-    reset_history?: boolean;
+    reset_history?: boolean | undefined;
 }
 
 export interface RealtimeSTTConfigureMessage extends RealtimeSTTConfigureRequest {
