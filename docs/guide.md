@@ -1064,7 +1064,7 @@ An HTTP request the API refuses throws a subclass of `APIError` for its status, 
 
 Each of them is also a `FishAudioError`. An `APIError` means the API answered; a failed connection, a timeout and an error on an open realtime connection are not one.
 
-When the response has them, the error also carries `traceId` (the `x-fish-trace-id` header), `errorCode` (a machine-readable code such as `invalid_api_key`: the `x-fish-error-code` header, else what `reason` holds), `reason` (the code in the body, such as `concurrency_limit_exceeded`), `errors` (the fields that failed validation), `retryAfter` (seconds) and `requestId`.
+When the response has them, the error also carries `traceId` (the `x-fish-trace-id` header), `errorCode` (a machine-readable code such as `invalid_api_key`: the `x-fish-error-code` header, else the body's `reason`, else its `code`), `reason` (the code in the body, such as `concurrency_limit_exceeded`), `errors` (the fields that failed validation), `retryAfter` (seconds) and `requestId`.
 
 `body` is the JSON the API sent, the text when it is not JSON (such as a proxy's error page), or `undefined` when it could not be read (then `cause` is the read error). It is typed `unknown`: check it before reading a field such as `body.request_id`.
 

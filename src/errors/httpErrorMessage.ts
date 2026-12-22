@@ -1,5 +1,5 @@
 import type * as core from "../core/index.js";
-import { traceIdOf, type FishAudioError } from "./FishAudioError.js";
+import { errorCodeHeader, traceIdOf, type FishAudioError } from "./FishAudioError.js";
 
 /**
  * Sets the response fields of an error that was built with its final message
@@ -30,14 +30,15 @@ function responseFields(body: unknown, headers: Pick<Headers, "get"> | undefined
 }
 
 function readFields(body: unknown, headers: Pick<Headers, "get"> | undefined): Partial<FishAudioError> {
-    const reason = [field(body, "reason"), field(body, "code")].find((value) => typeof value === "string" && value !== "");
-    const errorCode = headers?.get("x-fish-error-code") || reason;
+    const reason = [field(body, "reason"), field(body, "code")].find((value) => typeof value === "string");
+    // `reason` stays as it is when empty, since what is sent again depends on it; the code skips it.
+    const errorCode = errorCodeHeader(headers) || reason || field(body, "code");
     const errors = field(body, "errors");
     const retryAfter = retryAfterSeconds(headers?.get("retry-after")) ?? field(body, "retry_after");
     const requestId = headers?.get("x-request-id") ?? field(body, "request_id");
     return {
         ...(typeof reason === "string" ? { reason } : {}),
-        ...(typeof errorCode === "string" ? { errorCode } : {}),
+        ...(typeof errorCode === "string" && errorCode !== "" ? { errorCode } : {}),
         ...(Array.isArray(errors) ? { errors } : {}),
         ...(typeof retryAfter === "number" && retryAfter >= 0 ? { retryAfter } : {}),
         ...(typeof requestId === "string" ? { requestId } : {}),

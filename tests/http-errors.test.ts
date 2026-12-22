@@ -443,6 +443,29 @@ it("code that catches the classes and reads the fields from before still works",
     expect(new FishAudioError({ message: "x", statusCode: 418 }).name).toBe("Error");
 });
 
+it("an empty `reason` stays as it was, so what is sent again does not change", async () => {
+    let requests = 0;
+    const fish = await serve((request, response) => {
+        requests++;
+        answerWith(409, { reason: "", code: "idempotency_key_conflict", retry_after: 0 }, {})(request, response);
+    });
+    const error = await failure(fish.agents.calls.create({ agent_id: "a", to: "+1" } as never));
+    expect(requests).toBe(1);
+    expect(error.reason).toBe("");
+    expect(error.errorCode).toBe("idempotency_key_conflict");
+});
+
+it("headers that cannot give the error code do not cost the error its other fields", () => {
+    const headers = new Headers({ "x-fish-trace-id": "t", "retry-after": "3" });
+    const get = headers.get.bind(headers);
+    headers.get = (name) => {
+        if (name === "x-fish-error-code") throw new Error("unreadable");
+        return get(name);
+    };
+    const error = new APIError(409, { reason: "r", request_id: "q" }, { headers, status: 409, statusText: "" } as never);
+    expect([error.reason, error.requestId, error.retryAfter, error.traceId, error.errorCode]).toEqual(["r", "q", 3, "t", "r"]);
+});
+
 describe("a caller's abort, reported as before", () => {
     /** The error every caller's abort has always given: a plain FishAudioError with the fetcher's placeholder response. */
     function expectUserAbort(error: FishAudioError): void {

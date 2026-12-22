@@ -18,8 +18,8 @@ export class FishAudioError extends Error {
     declare public readonly traceId?: string | undefined;
     /**
      * The API's machine-readable code for an error response, such as `invalid_api_key` or
-     * `invalid_audio`: the `x-fish-error-code` header, else what `reason` holds. Not set by an
-     * error on an open realtime connection, which has the server's code in its own field.
+     * `invalid_audio`: the `x-fish-error-code` header, else the body's `reason`, else its `code`.
+     * Not set by an error on an open realtime connection.
      */
     declare public readonly errorCode?: string | undefined;
 
@@ -49,6 +49,15 @@ export class FishAudioError extends Error {
 export function traceIdOf(rawResponse: Pick<core.RawResponse, "headers"> | undefined): string | undefined {
     try {
         return rawResponse?.headers.get("x-fish-trace-id") || undefined;
+    } catch {
+        return undefined;
+    }
+}
+
+/** The error code in the headers. Never throws: the other fields of the error do not depend on it. */
+export function errorCodeHeader(headers: Pick<Headers, "get"> | undefined): string | undefined {
+    try {
+        return headers?.get("x-fish-error-code") || undefined;
     } catch {
         return undefined;
     }
