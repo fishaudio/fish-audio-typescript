@@ -8,8 +8,6 @@ interface Source {
     iterator: AsyncIterator<Uint8Array>;
     /** Ends a stream also while a read waits for data, which `iterator.return()` cannot do. */
     cancel?: (() => unknown) | undefined;
-    /** Rejects when a web stream breaks, also while nothing is read from it. */
-    closed?: Promise<unknown>;
 }
 
 async function* chunksOf(reader: ReadableStreamDefaultReader<Uint8Array>): AsyncGenerator<Uint8Array> {
@@ -37,7 +35,7 @@ function open(audio: AsyncIterable<Uint8Array>): Source {
     const stream = audio as Partial<ReadableStream<Uint8Array> & Stream.Readable> | undefined;
     if (typeof stream?.getReader === "function") {
         const reader = (audio as ReadableStream<Uint8Array>).getReader();
-        return { iterator: chunksOf(reader), cancel: () => reader.cancel(), closed: reader.closed };
+        return { iterator: chunksOf(reader), cancel: () => reader.cancel() };
     }
     if (typeof stream?.[Symbol.asyncIterator] !== "function") {
         return { iterator: readByNode(audio as unknown as Iterable<Uint8Array>) };
@@ -60,77 +58,57 @@ export async function play(audio: AsyncIterable<Uint8Array>): Promise<void> {
         });
     }
 
-    const { iterator, cancel, closed } = open(audio);
-    // Read to its end, or broken: there is nothing left to release.
-    let ended = false;
-    let released = false;
-    const read = async (): Promise<IteratorResult<Uint8Array>> => {
-        try {
-            const result = await iterator.next();
-            ended = result.done === true;
-            return result;
-        } catch (error) {
-            ended = true;
-            throw error;
-        }
-    };
-    // Read before anything is awaited: a Node.js stream reports an error once, and only to someone who reads it by then.
-    const first = read();
-    first.catch(() => {});
-
-    let ffplay: ChildProcess.ChildProcess | undefined;
-    let exit: Promise<number | null> | undefined;
-    try {
-        const { spawn, spawnSync } = await importNodeBuiltin<typeof ChildProcess>("node:child_process");
-        if (spawnSync("ffplay", ["-version"], { stdio: "ignore" }).error) {
-            throw new FishAudioError({
-                message: `ffplay from ffmpeg not found, necessary to play audio.
+    const { spawn } = await importNodeBuiltin<typeof ChildProcess>("node:child_process");
+    const ffplay = spawn("ffplay", ["-autoexit", "-", "-nodisp"], {
+        stdio: ["pipe", "ignore", "pipe"],
+    });
+    const exited = new Promise<number | null>((resolve, reject) => {
+        ffplay.on("close", resolve);
+        ffplay.on("error", (error: NodeJS.ErrnoException) => {
+            const message =
+                error.code === "ENOENT"
+                    ? `ffplay from ffmpeg not found, necessary to play audio.
             On mac you can install it with 'brew install ffmpeg'.
-            On linux and windows you can install it from https://ffmpeg.org/`,
-            });
-        }
-
-        let chunk = await first;
-
-        const player = spawn("ffplay", ["-autoexit", "-", "-nodisp"], {
-            stdio: ["pipe", "ignore", "pipe"],
+            On linux and windows you can install it from https://ffmpeg.org/`
+                    : `Failed to start ffplay: ${error.message}`;
+            reject(new FishAudioError({ message }));
         });
-        ffplay = player;
-        const exited = new Promise<number | null>((resolve, reject) => {
-            player.on("close", resolve);
-            player.on("error", (err: Error) => {
-                reject(new FishAudioError({ message: `Failed to start ffplay: ${err.message}` }));
-            });
-        });
-        exit = exited;
-        exited.catch(() => {});
+    });
+    // The audio is not touched before ffplay runs.
+    await Promise.race([new Promise((resolve) => ffplay.once("spawn", resolve)), exited]);
+
+    let source: Source | undefined;
+    let ended = false;
+    try {
+        const { iterator } = (source = open(audio));
+        const { stdin, stderr } = ffplay;
         // A failed write means that ffplay stopped reading: how it exits says why.
-        player.stdin.on("error", () => {});
+        stdin.on("error", () => {});
         const errorChunks: Buffer[] = [];
-        player.stderr.on("data", (data: Buffer) => {
+        stderr.on("data", (data: Buffer) => {
             errorChunks.push(data);
         });
 
-        const write = (data: Uint8Array) =>
-            new Promise<boolean>((resolve) => player.stdin.write(data, (error) => resolve(!error)));
+        // One piece at a time: the next is read when ffplay has taken the one before, so the audio may reuse its buffer.
         const send = async (): Promise<void> => {
-            while (!chunk.done && !released) {
-                // The next read starts with the write, so audio that breaks stops ffplay also while it has enough to play.
-                const [next, written] = await Promise.all([read(), write(chunk.value)]);
-                if (!written) {
+            for (;;) {
+                const { done, value } = await iterator.next();
+                if (done) {
+                    ended = true;
+                    stdin.end();
                     return;
                 }
-                chunk = next;
+                if (!(await new Promise<boolean>((resolve) => stdin.write(value, (error) => resolve(!error))))) {
+                    return;
+                }
             }
-            player.stdin.end();
         };
 
         await new Promise<void>((resolve, reject) => {
             send().catch(reject);
-            closed?.catch(reject);
             exited.then((code) => {
                 // ffplay exits with 0 also for audio it cannot read, so ask whether it took all of it.
-                const cut = !chunk.done || !player.stdin.writableFinished;
+                const cut = !ended || !stdin.writableFinished;
                 if (code === 0 && !cut) {
                     resolve();
                     return;
@@ -144,17 +122,13 @@ export async function play(audio: AsyncIterable<Uint8Array>): Promise<void> {
             }, reject);
         });
     } finally {
-        released = true;
+        // Not awaited, and its errors are not the audio's: play() has its outcome.
+        const release = async (end: (() => unknown) | undefined) => end?.();
         if (!ended) {
-            // Not awaited, and its errors are not the audio's: play() has its outcome.
-            const release = async (end: (() => unknown) | undefined) => end?.();
-            release(cancel).catch(() => {});
-            release(() => iterator.return?.()).catch(() => {});
+            release(source?.cancel).catch(() => {});
         }
-        // Without a pid it never started.
-        if (ffplay?.pid !== undefined) {
-            ffplay.kill("SIGKILL");
-            await exit?.catch(() => {});
-        }
+        release(() => source?.iterator.return?.()).catch(() => {});
+        ffplay.kill("SIGKILL");
+        await exited.catch(() => {});
     }
 }
