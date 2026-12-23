@@ -22,7 +22,15 @@ export async function play(audio: AsyncIterable<Uint8Array>): Promise<void> {
         });
     }
 
-    const source = Readable.from(audio);
+    // Iterating a stream cannot stop it while a read waits for data, so a stream is ended itself.
+    const source =
+        typeof ReadableStream !== "undefined" && audio instanceof ReadableStream
+            ? Readable.fromWeb(audio as unknown as Parameters<typeof Readable.fromWeb>[0])
+            : Readable.from(audio);
+    const release = (): void => {
+        source.destroy();
+        (audio as { destroy?: () => void }).destroy?.();
+    };
     const ffplay = spawn("ffplay", ["-autoexit", "-", "-nodisp"], {
         stdio: ["pipe", "ignore", "pipe"],
     });
@@ -38,7 +46,7 @@ export async function play(audio: AsyncIterable<Uint8Array>): Promise<void> {
         }
     });
     // ffplay stopped reading: how it exits says why, so only the source is released.
-    ffplay.stdin.on("error", () => source.destroy());
+    ffplay.stdin.on("error", release);
     source.pipe(ffplay.stdin);
 
     const errorChunks: Buffer[] = [];
@@ -50,7 +58,7 @@ export async function play(audio: AsyncIterable<Uint8Array>): Promise<void> {
         ffplay.on("close", (code: number) => {
             // ffplay exits with 0 also for audio it cannot read, so ask whether it took all of it.
             const cut = !source.readableEnded || !ffplay.stdin.writableFinished;
-            source.destroy();
+            release();
             if (broken !== undefined) {
                 reject(broken.error);
             } else if (code === 0 && !cut) {
@@ -65,7 +73,7 @@ export async function play(audio: AsyncIterable<Uint8Array>): Promise<void> {
             }
         });
         ffplay.on("error", (err: Error) => {
-            source.destroy();
+            release();
             reject(new FishAudioError({ message: `Failed to start ffplay: ${err.message}` }));
         });
     });

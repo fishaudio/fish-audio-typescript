@@ -1,6 +1,7 @@
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
+import { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { play } from "../src/client/play.js";
 import { FishAudioError } from "../src/errors/FishAudioError.js";
@@ -37,17 +38,20 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-    if (playerRuns()) process.kill(playerPid(), "SIGKILL");
+    const pid = playerPid();
+    if (playerRuns()) process.kill(pid, "SIGKILL");
     vi.unstubAllEnvs();
     rmSync(dir, { recursive: true, force: true });
 });
 
-const playerPid = () => Number(readFileSync(pidFile, "utf8"));
+/** 0 when no player has started. */
+const playerPid = () => (existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8")) : 0);
 
 function playerRuns(): boolean {
-    if (!existsSync(pidFile)) return false;
+    const pid = playerPid();
+    if (pid === 0) return false; // Signalling 0 would reach the test runner itself.
     try {
-        process.kill(playerPid(), 0);
+        process.kill(pid, 0);
         return true;
     } catch {
         return false;
@@ -102,6 +106,41 @@ describe.skipIf(process.platform === "win32")("play()", () => {
             `ffplay exited with code ${code} before the end of the audio. Stderr: Invalid data`,
         );
         await vi.waitFor(() => expect(released).toBe(true), 5000);
+    });
+
+    it.each(["web", "Node.js"])("ends a %s stream that has stalled when the player quits", async (kind) => {
+        vi.stubEnv("FAKE_FFPLAY", "quit 0");
+        const ended = vi.fn();
+        const audio =
+            kind === "web"
+                ? new ReadableStream<Uint8Array>({
+                      start: (controller) => controller.enqueue(new Uint8Array(1000)),
+                      cancel: ended,
+                  })
+                : new Readable({
+                      read() {},
+                      destroy(error, done) {
+                          ended();
+                          done(error);
+                      },
+                  });
+        if (audio instanceof Readable) audio.push(new Uint8Array(1000));
+        await expect(play(audio)).rejects.toThrow("before the end of the audio");
+        await vi.waitFor(() => expect(ended).toHaveBeenCalledOnce());
+    });
+
+    it("rejects with the error of a web stream that breaks", async () => {
+        vi.stubEnv("FAKE_FFPLAY", "long");
+        const broken = new FishAudioError({ message: "the connection was lost" });
+        const audio = new ReadableStream<Uint8Array>({
+            async start(controller) {
+                controller.enqueue(new Uint8Array(1000));
+                await playerStarted();
+                controller.error(broken);
+            },
+        });
+        await expect(play(audio)).rejects.toBe(broken);
+        expect(playerRuns()).toBe(false);
     });
 
     it("starts no player for a value it cannot read", async () => {
