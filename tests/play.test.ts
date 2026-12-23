@@ -127,6 +127,13 @@ describe.skipIf(process.platform === "win32")("play()", () => {
         if (audio instanceof Readable) audio.push(new Uint8Array(1000));
         await expect(play(audio)).rejects.toThrow("before the end of the audio");
         await vi.waitFor(() => expect(ended).toHaveBeenCalledOnce());
+        if (audio instanceof ReadableStream) await vi.waitFor(() => expect(audio.locked).toBe(false));
+    });
+
+    it("leaves a web stream unlocked after the whole audio", async () => {
+        const web = new Blob([new Uint8Array(1000)]).stream();
+        await play(web);
+        await expect(web.cancel()).resolves.toBeUndefined();
     });
 
     it("rejects with the error of a web stream that breaks", async () => {

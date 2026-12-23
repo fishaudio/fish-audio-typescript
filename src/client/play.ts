@@ -4,6 +4,25 @@ import { FishAudioError } from "../errors/FishAudioError.js";
 import { importNodeBuiltin } from "../core/node.js";
 import { isNode } from "./utils.js";
 
+async function* chunksOf(reader: ReadableStreamDefaultReader<Uint8Array>): AsyncGenerator<Uint8Array> {
+    try {
+        for (;;) {
+            const { done, value } = await reader.read();
+            if (done) {
+                return;
+            }
+            yield value;
+        }
+    } finally {
+        reader.releaseLock();
+    }
+}
+
+/**
+ * Plays audio with `ffplay` (from ffmpeg) and resolves when it has played to
+ * the end. Rejects with the audio's own error when the audio breaks, and with
+ * a `FishAudioError` when `ffplay` is missing, fails, or quits before the end.
+ */
 export async function play(audio: AsyncIterable<Uint8Array>): Promise<void> {
     if (!isNode()) {
         throw new FishAudioError({
@@ -22,14 +41,19 @@ export async function play(audio: AsyncIterable<Uint8Array>): Promise<void> {
         });
     }
 
-    // Iterating a stream cannot stop it while a read waits for data, so a stream is ended itself.
-    const source =
+    // A web stream is read through its own reader: iterating it could not cancel it while a read waits for data.
+    const reader =
         typeof ReadableStream !== "undefined" && audio instanceof ReadableStream
-            ? Readable.fromWeb(audio as unknown as Parameters<typeof Readable.fromWeb>[0])
-            : Readable.from(audio);
+            ? (audio as ReadableStream<Uint8Array>).getReader()
+            : undefined;
+    const source = Readable.from(reader === undefined ? audio : chunksOf(reader));
+    // Ends audio that is not read to its end. Audio that is stays as it is.
     const release = (): void => {
+        reader?.cancel().catch(() => {});
+        if (audio instanceof Readable) {
+            audio.destroy();
+        }
         source.destroy();
-        (audio as { destroy?: () => void }).destroy?.();
     };
     const ffplay = spawn("ffplay", ["-autoexit", "-", "-nodisp"], {
         stdio: ["pipe", "ignore", "pipe"],
@@ -58,7 +82,9 @@ export async function play(audio: AsyncIterable<Uint8Array>): Promise<void> {
         ffplay.on("close", (code: number) => {
             // ffplay exits with 0 also for audio it cannot read, so ask whether it took all of it.
             const cut = !source.readableEnded || !ffplay.stdin.writableFinished;
-            release();
+            if (cut) {
+                release();
+            }
             if (broken !== undefined) {
                 reject(broken.error);
             } else if (code === 0 && !cut) {
