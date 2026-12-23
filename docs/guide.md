@@ -1079,7 +1079,12 @@ The audio stream that `textToSpeech.convert()` returns is the response body itse
 ```ts
 const { data: audio, rawResponse } = await fishAudio.textToSpeech.convert({ text: "Hello" }).withRawResponse();
 const traceId = rawResponse.headers.get("x-fish-trace-id");
-for await (const chunk of audio) process.stdout.write(chunk); // a break here throws; log traceId with it
+try {
+    for await (const chunk of audio) process.stdout.write(chunk);
+} catch (err) {
+    console.error("The audio stopped early. Trace id:", traceId);
+    throw err;
+}
 ```
 
 `instanceof` does not hold between the package's CommonJS and ES module builds: an error thrown by one build (for example through a CommonJS dependency) is not an instance of the class imported from the other. `statusCode` is the check that works across that boundary.
