@@ -455,6 +455,16 @@ describe("the trace id and the error code", () => {
         expect([error.traceId, error.errorCode]).toEqual(["trace-1", "invalid_api_key"]);
     });
 
+    it("a long run of spaces inside a header is refused in linear time", () => {
+        const spaces = " ".repeat(200_000);
+        const started = performance.now();
+        for (const value of [`a${spaces}b`, `${spaces}a b${spaces}`, spaces]) {
+            const rawResponse = { headers: { get: () => value } } as unknown as ConstructorParameters<typeof FishAudioError>[0]["rawResponse"];
+            expect(new FishAudioError({ message: "m", rawResponse }).traceId).toBeUndefined();
+        }
+        expect(performance.now() - started).toBeLessThan(2_000);
+    });
+
     it("a JSON body labelled text keeps its body, message and reason as they were", async () => {
         const fish = await serve(answerWith(403, { reason: "a_reason", message: "m" }, { "Content-Type": "text/plain" }));
         const error = await failure(fish.voices.get("abc", NO_RETRY));

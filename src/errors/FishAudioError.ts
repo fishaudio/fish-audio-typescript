@@ -55,14 +55,15 @@ export class FishAudioError extends Error {
 const CODE = /^[A-Za-z0-9_.:-]{1,64}$/;
 const TRACE_ID = /^[!-~]{1,128}$/;
 // Spaces and tabs around a header value are not part of it (RFC 9110, 5.5); Node's fetch keeps them.
-const HEADER_WHITESPACE = /^[ \t]+|[ \t]+$/g;
+// Matching the one word between them, not the spaces, keeps a long header linear.
+const HEADER_WORD = /^[ \t]*([^ \t]+)[ \t]*$/;
 
 function plainToken(value: unknown, pattern: RegExp): string | undefined {
     return typeof value === "string" && pattern.test(value) ? value : undefined;
 }
 
 function headerToken(value: string | null | undefined, pattern: RegExp): string | undefined {
-    return plainToken(value?.replace(HEADER_WHITESPACE, ""), pattern);
+    return plainToken(HEADER_WORD.exec(value ?? "")?.[1], pattern);
 }
 
 /** `value` when it can be an error code, else `undefined`. */
