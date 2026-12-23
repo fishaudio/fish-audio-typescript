@@ -14,6 +14,8 @@ if (process.argv.includes("-version")) process.exit(0);
 writeFileSync(process.env.FAKE_FFPLAY_PID, String(process.pid));
 if (process.env.FAKE_FFPLAY?.startsWith("quit")) {
     process.stderr.write("Invalid data", () => process.exit(Number(process.env.FAKE_FFPLAY.slice(5))));
+} else if (process.env.FAKE_FFPLAY === "bite") {
+    process.stdin.once("data", () => process.exit(3)); // Most of what is being written is still to come.
 } else if (process.env.FAKE_FFPLAY === "full") {
     setTimeout(() => {}, 60_000); // It has enough to play and reads nothing.
 } else {
@@ -193,6 +195,64 @@ describe.skipIf(process.platform === "win32")("play()", () => {
         );
         expect(outcome).toBe(broken);
         expect(playerRuns()).toBe(false);
+    });
+
+    // Without a player on the PATH. An error that nobody handles would fail this run.
+    it.each<[string, (audio: PassThrough) => void]>([
+        ["is destroyed right after the call", (audio) => audio.destroy(new Error("canceled at once"))],
+        ["fails when it is released", (audio) => (audio._destroy = (_error, done) => done(new Error("release failed")))],
+    ])("rejects when ffplay is missing and a Node.js stream %s", async (_name, act) => {
+        vi.stubEnv("PATH", join(dir, "empty"));
+        const audio = new PassThrough();
+        const played = play(audio);
+        act(audio);
+        await expect(played).rejects.toThrow("ffplay from ffmpeg not found");
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(audio.destroyed).toBe(true);
+    });
+
+    it("rejects with the error of a Node.js stream that was destroyed before the call", async () => {
+        const broken = new Error("canceled before");
+        const fresh = new PassThrough();
+        fresh.destroy(broken);
+        await expect(play(fresh)).rejects.toBe(broken);
+
+        const old = new PassThrough();
+        old.on("error", () => {});
+        old.destroy(broken);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        await expect(play(old)).rejects.toBe(broken);
+        expect(playerPid()).toBe(0);
+    });
+
+    it("reads an iterable that has on() but no off(), and asks it for no events", async () => {
+        const on = vi.fn();
+        const audio = {
+            on,
+            async *[Symbol.asyncIterator]() {
+                yield new Uint8Array(1000);
+            },
+        };
+        await expect(play(audio)).resolves.toBeUndefined();
+        expect(on).not.toHaveBeenCalled();
+    });
+
+    it("rejects when the player quits in the middle of a write", async () => {
+        vi.stubEnv("FAKE_FFPLAY", "bite");
+        async function* audio() {
+            yield new Uint8Array(5_000_000);
+            await new Promise(() => {}); // Stalled for good.
+        }
+        await expect(play(audio())).rejects.toThrow("ffplay exited with code 3 before the end of the audio. Stderr: ");
+    });
+
+    it.each<[string, unknown, string]>([
+        ["a list of chunks", [new Uint8Array(1000), new Uint8Array(5)], "1005"],
+        ["one Buffer", Buffer.alloc(1005), "1005"],
+        ["no audio", [], "0"],
+    ])("plays %s", async (_name, audio, size) => {
+        await expect(play(audio as never)).resolves.toBeUndefined();
+        expect(readFileSync(`${pidFile}.size`, "utf8")).toBe(size);
     });
 
     it("leaves a stream as it was after the whole audio: unlocked, without a listener", async () => {
