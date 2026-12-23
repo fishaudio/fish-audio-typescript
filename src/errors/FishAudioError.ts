@@ -54,9 +54,20 @@ export class FishAudioError extends Error {
 // anything else counts as not sent.
 const CODE = /^[A-Za-z0-9_.:-]{1,64}$/;
 const TRACE_ID = /^[!-~]{1,128}$/;
+// Spaces and tabs around a header value are not part of it (RFC 9110, 5.5); Node's fetch keeps them.
+// Matching the one word between them, not the spaces, keeps a long header linear.
+const HEADER_WORD = /^[ \t]*([^ \t]+)[ \t]*$/;
 
 function plainToken(value: unknown, pattern: RegExp): string | undefined {
     return typeof value === "string" && pattern.test(value) ? value : undefined;
+}
+
+function headerToken(value: string | null | undefined, pattern: RegExp): string | undefined {
+    // `get` joins a header sent twice with ", "; checked before the trim, which could hide an empty second one.
+    if (typeof value !== "string" || value.includes(", ")) {
+        return undefined;
+    }
+    return plainToken(HEADER_WORD.exec(value)?.[1], pattern);
 }
 
 /** `value` when it can be an error code, else `undefined`. */
@@ -67,7 +78,7 @@ export function codeToken(value: unknown): string | undefined {
 /** The trace id in the response's headers. Never throws in place of the error. */
 export function traceIdOf(rawResponse: Pick<core.RawResponse, "headers"> | undefined): string | undefined {
     try {
-        return plainToken(rawResponse?.headers?.get("x-fish-trace-id"), TRACE_ID);
+        return headerToken(rawResponse?.headers?.get("x-fish-trace-id"), TRACE_ID);
     } catch {
         return undefined;
     }
@@ -76,7 +87,7 @@ export function traceIdOf(rawResponse: Pick<core.RawResponse, "headers"> | undef
 /** The error code in the headers. Never throws: the other fields of the error do not depend on it. */
 export function errorCodeHeader(headers: Pick<Headers, "get"> | undefined): string | undefined {
     try {
-        return codeToken(headers?.get("x-fish-error-code"));
+        return headerToken(headers?.get("x-fish-error-code"), CODE);
     } catch {
         return undefined;
     }
