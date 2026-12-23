@@ -5,31 +5,49 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ## [Unreleased]
 
-### Added
-
-- **`ASRSegment`, the type of each entry of `STTResponse.segments`, is exported**, so `import type { ASRSegment } from "fish-audio"` compiles.
-- **`APIError` catches any error the API answered with.** The class of each status (`BadRequestError`, `UnauthorizedError`, `NotFoundError`, ...) now extends the new `APIError`, which extends `FishAudioError`, so `err instanceof APIError` tells an answer of the API from a failed connection or a timeout, and its `statusCode` is always a number. Code that catches the existing classes or `FishAudioError` works as before.
-- **Errors carry the trace id, and an `APIError` the error code.** `err.traceId` is the `x-fish-trace-id` header, on every error that has a `rawResponse` with one. `err.errorCode` is the API's machine-readable code of an error response, such as `invalid_api_key` or `invalid_audio`: the `x-fish-error-code` header, else the body's `reason`, else its `code`. Both are set only when the API sent one that is a short plain token (spaces and tabs around a header value are not part of it); `reason` and `rawResponse.headers` have the values as sent.
-
-### Changed
-
-- **The doc comments of `textToSpeech.convert()` and `streamWithTimestamps()`, the guide and the text-to-speech example name `x-fish-trace-id` (`err.traceId`) as the id to keep for support**, in place of `x-request-id` (`err.requestId`), which `/v1/tts` does not send. The guide sample and the example also print it when the audio breaks off part way. Docs and example only.
-
 ### Fixes
 
-- **Optional request and option fields take `undefined` under `exactOptionalPropertyTypes`.** With that compiler option, which `tsc --init` turns on, a value that may be `undefined`, such as `{ text, reference_id: process.env.FISH_VOICE_ID }`, did not compile in most optional fields: `TTSRequest`, `STTRequest`, `ModelListRequest`, `ModelCreateRequest`, `UpdateModelRequest`, `GetBillingUsageParams`, the client's options, the options of each call, the realtime speech-to-text settings, and the argument of `new FishAudioError()`. They now take `undefined`, which acts as if the field were left out, as before. Types only: no request changes.
-- **A `Retry-After` too large for a number is ignored.** A `Retry-After` or `X-RateLimit-Reset` header of hundreds of digits, or a `retry_after` such as `1e999` in the body, set `err.retryAfter` to `Infinity`, and the SDK did not send the request again. It now uses the body's wait where the call reads it, else the time in a valid `X-RateLimit-Reset`, else its usual backoff, and `err.retryAfter` is one of those two waits or not set.
 - **`play()` rejects when the audio breaks while it plays.** Audio that failed part way, such as a lost connection or an abort, ended the whole process with an uncaught error. The promise now rejects with that error, the one you get when you read the audio yourself, once `ffplay` has been stopped. An `ffplay` that quits while audio is still to come, for example because it cannot read the format of a long audio, no longer ends the process with an uncaught `EPIPE`, or passes for a finished playback: `play()` rejects with what `ffplay` wrote and stops reading the audio. Short audio that `ffplay` took whole but could not play still resolves, as before.
 - **A refused realtime connection has no false `traceId`.** When the response had the `x-fish-trace-id` header twice, the second time empty, `err.traceId` was `"t1,"`. A header sent twice now counts as missing there, as on HTTP calls. In `rawResponse.headers` of a realtime connection every header sent twice now reads as on HTTP calls, such as `"5, 6"` for two `Retry-After` headers, where it was the first one.
 
 ### Upgrade notes
 
-- **An answer without a class of its own is now an `APIError`, not a plain `FishAudioError`.** This is a status outside the table in the guide (such as 415), a redirect the SDK does not follow, a success whose body is not what the call returns, and a realtime connection refused with a status below 400. `instanceof FishAudioError` still matches; what changes is `err.constructor` and `err.name`, which is `"APIError"` where it was `"Error"`, also at the start of `String(err)` and of the stack in your logs. `console.error(err)` in Node.js starts with `APIError:` where it was `FishAudioError:`, and `name` is among `Object.keys(err)`, as on the status classes. A `switch (err.constructor.name)` with a `case "FishAudioError"` no longer reaches that case for these errors.
-- **`Object.keys(err)` and `JSON.stringify(err)` now include `traceId` and `errorCode` when they are set**, on the status classes too. A log line or a test that writes out every key of an error, or the error as JSON, changes; pick the fields you need, or expect the two new ones. The order of the keys can change too.
-- **`FishAudioError` has the new optional fields `traceId` and `errorCode`, and `statusCode` is a `number` on the status classes.** A subclass of yours that already has a `traceId` or `errorCode` can clash with them: a field of another type or a getter no longer compiles, and a getter without a setter throws when the SDK's constructor sets the field. Rename yours, or drop it. An object without a `statusCode`, such as `const fake: NotFoundError = new Error("x")` in a test, or a `new FishAudioError(...)`, no longer compiles as one; build it with the class. A type that lists every key, such as `Record<keyof FishAudioError, string>`, needs the two new ones.
-- A JavaScript subclass of a status class with a setter for `name` now gets `"APIError"` there first, before the name of its class.
-- **Under `exactOptionalPropertyTypes`, reading an optional field of an SDK request or options type can now give `undefined` where it could not before.** Code that relied on such a field never being `undefined` no longer compiles, for example: assigning the object to a type of yours whose matching field does not take `undefined` (`const mine: { format?: "wav" | "pcm" | "mp3" | "opus" } = request`), or passing it to a function that takes such a type, an interface that extends both such a type and the SDK's, `Required<TTSRequest>`, a spread over defaults (`{ ...{ format: "mp3" }, ...request }.format`), a field read after `"format" in request`, and a field type taken with `infer` and used as a key. Add `| undefined` to the field in your type, give a default with `??` where you read the value, or use `Exclude<..., undefined>` on the type. Without `exactOptionalPropertyTypes` nothing changes.
 - **`play()` can reject where it resolved.** When `ffplay` quit before the end of the audio with exit code 0, as it does for a long audio in a format it cannot read, `play()` could resolve. Catch the error if your program should go on without the sound.
+
+## [0.21.0] - 2026-12-23
+
+### Added
+
+- **`ASRSegment`, the type of each entry of `STTResponse.segments`, is exported**, so `import type { ASRSegment } from "fish-audio"` compiles. ([#140](https://github.com/fishaudio/fish-audio-typescript/pull/140))
+- **`APIError` catches any error the API answered with.** The class of each status (`BadRequestError`, `UnauthorizedError`, `NotFoundError`, ...) now extends the new `APIError`, which extends `FishAudioError`, so `err instanceof APIError` tells an answer of the API from a failed connection or a timeout, and its `statusCode` is always a number. Code that catches the existing classes or `FishAudioError` works as before. ([#136](https://github.com/fishaudio/fish-audio-typescript/pull/136))
+- **Errors carry the trace id, and an `APIError` the error code.** `err.traceId` is the `x-fish-trace-id` header, on every error that has a `rawResponse` with one. `err.errorCode` is the API's machine-readable code of an error response, such as `invalid_api_key` or `invalid_audio`: the `x-fish-error-code` header, else the body's `reason`, else its `code`. Both are set only when the API sent one that is a short plain token (spaces and tabs around a header value are not part of it); `reason` and `rawResponse.headers` have the values as sent. ([#136](https://github.com/fishaudio/fish-audio-typescript/pull/136), [#138](https://github.com/fishaudio/fish-audio-typescript/pull/138))
+
+### Changed
+
+- **The doc comments of `textToSpeech.convert()` and `streamWithTimestamps()`, the guide and the text-to-speech example name `x-fish-trace-id` (`err.traceId`) as the id to keep for support**, in place of `x-request-id` (`err.requestId`), which `/v1/tts` does not send. The guide sample and the example also print it when the audio breaks off part way. Docs and example only. ([#140](https://github.com/fishaudio/fish-audio-typescript/pull/140))
+
+### Fixes
+
+- **Optional request and option fields take `undefined` under `exactOptionalPropertyTypes`.** With that compiler option, which `tsc --init` turns on, a value that may be `undefined`, such as `{ text, reference_id: process.env.FISH_VOICE_ID }`, did not compile in most optional fields: `TTSRequest`, `STTRequest`, `ModelListRequest`, `ModelCreateRequest`, `UpdateModelRequest`, `GetBillingUsageParams`, the client's options, the options of each call, the realtime speech-to-text settings, and the argument of `new FishAudioError()`. They now take `undefined`, which acts as if the field were left out, as before. Types only: no request changes. ([#139](https://github.com/fishaudio/fish-audio-typescript/pull/139))
+- **A `Retry-After` too large for a number is ignored.** A `Retry-After` or `X-RateLimit-Reset` header of hundreds of digits, or a `retry_after` such as `1e999` in the body, set `err.retryAfter` to `Infinity`, and the SDK did not send the request again. It now uses the body's wait where the call reads it, else the time in a valid `X-RateLimit-Reset`, else its usual backoff, and `err.retryAfter` is one of those two waits or not set. ([#136](https://github.com/fishaudio/fish-audio-typescript/pull/136))
+
+### Upgrade notes
+
+- **An answer without a class of its own is now an `APIError`, not a plain `FishAudioError`.** This is a status outside the table in the guide (such as 415), a redirect the SDK does not follow, a success whose body is not what the call returns, and a realtime connection refused with a status below 400. `instanceof FishAudioError` still matches; what changes is `err.constructor` and `err.name`, which is `"APIError"` where it was `"Error"`, also at the start of `String(err)` and of the stack in your logs. `console.error(err)` in Node.js starts with `APIError:` where it was `FishAudioError:`, and `name` is among `Object.keys(err)`, as on the status classes. A `switch (err.constructor.name)` with a `case "FishAudioError"` no longer reaches that case for these errors. ([#136](https://github.com/fishaudio/fish-audio-typescript/pull/136))
+  - Before: a `415` gave `err.name === "Error"` and `err.constructor === FishAudioError`
+  - Now: `err.name === "APIError"` and `err instanceof APIError`; `err instanceof FishAudioError` still holds
+- **`Object.keys(err)` and `JSON.stringify(err)` now include `traceId` and `errorCode` when they are set**, on the status classes too. A log line or a test that writes out every key of an error, or the error as JSON, changes; pick the fields you need, or expect the two new ones. The order of the keys can change too. ([#136](https://github.com/fishaudio/fish-audio-typescript/pull/136), [#138](https://github.com/fishaudio/fish-audio-typescript/pull/138))
+  - Before: a `401` had the keys `body`, `name`, `rawResponse`, `statusCode`
+  - Now: the same keys plus `errorCode` and `traceId`
+- **`FishAudioError` has the new optional fields `traceId` and `errorCode`, and `statusCode` is a `number` on the status classes.** A subclass of yours that already has a `traceId` or `errorCode` can clash with them: a field of another type or a getter no longer compiles, and a getter without a setter throws when the SDK's constructor sets the field. Rename yours, or drop it. An object without a `statusCode`, such as `const fake: NotFoundError = new Error("x")` in a test, or a `new FishAudioError(...)`, no longer compiles as one; build it with the class. A type that lists every key, such as `Record<keyof FishAudioError, string>`, needs the two new ones. ([#136](https://github.com/fishaudio/fish-audio-typescript/pull/136))
+  - Before: `const fake: NotFoundError = new Error("x")` compiled
+  - Now: it does not (`Property 'statusCode' is missing`); use `new NotFoundError(...)`
+- A JavaScript subclass of a status class with a setter for `name` now gets `"APIError"` there first, before the name of its class. ([#136](https://github.com/fishaudio/fish-audio-typescript/pull/136))
+  - Before: the setter received only the name of its class
+  - Now: it receives `"APIError"`, then the name of its class
+- **Under `exactOptionalPropertyTypes`, reading an optional field of an SDK request or options type can now give `undefined` where it could not before.** Code that relied on such a field never being `undefined` no longer compiles, for example: assigning the object to a type of yours whose matching field does not take `undefined` (`const mine: { format?: "wav" | "pcm" | "mp3" | "opus" } = request`), or passing it to a function that takes such a type, an interface that extends both such a type and the SDK's, `Required<TTSRequest>`, a spread over defaults (`{ ...{ format: "mp3" }, ...request }.format`), a field read after `"format" in request`, and a field type taken with `infer` and used as a key. Add `| undefined` to the field in your type, give a default with `??` where you read the value, or use `Exclude<..., undefined>` on the type. Without `exactOptionalPropertyTypes` nothing changes. ([#139](https://github.com/fishaudio/fish-audio-typescript/pull/139))
+  - Before: `const mine: { format?: "wav" | "pcm" | "mp3" | "opus" } = request` compiled
+  - Now: `const mine: { format?: "wav" | "pcm" | "mp3" | "opus" | undefined } = request`
 
 ## [0.20.0] - 2026-12-22
 
@@ -474,6 +492,7 @@ All for `user.get_package()`, `user.get_api_credit()`, `voices.get()` and `voice
 
 - Default TTS model `s2-pro` in the source; the package published to npm sends `s1`.
 
+[0.21.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.17.1...v0.18.0
