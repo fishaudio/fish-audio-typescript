@@ -415,7 +415,7 @@ describe("retries", () => {
 });
 
 /** Answers with a JSON body and only the given headers. */
-function answerWith(status: number, body: unknown, headers: Record<string, string>): Handler {
+function answerWith(status: number, body: unknown, headers: Record<string, string | string[]>): Handler {
     return (_request, response) => {
         response.writeHead(status, { "Content-Type": "application/json", ...headers });
         response.end(JSON.stringify(body));
@@ -453,6 +453,12 @@ describe("the trace id and the error code", () => {
         const fish = await serve(answerWith(401, {}, { "X-Fish-Trace-Id": traceId, "X-Fish-Error-Code": code }));
         const error = await failure(fish.voices.get("abc", NO_RETRY));
         expect([error.traceId, error.errorCode]).toEqual(["trace-1", "invalid_api_key"]);
+    });
+
+    it("a trace id and code header sent twice, the second time empty, count as missing", async () => {
+        const fish = await serve(answerWith(401, {}, { "X-Fish-Trace-Id": ["trace-1", ""], "X-Fish-Error-Code": ["a_code", ""] }));
+        const error = await failure(fish.voices.get("abc", NO_RETRY));
+        expect([error.traceId, error.errorCode]).toEqual([undefined, undefined]);
     });
 
     it("a long run of spaces inside a header is refused in linear time", () => {

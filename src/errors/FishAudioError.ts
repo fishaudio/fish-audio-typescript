@@ -63,7 +63,11 @@ function plainToken(value: unknown, pattern: RegExp): string | undefined {
 }
 
 function headerToken(value: string | null | undefined, pattern: RegExp): string | undefined {
-    return plainToken(HEADER_WORD.exec(value ?? "")?.[1], pattern);
+    // `get` joins a header sent twice with ", ", which is at the end when the second one is empty.
+    if (typeof value !== "string" || value.endsWith(", ")) {
+        return undefined;
+    }
+    return plainToken(HEADER_WORD.exec(value)?.[1], pattern);
 }
 
 /** `value` when it can be an error code, else `undefined`. */
