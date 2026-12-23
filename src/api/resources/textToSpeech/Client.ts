@@ -100,7 +100,7 @@ export class TextToSpeech {
      * {@link errors.FishAudioConnectionError} when the connection fails, {@link errors.FishAudioTimeoutError} on a timeout.
      * The stream is the response body itself: reading it throws the runtime's own error, such as `TypeError`
      * "terminated" when the connection breaks off, or a `DOMException` named `AbortError` when `abortSignal` aborts.
-     * Use `.withRawResponse()` to have the response headers, such as `x-request-id`, as soon as the call resolves.
+     * Use `.withRawResponse()` to have the response headers, such as `x-fish-trace-id`, as soon as the call resolves.
      */
     public convert(
         request: TTSRequest,
@@ -130,7 +130,7 @@ export class TextToSpeech {
      * @throws {@link errors.FishAudioError} or a subclass, from this call: an {@link errors.APIError} per HTTP status (such as
      * {@link apiErrors.BadRequestError} for an unknown `reference_id`), {@link errors.FishAudioConnectionError}
      * when the connection fails, {@link errors.FishAudioTimeoutError} on a timeout, and an `APIError`
-     * with `statusCode` and `requestId` when a success answer is not an event stream (its body unread). While iterating: see {@link TTSTimestampStream}.
+     * with `statusCode` and `traceId` when a success answer is not an event stream (its body unread). While iterating: see {@link TTSTimestampStream}.
      * @example
      * import { FishAudioClient } from "fish-audio";
      *

@@ -354,8 +354,8 @@ function discard(body: ResponseBody): void {
 
 /**
  * Checks that a success response is an event stream. A 2xx with another content type, or with no
- * body (204 and 205 always, whatever their content type), is an `APIError` with its status and headers (`requestId` and the trace
- * id as on any API error); the body is cancelled at once, unread. An empty `200 text/event-stream`
+ * body (204 and 205 always, whatever their content type), is an `APIError` with its status and headers (`traceId` as on any
+ * API error); the body is cancelled at once, unread. An empty `200 text/event-stream`
  * is a stream without events. Other statuses are handled as for `convert()`, before this.
  */
 export function checkEventStream(body: ResponseBody, rawResponse: core.RawResponse): void {

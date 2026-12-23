@@ -33,6 +33,11 @@ class APIError extends FishAudioError
   readonly statusCode: number
   readonly traceId?: string | undefined
 
+interface ASRSegment
+  end: number
+  start: number
+  text: string
+
 type Backends = "drama-3" | "s1" | "s2-pro" | "s2.1-pro" | "s2.1-pro-free" | "s3-pro" | "s3-pro-free" | (string & {})
 
 class BadRequestError extends APIError
@@ -1196,6 +1201,10 @@ interface WithRawResponse<T>
 function play(audio: AsyncIterable<Uint8Array<ArrayBufferLike>>): Promise<void>
 
 namespace speechToText
+interface speechToText.ASRSegment
+  end: number
+  start: number
+  text: string
 type speechToText.STTDiarize = "auto" | boolean
 type speechToText.STTModel = "transcribe-1" | "transcribe-1-pro" | "transcribe-2-pro" | (string & {})
 interface speechToText.STTRequest
@@ -1535,11 +1544,6 @@ interface Voices.RequestOptions
   maxRetries?: number | undefined
   queryParams?: Record<string, unknown> | undefined
   timeoutInSeconds?: number | undefined
-
-interface ASRSegment
-  end: number
-  start: number
-  text: string
 
 interface RealtimeSTTConnectParams
   headers: Record<string, string>

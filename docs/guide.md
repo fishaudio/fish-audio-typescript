@@ -210,7 +210,7 @@ for await (const event of stream) {
 - Read `stream.segments` again after each event instead of keeping an earlier copy: later events can still correct the last entries. An event is yours to change; that does not change `stream.segments`.
 - Leaving the loop (`break`, an error), `stream.close()` or the call's `abortSignal` closes the connection; no more events arrive after it, also none already received. It works in Node.js and in browsers.
 - `stream.collect()` returns the same result as `convertWithTimestamps`; call it instead of iterating, not after. Called after iterating has started, it throws and leaves the stream open, so close it. A stream closed or aborted before its end never gives a result from `collect()`: it throws.
-- Errors after the response headers carry them in `rawResponse`, and the trace id in `traceId`. A `TTSStreamError` tells by its `kind` what happened: `"server_error"` (the API reported an error inside the stream), `"malformed_event"` (an event the SDK cannot read), `"incomplete"` (the stream stopped in the middle of an event) or `"closed"` (`collect()` on a stream closed before its end). A lost connection throws `FishAudioConnectionError`; your `abortSignal` throws its reason. A success answer that is not an event stream throws an `APIError` with its `statusCode`, `requestId` and `rawResponse`; its body is not read. A wrong use of the stream (`next()` during `collect()`, `collect()` twice or after iterating) throws a `FishAudioError` with `rawResponse` too.
+- Errors after the response headers carry them in `rawResponse`, and the trace id in `traceId`. A `TTSStreamError` tells by its `kind` what happened: `"server_error"` (the API reported an error inside the stream), `"malformed_event"` (an event the SDK cannot read), `"incomplete"` (the stream stopped in the middle of an event) or `"closed"` (`collect()` on a stream closed before its end). A lost connection throws `FishAudioConnectionError`; your `abortSignal` throws its reason. A success answer that is not an event stream throws an `APIError` with its `statusCode`, `traceId` and `rawResponse`; its body is not read. A wrong use of the stream (`next()` during `collect()`, `collect()` twice or after iterating) throws a `FishAudioError` with `rawResponse` too.
 - Both calls are sent again, as `convert()` is, after 408, 429 and 5xx, but not after a lost connection or a timeout before a status arrives. A resend after the synthesis began can be billed again; pass `maxRetries: 0` to send once. The SDK does not follow redirects, so a redirect never sends the request again: it throws an `APIError` with the status. The timeout ends with the response headers.
 
 #### WebSocket
@@ -1074,12 +1074,17 @@ An HTTP request answered with 408, 429 or 5xx is retried twice before the error 
 
 Not every error is a `FishAudioError`. An invalid argument the SDK checks itself, such as a `keyterms` that is not an array, throws a plain `TypeError` before any request.
 
-The audio stream that `textToSpeech.convert()` returns is the response body itself, handed over when the response headers arrive. A break while you read it is the runtime's own error, as in 0.13.1: a `TypeError` with the message `terminated` when the connection is lost, and your `abortSignal`'s reason when it aborts: a `DOMException` named `AbortError` for `controller.abort()`, `TimeoutError` for `AbortSignal.timeout()`. Cancel the stream, or abort, to stop it and free the connection. To keep the request id for such a break, take it with the headers:
+The audio stream that `textToSpeech.convert()` returns is the response body itself, handed over when the response headers arrive. A break while you read it is the runtime's own error, as in 0.13.1: a `TypeError` with the message `terminated` when the connection is lost, and your `abortSignal`'s reason when it aborts: a `DOMException` named `AbortError` for `controller.abort()`, `TimeoutError` for `AbortSignal.timeout()`. Cancel the stream, or abort, to stop it and free the connection. To keep the trace id for such a break, take it with the headers:
 
 ```ts
 const { data: audio, rawResponse } = await fishAudio.textToSpeech.convert({ text: "Hello" }).withRawResponse();
-const requestId = rawResponse.headers.get("x-request-id");
-for await (const chunk of audio) process.stdout.write(chunk); // a break here throws; log requestId with it
+const traceId = rawResponse.headers.get("x-fish-trace-id");
+try {
+    for await (const chunk of audio) process.stdout.write(chunk);
+} catch (err) {
+    console.error("The audio stopped early. Trace id:", traceId);
+    throw err;
+}
 ```
 
 `instanceof` does not hold between the package's CommonJS and ES module builds: an error thrown by one build (for example through a CommonJS dependency) is not an instance of the class imported from the other. `statusCode` is the check that works across that boundary.

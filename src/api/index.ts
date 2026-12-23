@@ -4,7 +4,7 @@ export type { ReferenceAudio, TTSRequest, ProsodyControl, PronunciationItem, Pro
 export type { Backends } from "./resources/textToSpeech/Client.js";
 export type { TTSTimestampStream, TTSTimestampEvent, TTSTimestampResult, TTSTimestampSegment, TTSAlignment } from "./resources/textToSpeech/timestamps.js";
 export type { STTRequest, STTModel, STTDiarize, STTTextFormat } from "./resources/speechToText/requests/STTRequest.js";
-export type { STTResponse, STTSpeakerTurn } from "./resources/speechToText/types/STTResponse.js";
+export type { ASRSegment, STTResponse, STTSpeakerTurn } from "./resources/speechToText/types/STTResponse.js";
 export type { ModelListRequest, ModelSource } from "./resources/voices/requests/ModelListRequest.js";
 export type { UpdateModelRequest } from "./resources/voices/requests/UpdateModelRequest.js";
 export type { ModelEntity, ModelSample } from "./resources/voices/types/ModelEntity.js";
