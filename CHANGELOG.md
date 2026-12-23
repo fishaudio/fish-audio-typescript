@@ -13,6 +13,8 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 ### Fixes
 
 - **A `Retry-After` too large for a number is ignored.** A `Retry-After` or `X-RateLimit-Reset` header of hundreds of digits, or a `retry_after` such as `1e999` in the body, set `err.retryAfter` to `Infinity`, and the SDK did not send the request again. It now uses the body's wait where the call reads it, else the time in a valid `X-RateLimit-Reset`, else its usual backoff, and `err.retryAfter` is one of those two waits or not set.
+- **`play()` rejects when the audio breaks while it plays.** Audio that failed part way, such as a lost connection or an abort, ended the whole process with an uncaught error. The promise now rejects with that error, the one you get when you read the audio yourself, once `ffplay` has been stopped. An `ffplay` that quits while audio is still to come, for example because it cannot read the format, no longer ends the process with an uncaught `EPIPE` either: `play()` rejects with what `ffplay` wrote and stops reading the audio.
+- **A refused realtime connection has no false `traceId`.** When the response had the `x-fish-trace-id` header twice, the second time empty, `err.traceId` was `"t1,"`. A header sent twice now counts as missing there, as on HTTP calls, and the same holds for `x-fish-error-code`.
 
 ### Upgrade notes
 

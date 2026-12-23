@@ -15,6 +15,20 @@ const MAX_REFUSAL_BODY_BYTES = 64 * 1024;
 const REFUSAL_BODY_WAIT_MS = 1000;
 
 /**
+ * The headers with every value as sent, joined as `fetch` joins them.
+ * `response.headers` has joined a repeated header already, and `append` would
+ * trim an empty last value off it: `t1` and an empty one would read `t1,`.
+ */
+function headersOf(response: IncomingMessage): Headers {
+    const headers = new Headers();
+    // Names and values, alternating.
+    for (let i = 0; i + 1 < response.rawHeaders.length; i += 2) {
+        headers.append(response.rawHeaders[i]!, response.rawHeaders[i + 1]!);
+    }
+    return headers;
+}
+
+/**
  * The error for a WebSocket handshake the server answered with an HTTP
  * response instead of an upgrade. An error status gets the class and the
  * message HTTP calls give, the message from the body only when it was
@@ -22,12 +36,7 @@ const REFUSAL_BODY_WAIT_MS = 1000;
  * connection was refused.
  */
 export function handshakeError(url: string, response: IncomingMessage, body: unknown, complete: boolean): APIError {
-    const headers = new Headers();
-    for (const [name, value] of Object.entries(response.headers)) {
-        for (const item of Array.isArray(value) ? value : value === undefined ? [] : [value]) {
-            headers.append(name, item);
-        }
-    }
+    const headers = headersOf(response);
     const statusCode = response.statusCode ?? 0;
     const rawResponse: RawResponse = {
         headers,
@@ -53,14 +62,8 @@ export function handshakeError(url: string, response: IncomingMessage, body: unk
 
 /** The handshake response in the shape HTTP calls report theirs. */
 export function upgradeResponse(url: string, response: IncomingMessage): RawResponse {
-    const headers = new Headers();
-    for (const [name, value] of Object.entries(response.headers)) {
-        for (const item of Array.isArray(value) ? value : [value ?? ""]) {
-            headers.append(name, item);
-        }
-    }
     return {
-        headers,
+        headers: headersOf(response),
         redirected: false,
         status: response.statusCode ?? 0,
         statusText: response.statusMessage ?? "",

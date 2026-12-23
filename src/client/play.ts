@@ -22,11 +22,28 @@ export async function play(audio: AsyncIterable<Uint8Array>): Promise<void> {
         });
     }
 
+    const source = Readable.from(audio);
     const ffplay = spawn("ffplay", ["-autoexit", "-", "-nodisp"], {
         stdio: ["pipe", "ignore", "pipe"],
     });
 
-    Readable.from(audio).pipe(ffplay.stdin);
+    // Audio that breaks stops the playback, and its error is what play() reports once ffplay has exited.
+    let broken: { error: Error } | undefined;
+    source.on("error", (error: Error) => {
+        // Not an error from releasing the source after ffplay stopped reading.
+        if (!ffplay.stdin.destroyed) {
+            broken = { error };
+            ffplay.stdin.destroy();
+            ffplay.kill("SIGKILL");
+        }
+    });
+    // ffplay quit with audio still to come. It exits with 0 also for audio it cannot read.
+    let cut = false;
+    ffplay.stdin.on("error", () => {
+        cut = true;
+        source.destroy();
+    });
+    source.pipe(ffplay.stdin);
 
     const errorChunks: Buffer[] = [];
     ffplay.stderr.on("data", (chunk: Buffer) => {
@@ -35,18 +52,22 @@ export async function play(audio: AsyncIterable<Uint8Array>): Promise<void> {
 
     return new Promise<void>((resolve, reject) => {
         ffplay.on("close", (code: number) => {
-            if (code === 0) {
+            source.destroy();
+            if (broken !== undefined) {
+                reject(broken.error);
+            } else if (code === 0 && !cut) {
                 resolve();
             } else {
                 const error = Buffer.concat(errorChunks).toString();
                 reject(
                     new FishAudioError({
-                        message: `ffplay exited with code ${code}. Stderr: ${error}`,
+                        message: `ffplay exited with code ${code}${cut ? " before the end of the audio" : ""}. Stderr: ${error}`,
                     }),
                 );
             }
         });
         ffplay.on("error", (err: Error) => {
+            source.destroy();
             reject(new FishAudioError({ message: `Failed to start ffplay: ${err.message}` }));
         });
     });
