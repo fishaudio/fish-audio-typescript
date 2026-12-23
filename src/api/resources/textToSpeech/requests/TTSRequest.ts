@@ -4,10 +4,10 @@ export interface ReferenceAudio {
 }
 
 export interface ProsodyControl {
-    speed?: number;
-    volume?: number;
+    speed?: number | undefined;
+    volume?: number | undefined;
     /** S2 family only; accepted but ignored on s1. */
-    normalize_loudness?: boolean;
+    normalize_loudness?: boolean | undefined;
 }
 
 /** One entry of a pronunciation dictionary: every occurrence of `key` in the text is spoken as `value`. */
@@ -17,9 +17,9 @@ export interface PronunciationItem {
     /** What is spoken instead, 1 to 1024 characters: a phonetic form with `type: "phoneme"`, plain text with `type: "alias"`. */
     value: string;
     /** `phoneme` (the default) speaks `value` as a phonetic form; `alias` substitutes it as text, which is then normalized with the rest. */
-    type?: 'phoneme' | 'alias' | null;
+    type?: 'phoneme' | 'alias' | null | undefined;
     /** `true` matches case-sensitively. Defaults to `false`: ASCII case is ignored. */
-    case_sensitive?: boolean;
+    case_sensitive?: boolean | undefined;
 }
 
 /** A pronunciation dictionary given in the request itself. */
@@ -37,21 +37,21 @@ export interface PronunciationDictionaryRef {
 
 export interface TTSRequest {
     text: string;
-    temperature?: number;
-    top_p?: number;
+    temperature?: number | undefined;
+    top_p?: number | undefined;
     /**
      * Zero-shot voice samples. A flat array is single-speaker; an array of
      * arrays is multi-speaker (S2 family only). Requires MessagePack.
      */
-    references?: ReferenceAudio[] | ReferenceAudio[][];
+    references?: ReferenceAudio[] | ReferenceAudio[][] | undefined;
     /**
      * Voice model ID, or an array of IDs for multi-speaker dialogue
      * (S2 family only).
      */
-    reference_id?: string | string[];
-    prosody?: ProsodyControl;
-    chunk_length?: number;
-    normalize?: boolean;
+    reference_id?: string | string[] | undefined;
+    prosody?: ProsodyControl | undefined;
+    chunk_length?: number | undefined;
+    normalize?: boolean | undefined;
     /**
      * BCP-47 tag of the text's language, such as `en`, `es-MX` or `zh-CN`.
      * It changes how text normalization spells out numbers, dates, units and
@@ -66,24 +66,24 @@ export interface TTSRequest {
      * @see https://docs.fish.audio/features/text-to-speech#supported-normalization-languages
      */
     language?: string | null | undefined;
-    format?: 'wav' | 'pcm' | 'mp3' | 'opus';
-    sample_rate?: number;
-    mp3_bitrate?: 64 | 128 | 192;
+    format?: 'wav' | 'pcm' | 'mp3' | 'opus' | undefined;
+    sample_rate?: number | undefined;
+    mp3_bitrate?: 64 | 128 | 192 | undefined;
     /** Opus bitrate in bps. -1000 is automatic. */
-    opus_bitrate?: -1000 | 24000 | 32000 | 48000 | 64000;
+    opus_bitrate?: -1000 | 24000 | 32000 | 48000 | 64000 | undefined;
     /**
      * Generation mode. Default `balanced`. `normal` favours quality. `low`
      * gives earlier first audio on `s3-pro`. On `s3-pro-free` it is accepted
      * without error and runs at `balanced` latency; `s2.1-pro` showed no
      * speed-up either.
      */
-    latency?: 'low' | 'normal' | 'balanced';
-    max_new_tokens?: number;
-    repetition_penalty?: number;
-    min_chunk_length?: number;
-    condition_on_previous_chunks?: boolean;
-    early_stop_threshold?: number;
-    features?: string[];
+    latency?: 'low' | 'normal' | 'balanced' | undefined;
+    max_new_tokens?: number | undefined;
+    repetition_penalty?: number | undefined;
+    min_chunk_length?: number | undefined;
+    condition_on_previous_chunks?: boolean | undefined;
+    early_stop_threshold?: number | undefined;
+    features?: string[] | undefined;
     /**
      * Up to 3 pronunciation dictionaries applied during synthesis: either saved dictionaries
      * (`{ id, version }`) or dictionaries given inline (`{ items }`), not both in one request.
@@ -92,5 +92,5 @@ export interface TTSRequest {
      * that makes the text longer costs more; phoneme entries never change the cost. Documented for
      * `convert()` (`POST /v1/tts`); the realtime protocol does not list it.
      */
-    pronunciation_dictionary?: PronunciationDictionaryRef[] | PronunciationDictionaryInline[] | null;
+    pronunciation_dictionary?: PronunciationDictionaryRef[] | PronunciationDictionaryInline[] | null | undefined;
 }

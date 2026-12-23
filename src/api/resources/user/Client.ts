@@ -13,28 +13,28 @@ import type { HttpClientOptions } from "../../../http/types.js";
 
 export declare namespace User {
     export interface Options {
-        environment?: core.Supplier<environments.FishAudioEnvironment | string>;
+        environment?: core.Supplier<environments.FishAudioEnvironment | string> | undefined;
         /** Specify a custom URL to connect the client to. */
-        baseUrl?: core.Supplier<string>;
+        baseUrl?: core.Supplier<string> | undefined;
         /** Override the Authorization header */
         apiKey?: core.Supplier<string | undefined>;
         /** Additional headers to include in requests. */
-        headers?: Record<string, string | core.Supplier<string | null | undefined> | null | undefined>;
+        headers?: Record<string, string | core.Supplier<string | null | undefined> | null | undefined> | undefined;
     }
 
     export interface RequestOptions {
         /** The maximum time to wait for a response in seconds. */
-        timeoutInSeconds?: number;
+        timeoutInSeconds?: number | undefined;
         /** The number of times to retry the request. Defaults to 2. */
-        maxRetries?: number;
+        maxRetries?: number | undefined;
         /** A hook to abort the request. */
-        abortSignal?: AbortSignal;
+        abortSignal?: AbortSignal | undefined;
         /** Override the Authorization header */
         apiKey?: string | undefined;
         /** Additional query string parameters to include in the request. */
-        queryParams?: Record<string, unknown>;
+        queryParams?: Record<string, unknown> | undefined;
         /** Additional headers to include in the request. */
-        headers?: Record<string, string | core.Supplier<string | null | undefined> | null | undefined>;
+        headers?: Record<string, string | core.Supplier<string | null | undefined> | null | undefined> | undefined;
         /**
          * Ignored: these calls are GETs and send no body, as in the ElevenLabs SDK, so that code written for it
          * compiles. These calls take no `bodyParams`; passing both names throws a `TypeError`.

@@ -34,10 +34,10 @@ export class FishAudioError extends Error {
         body,
         rawResponse,
     }: {
-        message?: string;
-        statusCode?: number;
+        message?: string | undefined;
+        statusCode?: number | undefined;
         body?: unknown;
-        rawResponse?: core.RawResponse;
+        rawResponse?: core.RawResponse | undefined;
     }) {
         super(buildMessage({ message, statusCode, body }));
         this.statusCode = statusCode;
