@@ -13,7 +13,7 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ### Changed
 
-- **The doc comments of `textToSpeech.convert()` and `streamWithTimestamps()`, the guide and the text-to-speech example name `x-fish-trace-id` (`err.traceId`) as the id to keep for support**, in place of `x-request-id` (`err.requestId`), which `/v1/tts` does not send. Doc and example text only.
+- **The doc comments of `textToSpeech.convert()` and `streamWithTimestamps()`, the guide and the text-to-speech example name `x-fish-trace-id` (`err.traceId`) as the id to keep for support**, in place of `x-request-id` (`err.requestId`), which `/v1/tts` does not send. The guide sample and the example also print it when the audio breaks off part way. Docs and example only.
 
 ### Fixes
 
