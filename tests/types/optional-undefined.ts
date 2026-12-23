@@ -6,6 +6,7 @@ import type {
     DuplexRequest,
     DuplexRequestOptions,
     FishAudioClient,
+    FishAudioError,
     GetBillingUsageParams,
     IdempotentRequestOptions,
     ModelCreateRequest,
@@ -26,7 +27,7 @@ import type {
     UpdateModelRequest,
 } from "../../src/index.js";
 
-// The README's custom-voice sample, with the voice id read from the environment.
+// The guide's custom-voice sample, with the voice id read from the environment.
 export async function customVoice(client: FishAudioClient): Promise<ReadableStream<Uint8Array>> {
     return client.textToSpeech.convert({ text: "Hello!", reference_id: process.env.FISH_VOICE_ID });
 }
@@ -41,6 +42,7 @@ type Arg<F extends (...args: never[]) => unknown, N extends number> = Parameters
 
 export const everyOptionalFieldTakesUndefined: true[] = [
     true satisfies Checked<ConstructorParameters<typeof FishAudioClient>[0]>,
+    true satisfies Checked<ConstructorParameters<typeof FishAudioError>[0]>,
     true satisfies Checked<RequestOptions>,
     true satisfies Checked<RetryableRequestOptions>,
     true satisfies Checked<IdempotentRequestOptions>,

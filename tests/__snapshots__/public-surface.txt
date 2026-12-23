@@ -445,7 +445,7 @@ class FishAudioConnectionError extends FishAudioError
   readonly traceId?: string | undefined
 
 class FishAudioError extends Error
-  new(__0: { message?: string; statusCode?: number; body?: unknown; rawResponse?: RawResponse; }): FishAudioError
+  new(__0: { message?: string | undefined; statusCode?: number | undefined; body?: unknown; rawResponse?: RawResponse | undefined; }): FishAudioError
   readonly body?: unknown
   readonly errorCode?: string | undefined
   readonly errors?: FieldError[] | undefined
