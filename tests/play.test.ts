@@ -162,10 +162,14 @@ describe.skipIf(process.platform === "win32")("play()", () => {
         expect(playerRuns()).toBe(false);
     });
 
-    it("leaves a web stream unlocked after the whole audio", async () => {
+    it("leaves a stream as it was after the whole audio: unlocked, without a listener", async () => {
         const web = new Blob([new Uint8Array(1000)]).stream();
         await play(web);
         await expect(web.cancel()).resolves.toBeUndefined();
+
+        const node = Readable.from([new Uint8Array(1000)], { autoDestroy: false });
+        await play(node);
+        expect(node.listenerCount("error")).toBe(0);
     });
 
     it("rejects with the error of a web stream that breaks", async () => {

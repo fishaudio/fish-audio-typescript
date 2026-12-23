@@ -43,7 +43,7 @@ export async function play(audio: AsyncIterable<Uint8Array>): Promise<void> {
 
     // A web stream is read through its own reader: iterating it could not cancel it while a read waits for data.
     const reader =
-        typeof ReadableStream !== "undefined" && audio instanceof ReadableStream
+        typeof (audio as Partial<ReadableStream<Uint8Array>> | undefined)?.getReader === "function"
             ? (audio as ReadableStream<Uint8Array>).getReader()
             : undefined;
     const source = Readable.from(reader === undefined ? audio : chunksOf(reader));
@@ -90,6 +90,8 @@ export async function play(audio: AsyncIterable<Uint8Array>): Promise<void> {
             const cut = !source.readableEnded || !ffplay.stdin.writableFinished;
             if (cut) {
                 release();
+            } else if (audio instanceof Readable) {
+                audio.off("error", fail);
             }
             if (broken !== undefined) {
                 reject(broken.error);
