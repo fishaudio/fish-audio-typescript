@@ -50,7 +50,7 @@ export async function play(audio: AsyncIterable<Uint8Array>): Promise<void> {
     // Ends audio that is not read to its end. Audio that is stays as it is.
     const release = (): void => {
         reader?.cancel().catch(() => {});
-        if (audio instanceof Readable) {
+        if (audio instanceof Readable && !audio.readableEnded) {
             audio.destroy();
         }
         source.destroy();
@@ -61,14 +61,20 @@ export async function play(audio: AsyncIterable<Uint8Array>): Promise<void> {
 
     // Audio that breaks stops the playback, and its error is what play() reports once ffplay has exited.
     let broken: { error: Error } | undefined;
-    source.on("error", (error: Error) => {
+    const fail = (error: Error): void => {
         // Not an error from releasing the source after ffplay stopped reading.
         if (!ffplay.stdin.destroyed) {
             broken = { error };
             ffplay.stdin.destroy();
             ffplay.kill("SIGKILL");
         }
-    });
+    };
+    source.on("error", fail);
+    // The source reads nothing while ffplay has enough to play, so a stream tells of its error itself.
+    reader?.closed.catch(fail);
+    if (audio instanceof Readable) {
+        audio.on("error", fail);
+    }
     // ffplay stopped reading: how it exits says why, so only the source is released.
     ffplay.stdin.on("error", release);
     source.pipe(ffplay.stdin);

@@ -14,6 +14,8 @@ if (process.argv.includes("-version")) process.exit(0);
 writeFileSync(process.env.FAKE_FFPLAY_PID, String(process.pid));
 if (process.env.FAKE_FFPLAY?.startsWith("quit")) {
     process.stderr.write("Invalid data", () => process.exit(Number(process.env.FAKE_FFPLAY.slice(5))));
+} else if (process.env.FAKE_FFPLAY === "full") {
+    setTimeout(() => {}, 60_000); // It has enough to play and reads nothing.
 } else {
     let size = 0;
     process.stdin.on("data", (chunk) => (size += chunk.length));
@@ -39,7 +41,7 @@ beforeEach(() => {
 
 afterEach(() => {
     const pid = playerPid();
-    if (playerRuns()) process.kill(pid, "SIGKILL");
+    if (runs(pid)) process.kill(pid, "SIGKILL");
     vi.unstubAllEnvs();
     rmSync(dir, { recursive: true, force: true });
 });
@@ -47,8 +49,7 @@ afterEach(() => {
 /** 0 when no player has started. */
 const playerPid = () => (existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8")) : 0);
 
-function playerRuns(): boolean {
-    const pid = playerPid();
+function runs(pid: number): boolean {
     if (pid === 0) return false; // Signalling 0 would reach the test runner itself.
     try {
         process.kill(pid, 0);
@@ -57,6 +58,8 @@ function playerRuns(): boolean {
         return false;
     }
 }
+
+const playerRuns = () => runs(playerPid());
 
 const playerStarted = () => vi.waitFor(() => expect(readFileSync(pidFile, "utf8")).not.toBe(""), 10_000);
 
@@ -128,6 +131,35 @@ describe.skipIf(process.platform === "win32")("play()", () => {
         await expect(play(audio)).rejects.toThrow("before the end of the audio");
         await vi.waitFor(() => expect(ended).toHaveBeenCalledOnce());
         if (audio instanceof ReadableStream) await vi.waitFor(() => expect(audio.locked).toBe(false));
+    });
+
+    it.each(["web", "Node.js"])("stops at once when a %s stream breaks while the player has enough to play", async (kind) => {
+        vi.stubEnv("FAKE_FFPLAY", "full");
+        const broken = new Error("aborted");
+        const chunk = new Uint8Array(1_000_000);
+        let breakIt: () => void;
+        let audio: AsyncIterable<Uint8Array>;
+        if (kind === "web") {
+            audio = new ReadableStream<Uint8Array>({
+                start(controller) {
+                    controller.enqueue(chunk);
+                    controller.enqueue(chunk);
+                    breakIt = () => controller.error(broken);
+                },
+            });
+        } else {
+            const stream = new Readable({ read() {} });
+            stream.push(chunk);
+            stream.push(chunk);
+            breakIt = () => stream.destroy(broken);
+            audio = stream;
+        }
+        const played = play(audio);
+        await playerStarted();
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        breakIt!();
+        await expect(played).rejects.toBe(broken);
+        expect(playerRuns()).toBe(false);
     });
 
     it("leaves a web stream unlocked after the whole audio", async () => {
