@@ -229,7 +229,7 @@ export class RealtimeSTTStream implements AsyncIterableIterator<RealtimeSTTEvent
      * Adds conversation context, oldest first: typically each line your agent
      * speaks, as an `assistant` item. Committed user turns are added by the server.
      */
-    public addContext(items: RealtimeSTTContextItem[], options: { resetHistory?: boolean } = {}): Promise<void> {
+    public addContext(items: RealtimeSTTContextItem[], options: { resetHistory?: boolean | undefined } = {}): Promise<void> {
         return this.send({
             type: "context_add",
             items,

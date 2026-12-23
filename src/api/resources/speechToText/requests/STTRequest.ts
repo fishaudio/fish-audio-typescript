@@ -31,10 +31,10 @@ export interface STTRequest {
      * it. A model added outside the SDK (a wrapper around the global `fetch`,
      * a proxy) is not seen.
      */
-    model?: STTModel;
-    language?: string;
+    model?: STTModel | undefined;
+    language?: string | undefined;
     /** `true` leaves out the word timings in `segments`, and `speaker_turns` on the Pro models. Defaults to `false`. */
-    ignore_timestamps?: boolean;
+    ignore_timestamps?: boolean | undefined;
 
     // The fields below are for the Pro models (`transcribe-1-pro`,
     // `transcribe-2-pro`); other models ignore them. The API checks the values
@@ -42,23 +42,23 @@ export interface STTRequest {
     // `transcribe-2-pro`, send `diarize: false` and `tag_audio_events: false`.
 
     /** Emotion and sound cues such as `[laughter]` in the text. Defaults to `true`; `false` removes them. */
-    tag_audio_events?: boolean;
+    tag_audio_events?: boolean | undefined;
     /** Speaker markers and `speaker_turns`. Defaults to `"auto"`; `false` removes them. */
-    diarize?: STTDiarize;
+    diarize?: STTDiarize | undefined;
     /** Expected number of speakers, a best-effort hint. Not with `min_speakers`, `max_speakers` or `diarize: false`. */
-    num_speakers?: number;
+    num_speakers?: number | undefined;
     /** Fewest speakers expected, a best-effort hint. Not with `diarize: false`. */
-    min_speakers?: number;
+    min_speakers?: number | undefined;
     /** Most speakers expected, a best-effort hint. Not with `diarize: false`. */
-    max_speakers?: number;
+    max_speakers?: number | undefined;
     /** `transcribe-2-pro` only. Defaults to `written`. */
-    text_format?: STTTextFormat;
+    text_format?: STTTextFormat | undefined;
     /** `transcribe-2-pro` only. Defaults to `true`; `false` leaves out fillers, stutters and false starts. */
-    verbatim?: boolean;
+    verbatim?: boolean | undefined;
     /**
      * `transcribe-2-pro` only. Up to 128 names, products or terms to spell as
      * listed, each at most 50 characters and without an ASCII comma. Each term
      * is sent as its own form field.
      */
-    keyterms?: string[];
+    keyterms?: string[] | undefined;
 }

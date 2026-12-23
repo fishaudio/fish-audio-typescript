@@ -16,13 +16,13 @@ import type { RetryableRequestOptions } from "../http/types.js";
 
 export declare namespace FishAudioClient {
     export interface Options {
-        environment?: Supplier<environments.FishAudioEnvironment | string>;
+        environment?: Supplier<environments.FishAudioEnvironment | string> | undefined;
         /** Specify a custom URL to connect the client to. */
-        baseUrl?: Supplier<string>;
+        baseUrl?: Supplier<string> | undefined;
         /** Override the Authorization header */
         apiKey?: Supplier<string | undefined>;
         /** Additional headers to include in requests. */
-        headers?: Record<string, string | Supplier<string | null | undefined> | null | undefined>;
+        headers?: Record<string, string | Supplier<string | null | undefined> | null | undefined> | undefined;
         /**
          * The timeout of one attempt of every HTTP call, in seconds; for the audio of `textToSpeech.convert()`, `streamWithTimestamps()` and
          * `convertWithTimestamps()`, until the response headers arrive (an error response's body is still read within it). Defaults to 240. A few slow operations wait longer. A call's own `timeoutInSeconds` wins.
@@ -38,17 +38,17 @@ export declare namespace FishAudioClient {
 
     export interface RequestOptions {
         /** The maximum time to wait for a response in seconds. */
-        timeoutInSeconds?: number;
+        timeoutInSeconds?: number | undefined;
         /** The number of times to retry the request. Defaults to 2. */
-        maxRetries?: number;
+        maxRetries?: number | undefined;
         /** A hook to abort the request. */
-        abortSignal?: AbortSignal;
+        abortSignal?: AbortSignal | undefined;
         /** Override the Authorization header */
         apiKey?: string | undefined;
         /** Additional query string parameters to include in the request. */
-        queryParams?: Record<string, unknown>;
+        queryParams?: Record<string, unknown> | undefined;
         /** Additional headers to include in the request. */
-        headers?: Record<string, string | Supplier<string | null | undefined> | null | undefined>;
+        headers?: Record<string, string | Supplier<string | null | undefined> | null | undefined> | undefined;
         /**
          * Top-level fields to add to the request body, each replacing a field of its name. Named as in the
          * ElevenLabs SDK. A call that sends no body, and a GET or HEAD, ignores it; so does `null`. Only `client.agents`, `client.auth` and `client.request()` also
@@ -149,11 +149,11 @@ export class FishAudioClient {
         method: string,
         path: string,
         request: {
-            query?: Record<string, unknown>;
+            query?: Record<string, unknown> | undefined;
             /** Sent as JSON. */
-            body?: object;
+            body?: object | undefined;
             /** Sent as `multipart/form-data`; a file is a `File`. */
-            form?: Record<string, unknown>;
+            form?: Record<string, unknown> | undefined;
         } = {},
         options?: RetryableRequestOptions,
     ): ResponsePromise<T, WithBody<T>> {

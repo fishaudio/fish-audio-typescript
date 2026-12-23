@@ -1,6 +1,7 @@
 {
     // Type-checks the files here against src, for tests/additional-body-parameters.test.ts.
+    // Without exactOptionalPropertyTypes, which the SDK's own build has on; tsconfig.exact.json turns it on.
     "extends": "../../tsconfig.json",
-    "compilerOptions": { "noEmit": true, "rootDir": "../..", "types": ["node"] },
+    "compilerOptions": { "noEmit": true, "exactOptionalPropertyTypes": false, "rootDir": "../..", "types": ["node"] },
     "include": ["*.ts"]
 }

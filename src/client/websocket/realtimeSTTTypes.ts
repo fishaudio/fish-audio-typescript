@@ -33,29 +33,29 @@ export type RealtimeSTTDiarizationMode = "standard" | "pro";
 
 export interface RealtimeSTTTurnDetection {
     /** Defaults to `auto`. */
-    mode?: RealtimeSTTTurnDetectionMode;
+    mode?: RealtimeSTTTurnDetectionMode | undefined;
     /** Send `eager_end_of_turn` in auto mode. Defaults to `false`. */
-    eager?: boolean;
+    eager?: boolean | undefined;
     /** auto: 3000–60000 (default 5000). vad: 300–60000 (default 700). manual: 300–60000 (default 60000). */
-    silence_timeout_ms?: number;
+    silence_timeout_ms?: number | undefined;
 }
 
 export interface RealtimeSTTResults {
     /** Send live `draft` events. Defaults to `false`. */
-    drafts?: boolean;
+    drafts?: boolean | undefined;
     /** `false` adds `words` with timings to `committed`. Defaults to `true`. */
-    ignore_timestamps?: boolean;
+    ignore_timestamps?: boolean | undefined;
     /** Speaker tags such as `<|speaker:0|>` in the text. Defaults to `true`; `false` removes them. */
-    diarize?: boolean | "auto" | "true" | "false";
+    diarize?: boolean | "auto" | "true" | "false" | undefined;
     /** Sound tags such as `[laughter]` in the text. Defaults to `true`; `false` removes them. */
-    tag_audio_events?: boolean;
+    tag_audio_events?: boolean | undefined;
     /**
      * `transcribe-stream-2` only: `spoken` or `written` (the default). `transcribe-stream-1`
      * refuses this field. At session start that is an `invalid_config` error that ends the
      * session (`RealtimeSTTError`); in a mid-session `configure()` it is a `configured`
      * event with `ok: false`, and the session goes on with none of that update applied.
      */
-    text_format?: RealtimeSTTTextFormat;
+    text_format?: RealtimeSTTTextFormat | undefined;
     /**
      * `transcribe-stream-2` only. `true` transcribes the person speaking to your agent and
      * leaves out other voices in the background. Defaults to `false`; `configure()` can
@@ -63,7 +63,7 @@ export interface RealtimeSTTResults {
      * `invalid_config` error that ends the session (`RealtimeSTTError`), in `configure()`
      * with a `configured` event with `ok: false`.
      */
-    primary_speaker?: boolean;
+    primary_speaker?: boolean | undefined;
     /**
      * `transcribe-stream-2` only. `false` leaves out fillers ("um", "uh"), stutters,
      * accidental repetitions and short false starts. Defaults to `true`, which keeps them;
@@ -73,7 +73,7 @@ export interface RealtimeSTTResults {
      * error that ends the session (`RealtimeSTTError`), in `configure()` with a `configured`
      * event with `ok: false`.
      */
-    verbatim?: boolean;
+    verbatim?: boolean | undefined;
     /**
      * `transcribe-stream-2` only. `"standard"` (the default) or `"pro"`, enhanced separation
      * of several speakers while `diarize` is not `false`. `pro` is an add-on of $0.06 per session
@@ -83,17 +83,17 @@ export interface RealtimeSTTResults {
      * error that ends the session (`RealtimeSTTError`), in `configure()` with a `configured`
      * event with `ok: false`.
      */
-    diarization_mode?: RealtimeSTTDiarizationMode;
+    diarization_mode?: RealtimeSTTDiarizationMode | undefined;
     /**
      * `true` adds a `speaker_turns` list to `draft`, `eager_end_of_turn` and `committed`: one
      * entry per speaker tag in the text, in order. Sent only while `diarize` is not `false`.
      * Defaults to `false`.
      */
-    speaker_turns?: boolean;
+    speaker_turns?: boolean | undefined;
     /** Send `vad` events. Defaults to `false`. */
-    vad_events?: boolean;
+    vad_events?: boolean | undefined;
     /** Send `eot_prob` events. Defaults to `false`. */
-    eot_events?: boolean;
+    eot_events?: boolean | undefined;
 }
 
 export interface RealtimeSTTContextItem {
@@ -103,9 +103,9 @@ export interface RealtimeSTTContextItem {
 
 export interface RealtimeSTTContext {
     /** Earlier conversation, oldest first (at most 32 items). */
-    history?: RealtimeSTTContextItem[];
+    history?: RealtimeSTTContextItem[] | undefined;
     /** Names, products and jargon to recognize (at most 100 terms of 32 characters). */
-    terms?: string[];
+    terms?: string[] | undefined;
 }
 
 /**
@@ -127,32 +127,32 @@ export type RealtimeSTTModel = "transcribe-stream-1" | "transcribe-stream-2" | (
  */
 export interface RealtimeSTTRequest {
     /** Sample rate of the audio you send, in Hz. Defaults to 16000. */
-    sample_rate?: RealtimeSTTSampleRate;
+    sample_rate?: RealtimeSTTSampleRate | undefined;
     /** A mode name, or the full turn detection settings. Defaults to `auto`. */
-    turn_detection?: RealtimeSTTTurnDetectionMode | RealtimeSTTTurnDetection;
+    turn_detection?: RealtimeSTTTurnDetectionMode | RealtimeSTTTurnDetection | undefined;
     /** Send `eager_end_of_turn` in auto mode, so a voice agent can prepare its reply early. */
-    eager?: boolean;
+    eager?: boolean | undefined;
     /** Send live `draft` events while a turn is open. */
-    drafts?: boolean;
+    drafts?: boolean | undefined;
     /**
      * Speaker tags in the text. The server default is `true`, so transcripts start
      * with a tag such as `<|speaker:0|>`; pass `false` for plain text.
      */
-    diarize?: boolean;
+    diarize?: boolean | undefined;
     /** Names, products and jargon to recognize. */
-    terms?: string[];
+    terms?: string[] | undefined;
     /**
      * `transcribe-stream-2` only. The style for numbers, amounts and times: `written`
      * (digits and symbols, the server default) or `spoken` (words). `transcribe-stream-1`
      * refuses it with `invalid_config`. Not sent when left out.
      */
-    text_format?: RealtimeSTTTextFormat;
+    text_format?: RealtimeSTTTextFormat | undefined;
     /**
      * `transcribe-stream-2` only. `true` transcribes the person speaking to your agent and
      * leaves out other voices in the background (the server default is `false`).
      * `transcribe-stream-1` refuses it with `invalid_config`. Not sent when left out.
      */
-    primary_speaker?: boolean;
+    primary_speaker?: boolean | undefined;
     /**
      * `transcribe-stream-2` only. `false` leaves out fillers ("um", "uh"), stutters,
      * accidental repetitions and short false starts (the server default is `true`).
@@ -160,14 +160,14 @@ export interface RealtimeSTTRequest {
      * output and may be rejected. `transcribe-stream-1` refuses it with `invalid_config`.
      * Not sent when left out.
      */
-    verbatim?: boolean;
+    verbatim?: boolean | undefined;
     /**
      * `transcribe-stream-2` only. `"pro"` separates several speakers better than
      * `"standard"` (the server default) while `diarize` is not `false`; it is an add-on of
      * $0.06 per session hour, billed to the end of the session once it is on.
      * `transcribe-stream-1` refuses it with `invalid_config`. Not sent when left out.
      */
-    diarization_mode?: RealtimeSTTDiarizationMode;
+    diarization_mode?: RealtimeSTTDiarizationMode | undefined;
     /**
      * `transcribe-stream-2` only. The language you expect in the session, as a language code
      * such as `["en"]`, so accented speech is transcribed in the right language. The server
@@ -177,36 +177,36 @@ export interface RealtimeSTTRequest {
      * shows the code in effect. `transcribe-stream-1` ignores it without an error.
      * Not sent when left out.
      */
-    language_hints?: string[];
+    language_hints?: string[] | undefined;
     /** Every result setting of the protocol. */
-    results?: RealtimeSTTResults;
+    results?: RealtimeSTTResults | undefined;
     /** Conversation history and terms. */
-    context?: RealtimeSTTContext;
+    context?: RealtimeSTTContext | undefined;
     /** Your own ID for the session (at most 256 characters). Recorded with the session; not sent back. */
-    client_reference_id?: string;
+    client_reference_id?: string | undefined;
     /** `transcribe-stream-2` (the default) or `transcribe-stream-1`. */
-    model?: RealtimeSTTModel;
+    model?: RealtimeSTTModel | undefined;
 }
 
 export interface RealtimeSTTRequestOptions {
     /** Ends the session when aborted; the stream then throws the signal's reason. */
-    abortSignal?: AbortSignal;
+    abortSignal?: AbortSignal | undefined;
     /** The maximum time to wait for the connection to open, in seconds. Defaults to 30. */
-    timeoutInSeconds?: number;
+    timeoutInSeconds?: number | undefined;
     /** Additional headers to include in the handshake. An `Authorization` here replaces the SDK's, as on HTTP requests; `model` is always the session's model. */
-    headers?: Record<string, string | Supplier<string | null | undefined> | null | undefined>;
+    headers?: Record<string, string | Supplier<string | null | undefined> | null | undefined> | undefined;
 }
 
 /** Settings `configure()` can change during a session. A field you leave out keeps its value. */
 export interface RealtimeSTTConfigureRequest {
-    turn_detection?: RealtimeSTTTurnDetection;
+    turn_detection?: RealtimeSTTTurnDetection | undefined;
     /**
      * Result changes; a field you leave out keeps its value. `verbatim` is set when the
      * session starts: changing it here has no effect on the output and may be rejected.
      */
-    results?: RealtimeSTTResults;
+    results?: RealtimeSTTResults | undefined;
     /** Replaces the list of terms. History cannot be changed here; use `addContext()`. */
-    context?: { terms?: string[] };
+    context?: { terms?: string[] | undefined } | undefined;
     /**
      * `transcribe-stream-2` only. The language you expect from now on, such as `["en"]`;
      * `[]` clears the hint and returns to automatic detection. It applies to turns that
@@ -214,7 +214,7 @@ export interface RealtimeSTTConfigureRequest {
      * `ok: false`, nothing in the update is applied and the previous hint stays.
      * `configured.config.language_hints` shows the hint in effect (`"ja-JP"` comes back as `"ja"`).
      */
-    language_hints?: string[];
+    language_hints?: string[] | undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -233,7 +233,7 @@ export interface RealtimeSTTAgentSpeakingMessage {
 export interface RealtimeSTTContextAddMessage {
     type: "context_add";
     items: RealtimeSTTContextItem[];
-    reset_history?: boolean;
+    reset_history?: boolean | undefined;
 }
 
 export interface RealtimeSTTConfigureMessage extends RealtimeSTTConfigureRequest {
