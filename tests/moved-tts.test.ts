@@ -772,18 +772,18 @@ describe("textToSpeech.convert on the shared core", () => {
         await expect(reader.read()).rejects.toMatchObject({ name: "AbortError" });
     });
 
-    it("gives the request id with the headers, before the stream is read: .withRawResponse()", async () => {
+    it("gives the trace id with the headers, before the stream is read: .withRawResponse()", async () => {
         handlers = [
             (_q, r) => {
-                r.writeHead(200, { "Content-Type": "audio/mpeg", "X-Request-Id": "req-42" });
+                r.writeHead(200, { "Content-Type": "audio/mpeg", "X-Fish-Trace-Id": "trace-42" });
                 r.write(CHUNKS[0]);
                 setTimeout(() => r.socket?.destroy(), 30);
             },
         ];
         const { data, rawResponse } = await client().textToSpeech.convert({ text: "hi" }).withRawResponse();
-        const requestId = rawResponse.headers.get("x-request-id");
+        const traceId = rawResponse.headers.get("x-fish-trace-id");
         const { error } = await drain(data);
-        expect(requestId).toBe("req-42");
+        expect(traceId).toBe("trace-42");
         expect(error).toBeInstanceOf(TypeError);
     });
 
@@ -1134,6 +1134,19 @@ describe("the returned audio stream behaves the same as in release 0.13.x", () =
             return [first, await reader.read().then(() => "data", (error: unknown) => kind(error))];
         });
         expect(outcome[1]).toMatch(/^DOMException AbortError/);
+    });
+
+    it("an abort mid-stream with a reason of the caller's own: the read rejects with that very reason", async () => {
+        const reason = new Error("the listener hung up");
+        const outcome = await same(async (side) => {
+            handlers = [stalls];
+            const controller = new AbortController();
+            const reader = (await side({ abortSignal: controller.signal })).getReader();
+            await reader.read();
+            controller.abort(reason);
+            return reader.read().then(() => "data", (error: unknown) => (error === reason ? "the abort's reason" : kind(error)));
+        });
+        expect(outcome).toBe("the abort's reason");
     });
 });
 

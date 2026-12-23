@@ -415,7 +415,7 @@ describe("retries", () => {
 });
 
 /** Answers with a JSON body and only the given headers. */
-function answerWith(status: number, body: unknown, headers: Record<string, string>): Handler {
+function answerWith(status: number, body: unknown, headers: Record<string, string | string[]>): Handler {
     return (_request, response) => {
         response.writeHead(status, { "Content-Type": "application/json", ...headers });
         response.end(JSON.stringify(body));
@@ -443,6 +443,38 @@ describe("the trace id and the error code", () => {
         const error = await failure(fish.voices.get("abc", NO_RETRY));
         expect(error.errorCode).toBe(expected);
         expect(error.traceId).toBe("trace-1");
+    });
+
+    it.each([
+        ["a trailing space", "trace-1 ", "invalid_api_key "],
+        ["a trailing tab", "trace-1\t", "invalid_api_key\t"],
+        ["spaces and tabs on both sides", " \ttrace-1 \t", "\t invalid_api_key\t "],
+    ])("a trace id and code header with %s are read without it, as Python and Go do", async (_name, traceId, code) => {
+        const fish = await serve(answerWith(401, {}, { "X-Fish-Trace-Id": traceId, "X-Fish-Error-Code": code }));
+        const error = await failure(fish.voices.get("abc", NO_RETRY));
+        expect([error.traceId, error.errorCode]).toEqual(["trace-1", "invalid_api_key"]);
+    });
+
+    it("a header sent twice, the second time with only a tab, counts as missing", () => {
+        // A fetch of your own may keep that tab; Node's does not.
+        const rawResponse = { headers: { get: () => "trace-1, \t" } } as never;
+        expect(new FishAudioError({ rawResponse }).traceId).toBeUndefined();
+    });
+
+    it("a trace id and code header sent twice, the second time empty, count as missing", async () => {
+        const fish = await serve(answerWith(401, {}, { "X-Fish-Trace-Id": ["trace-1", ""], "X-Fish-Error-Code": ["a_code", ""] }));
+        const error = await failure(fish.voices.get("abc", NO_RETRY));
+        expect([error.traceId, error.errorCode]).toEqual([undefined, undefined]);
+    });
+
+    it("a long run of spaces inside a header is refused in linear time", () => {
+        const spaces = " ".repeat(200_000);
+        const started = performance.now();
+        for (const value of [`a${spaces}b`, `${spaces}a b${spaces}`, spaces]) {
+            const rawResponse = { headers: { get: () => value } } as unknown as ConstructorParameters<typeof FishAudioError>[0]["rawResponse"];
+            expect(new FishAudioError({ message: "m", rawResponse }).traceId).toBeUndefined();
+        }
+        expect(performance.now() - started).toBeLessThan(2_000);
     });
 
     it("a JSON body labelled text keeps its body, message and reason as they were", async () => {

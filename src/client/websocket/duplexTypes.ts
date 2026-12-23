@@ -97,7 +97,7 @@ export interface DuplexRequest {
 
 export interface DuplexRequestOptions extends RealtimeSTTRequestOptions {
     /** Additional headers to include in the handshake. An `Authorization` here replaces the SDK's; a `model` is dropped. */
-    headers?: Record<string, string | Supplier<string | null | undefined> | null | undefined>;
+    headers?: Record<string, string | Supplier<string | null | undefined> | null | undefined> | undefined;
     /**
      * Fills gaps in your audio source with silence: after `session.started`, while
      * the source has not ended and listening is not paused, the SDK sends silence

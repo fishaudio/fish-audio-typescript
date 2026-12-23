@@ -9,7 +9,7 @@
 // "s3-pro-free" as the second argument of convert(): the same model, free under fair-use limits.
 //
 // To hear the audio instead of saving it, `import { FishAudioClient, play } from "fish-audio"`
-// and `await play(audio1)` (needs ffplay from ffmpeg).
+// and `await play(audio1.data)` (needs ffplay from ffmpeg).
 import { readFile, stat, writeFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { FishAudioClient, FishAudioError } from "fish-audio";
@@ -46,8 +46,21 @@ async function parseArgs(args: string[]) {
     return { referenceId, reference };
 }
 
-async function save(audio: ReadableStream<Uint8Array>, fileName: string): Promise<void> {
-    await writeFile(fileName, Buffer.from(await new Response(audio).arrayBuffer()));
+/** What `convert(...).withRawResponse()` gives: the audio, and the headers that came before it. */
+type Speech = { data: ReadableStream<Uint8Array>; rawResponse: { headers: Pick<Headers, "get"> } };
+
+async function save({ data: audio, rawResponse }: Speech, fileName: string): Promise<void> {
+    let bytes: ArrayBuffer;
+    try {
+        bytes = await new Response(audio).arrayBuffer();
+    } catch (err) {
+        // The connection was lost while the audio was arriving. That error is the
+        // runtime's own and has no trace id, so take the id from the headers.
+        const reason = err instanceof Error ? err.message : String(err);
+        const traceId = rawResponse.headers.get("x-fish-trace-id");
+        throw new Error(`the audio for ${fileName} stopped early: ${reason}${traceId ? ` (trace id ${traceId})` : ""}`, { cause: err });
+    }
+    await writeFile(fileName, Buffer.from(bytes));
     console.log("Saved", fileName);
 }
 
@@ -57,28 +70,28 @@ async function main() {
     const fishAudio = new FishAudioClient(); // reads FISH_API_KEY
 
     // 1. The default voice.
-    const audio1 = await fishAudio.textToSpeech.convert({ text: "Hello, world!" });
+    const audio1 = await fishAudio.textToSpeech.convert({ text: "Hello, world!" }).withRawResponse();
     await save(audio1, OUTPUTS.plain);
 
     // 2. A voice by its id, from fish.audio or your own clones.
     if (referenceId) {
         const request: TTSRequest = { text: "Hello, world!", reference_id: referenceId };
-        await save(await fishAudio.textToSpeech.convert(request), OUTPUTS.voice);
+        await save(await fishAudio.textToSpeech.convert(request).withRawResponse(), OUTPUTS.voice);
     }
 
     // 3. A voice from a short recording and the words spoken in it.
     if (reference) {
         const request: TTSRequest = { text: "Hello, world!", references: [reference] };
-        await save(await fishAudio.textToSpeech.convert(request), OUTPUTS.reference);
+        await save(await fishAudio.textToSpeech.convert(request).withRawResponse(), OUTPUTS.reference);
     }
 }
 
 main().catch((err: unknown) => {
-    // Log the message, status and request id only: the whole error object can
+    // Log the message, status and trace id only: the whole error object can
     // include the response headers (cookies among them) and the body.
     const status = err instanceof FishAudioError ? err.statusCode : undefined;
-    const requestId = err instanceof FishAudioError ? err.requestId : undefined;
-    const details = [status && `status ${status}`, requestId && `request id ${requestId}`].filter(Boolean);
+    const traceId = err instanceof FishAudioError ? err.traceId : undefined;
+    const details = [status && `status ${status}`, traceId && `trace id ${traceId}`].filter(Boolean);
     console.error("Text to speech failed:", err instanceof Error ? err.message : String(err), details.length ? `(${details.join(", ")})` : "");
     process.exit(1);
 });
