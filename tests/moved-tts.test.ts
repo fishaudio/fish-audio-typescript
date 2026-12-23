@@ -1135,6 +1135,19 @@ describe("the returned audio stream behaves the same as in release 0.13.x", () =
         });
         expect(outcome[1]).toMatch(/^DOMException AbortError/);
     });
+
+    it("an abort mid-stream with a reason of the caller's own: the read rejects with that very reason", async () => {
+        const reason = new Error("the listener hung up");
+        const outcome = await same(async (side) => {
+            handlers = [stalls];
+            const controller = new AbortController();
+            const reader = (await side({ abortSignal: controller.signal })).getReader();
+            await reader.read();
+            controller.abort(reason);
+            return reader.read().then(() => "data", (error: unknown) => (error === reason ? "the abort's reason" : kind(error)));
+        });
+        expect(outcome).toBe("the abort's reason");
+    });
 });
 
 // ---------------------------------------------------------------- Options and headers

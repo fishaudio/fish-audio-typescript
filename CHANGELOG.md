@@ -5,6 +5,15 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ## [Unreleased]
 
+### Fixes
+
+- **`play()` rejects when the audio breaks while it plays.** Audio that failed part way, such as a lost connection or an abort, ended the whole process with an uncaught error. The promise now rejects with that error, the one you get when you read the audio yourself, once `ffplay` has been stopped. An `ffplay` that quits while audio is still to come, for example because it cannot read the format of a long audio, no longer ends the process with an uncaught `EPIPE`, or passes for a finished playback: `play()` rejects with what `ffplay` wrote and stops reading the audio. Short audio that `ffplay` took whole but could not play still resolves, as before.
+- **A refused realtime connection has no false `traceId`.** When the response had the `x-fish-trace-id` header twice, the second time empty, `err.traceId` was `"t1,"`. A header sent twice now counts as missing there, as on HTTP calls. In `rawResponse.headers` of a realtime connection every header sent twice now reads as on HTTP calls, such as `"5, 6"` for two `Retry-After` headers, where it was the first one.
+
+### Upgrade notes
+
+- **`play()` can reject where it resolved.** When `ffplay` quit before the end of the audio with exit code 0, as it does for a long audio in a format it cannot read, `play()` could resolve. Catch the error if your program should go on without the sound.
+
 ## [0.21.0] - 2026-12-23
 
 ### Added

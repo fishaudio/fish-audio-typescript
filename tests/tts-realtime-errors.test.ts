@@ -29,7 +29,7 @@ afterEach(async () => {
 
 async function serve(
     handler: (connection: FakeConnection) => void | Promise<void>,
-    options?: { refuse?: { status: number; body?: string } },
+    options?: { refuse?: { status: number; body?: string; headers?: string[] } },
 ): Promise<FakeServer> {
     const server = await startRealtimeServer(handler, options);
     servers.push(server);
@@ -97,6 +97,25 @@ describe("a refused realtime text-to-speech handshake", () => {
         expect(refused.rawResponse?.headers.get("x-fish-error-code")).toBe("invalid_api_key");
         expect(refused.traceId).toBe("trace-123");
         expect(refused.errorCode).toBe("invalid_api_key");
+    });
+
+    // The same answer as an HTTP call gives: a header sent twice counts as missing.
+    it.each(["", "\t", "trace-456"])("has no trace id or header code when they are sent twice, the second %j", async (second) => {
+        const server = await serve(() => {}, {
+            refuse: {
+                status: 401,
+                body: '{"message":"Invalid Token","code":"from_body"}',
+                headers: [`x-fish-trace-id: ${second}`, `x-fish-error-code: ${second}`],
+            },
+        });
+
+        for (const error of [(await ttsError(server.url)) as FishAudioError, await sttError(server.url)]) {
+            expect(error).toBeInstanceOf(UnauthorizedError);
+            expect(error.traceId).toBeUndefined();
+            expect(error.errorCode).toBe("from_body");
+            expect(error.rawResponse?.headers.get("x-fish-trace-id")).toBe(`trace-123, ${second.trim()}`);
+            expect(error.rawResponse?.headers.getSetCookie()).toEqual(["a=1", "b=2"]);
+        }
     });
 
     // One mapping for HTTP requests and both realtime clients: the class of the
