@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { Readable } from "node:stream";
+import { PassThrough, Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { play } from "../src/client/play.js";
 import { FishAudioError } from "../src/errors/FishAudioError.js";
@@ -159,6 +159,24 @@ describe.skipIf(process.platform === "win32")("play()", () => {
         await new Promise((resolve) => setTimeout(resolve, 100));
         breakIt!();
         await expect(played).rejects.toBe(broken);
+        expect(playerRuns()).toBe(false);
+    });
+
+    it("rejects with the error of a Node.js stream destroyed right after the call", async () => {
+        const broken = new Error("canceled at once");
+        // From a timer, where Node.js reports the error before play() has loaded its modules.
+        const played = await new Promise<{ error: unknown }>((resolve) =>
+            setImmediate(() => {
+                const audio = new PassThrough();
+                play(audio).then(
+                    () => resolve({ error: undefined }),
+                    (error: unknown) => resolve({ error }),
+                );
+                audio.write(new Uint8Array(1000));
+                audio.destroy(broken);
+            }),
+        );
+        expect(played.error).toBe(broken);
         expect(playerRuns()).toBe(false);
     });
 

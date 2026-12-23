@@ -24,6 +24,23 @@ async function* chunksOf(reader: ReadableStreamDefaultReader<Uint8Array>): Async
  * a `FishAudioError` when `ffplay` is missing, fails, or quits before the end.
  */
 export async function play(audio: AsyncIterable<Uint8Array>): Promise<void> {
+    // A Node.js stream can break before its error is listened for below; reading it then gives that error.
+    const stream = audio as Partial<Stream.Readable> | undefined;
+    const early = typeof stream?.on === "function" && typeof stream.off === "function" ? stream : undefined;
+    early?.on?.("error", ignore);
+    try {
+        await playWithFfplay(audio);
+    } finally {
+        // One that is being destroyed can still report an error.
+        if (!early?.destroyed) {
+            early?.off?.("error", ignore);
+        }
+    }
+}
+
+function ignore(): void {}
+
+async function playWithFfplay(audio: AsyncIterable<Uint8Array>): Promise<void> {
     if (!isNode()) {
         throw new FishAudioError({
             message: "The play function is only available in a Node.js environment.",
