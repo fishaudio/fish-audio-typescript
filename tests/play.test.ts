@@ -79,14 +79,19 @@ describe.skipIf(process.platform === "win32")("play()", () => {
     });
 
     // ffplay exits with 0 also for audio it cannot read.
-    it.each([0, 1])("rejects when the player quits early with code %i, and stops reading the audio", async (code) => {
+    // It quits during a write, or while the next piece of audio is awaited.
+    it.each([
+        [0, 1],
+        [1, 1],
+        [0, 700],
+    ])("rejects when the player quits early with code %i, with audio every %i ms, and stops reading it", async (code, gap) => {
         vi.stubEnv("FAKE_FFPLAY", `quit ${code}`);
         let released = false;
         async function* audio() {
             try {
                 for (;;) {
                     yield new Uint8Array(100_000);
-                    await new Promise((resolve) => setTimeout(resolve, 1));
+                    await new Promise((resolve) => setTimeout(resolve, gap));
                 }
             } finally {
                 released = true;
@@ -96,7 +101,7 @@ describe.skipIf(process.platform === "win32")("play()", () => {
         await expect(play(audio())).rejects.toThrow(
             `ffplay exited with code ${code} before the end of the audio. Stderr: Invalid data`,
         );
-        await vi.waitFor(() => expect(released).toBe(true));
+        await vi.waitFor(() => expect(released).toBe(true), 5000);
     });
 
     it("starts no player for a value it cannot read", async () => {

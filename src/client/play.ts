@@ -37,12 +37,8 @@ export async function play(audio: AsyncIterable<Uint8Array>): Promise<void> {
             ffplay.kill("SIGKILL");
         }
     });
-    // ffplay quit with audio still to come. It exits with 0 also for audio it cannot read.
-    let cut = false;
-    ffplay.stdin.on("error", () => {
-        cut = true;
-        source.destroy();
-    });
+    // ffplay stopped reading: how it exits says why, so only the source is released.
+    ffplay.stdin.on("error", () => source.destroy());
     source.pipe(ffplay.stdin);
 
     const errorChunks: Buffer[] = [];
@@ -52,6 +48,8 @@ export async function play(audio: AsyncIterable<Uint8Array>): Promise<void> {
 
     return new Promise<void>((resolve, reject) => {
         ffplay.on("close", (code: number) => {
+            // ffplay exits with 0 also for audio it cannot read, so ask whether it took all of it.
+            const cut = !source.readableEnded || !ffplay.stdin.writableFinished;
             source.destroy();
             if (broken !== undefined) {
                 reject(broken.error);
