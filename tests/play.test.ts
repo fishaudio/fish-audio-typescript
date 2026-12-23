@@ -16,12 +16,15 @@ if (process.env.FAKE_FFPLAY?.startsWith("quit")) {
     process.stderr.write("Invalid data", () => process.exit(Number(process.env.FAKE_FFPLAY.slice(5))));
 } else if (process.env.FAKE_FFPLAY === "bite") {
     process.stdin.once("data", () => process.exit(3)); // Most of what is being written is still to come.
+} else if (process.env.FAKE_FFPLAY === "stuck") {
+    setTimeout(() => {}, 60_000); // It has enough to play and reads nothing.
 } else if (process.env.FAKE_FFPLAY === "full") {
     setTimeout(() => process.stdin.resume(), 500); // It has enough to play and reads nothing until then.
     setTimeout(() => {}, 60_000);
 } else {
     const chunks = [];
-    process.stdin.on("data", (chunk) => chunks.push(chunk));
+    const listen = () => process.stdin.on("data", (chunk) => chunks.push(chunk));
+    setTimeout(listen, process.env.FAKE_FFPLAY === "slow" ? 300 : 0);
     process.stdin.on("end", () => {
         writeFileSync(process.env.FAKE_FFPLAY_PID + ".audio", Buffer.concat(chunks));
         // What it received is still playing.
@@ -139,7 +142,8 @@ describe.skipIf(process.platform === "win32")("play()", () => {
     });
 
     it.each(["web", "Node.js"])("rejects when a %s stream breaks while the player has enough to play", async (kind) => {
-        vi.stubEnv("FAKE_FFPLAY", "full");
+        // The error of a web stream is seen at once, of a Node.js stream at the next read.
+        vi.stubEnv("FAKE_FFPLAY", kind === "web" ? "stuck" : "full");
         const broken = new Error("aborted");
         const chunk = new Uint8Array(1_000_000);
         let breakIt: () => void;
@@ -225,13 +229,16 @@ describe.skipIf(process.platform === "win32")("play()", () => {
         expect(audio.destroyed).toBe(true);
     });
 
-    it("plays audio that reuses its buffer", async () => {
+    it("plays audio that reuses its buffer, also when the player is slow to read", async () => {
+        vi.stubEnv("FAKE_FFPLAY", "slow");
+        const size = 200_000; // More than a pipe holds.
         async function* audio() {
-            const buffer = Buffer.alloc(4);
+            const buffer = Buffer.alloc(size);
             for (const letter of "ABC") yield buffer.fill(letter);
         }
         await play(audio());
-        expect(played().toString()).toBe("AAAABBBBCCCC");
+        const expected = Buffer.concat(["A", "B", "C"].map((letter) => Buffer.alloc(size, letter)));
+        expect(played().equals(expected)).toBe(true);
     });
 
     it("calls return() of an iterator whose read failed", async () => {

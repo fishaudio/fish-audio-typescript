@@ -8,6 +8,8 @@ interface Source {
     iterator: AsyncIterator<Uint8Array>;
     /** Ends a stream also while a read waits for data, which `iterator.return()` cannot do. */
     cancel?: (() => unknown) | undefined;
+    /** Rejects as soon as a web stream breaks, also while nothing is read from it. */
+    closed?: Promise<unknown>;
 }
 
 async function* chunksOf(reader: ReadableStreamDefaultReader<Uint8Array>): AsyncGenerator<Uint8Array> {
@@ -35,7 +37,7 @@ function open(audio: AsyncIterable<Uint8Array>): Source {
     const stream = audio as Partial<ReadableStream<Uint8Array> & Stream.Readable> | undefined;
     if (typeof stream?.getReader === "function") {
         const reader = (audio as ReadableStream<Uint8Array>).getReader();
-        return { iterator: chunksOf(reader), cancel: () => reader.cancel() };
+        return { iterator: chunksOf(reader), cancel: () => reader.cancel(), closed: reader.closed };
     }
     if (typeof stream?.[Symbol.asyncIterator] !== "function") {
         return { iterator: readByNode(audio as unknown as Iterable<Uint8Array>) };
@@ -80,7 +82,7 @@ export async function play(audio: AsyncIterable<Uint8Array>): Promise<void> {
     let source: Source | undefined;
     let ended = false;
     try {
-        const { iterator } = (source = open(audio));
+        const { iterator, closed } = (source = open(audio));
         const { stdin, stderr } = ffplay;
         // A failed write means that ffplay stopped reading: how it exits says why.
         stdin.on("error", () => {});
@@ -106,6 +108,8 @@ export async function play(audio: AsyncIterable<Uint8Array>): Promise<void> {
 
         await new Promise<void>((resolve, reject) => {
             send().catch(reject);
+            // An abort stops the sound at once, not when ffplay has taken the piece being written.
+            closed?.catch(reject);
             exited.then((code) => {
                 // ffplay exits with 0 also for audio it cannot read, so ask whether it took all of it.
                 const cut = !ended || !stdin.writableFinished;
