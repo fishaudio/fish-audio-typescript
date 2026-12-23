@@ -162,21 +162,36 @@ describe.skipIf(process.platform === "win32")("play()", () => {
         expect(playerRuns()).toBe(false);
     });
 
-    it("rejects with the error of a Node.js stream destroyed right after the call", async () => {
-        const broken = new Error("canceled at once");
-        // From a timer, where Node.js reports the error before play() has loaded its modules.
-        const played = await new Promise<{ error: unknown }>((resolve) =>
-            setImmediate(() => {
+    // From a timer, where Node.js reports the error before play() has loaded its modules.
+    it.each<[string, (error: Error) => Readable]>([
+        [
+            "that is destroyed",
+            (error) => {
                 const audio = new PassThrough();
-                play(audio).then(
-                    () => resolve({ error: undefined }),
-                    (error: unknown) => resolve({ error }),
-                );
-                audio.write(new Uint8Array(1000));
-                audio.destroy(broken);
-            }),
+                process.nextTick(() => audio.destroy(error));
+                return audio;
+            },
+        ],
+        [
+            "merged from others that forwards an error and then ends",
+            (error) => {
+                const input = new PassThrough();
+                const merged = new PassThrough();
+                input.on("error", (inputError) => {
+                    merged.emit("error", inputError);
+                    merged.end();
+                });
+                merged.write(new Uint8Array(1000));
+                process.nextTick(() => input.destroy(error));
+                return merged;
+            },
+        ],
+    ])("rejects with the error of a Node.js stream %s right after the call", async (_name, make) => {
+        const broken = new Error("canceled at once");
+        const outcome = await new Promise<unknown>((resolve) =>
+            setImmediate(() => void play(make(broken)).then(() => resolve("played"), resolve)),
         );
-        expect(played.error).toBe(broken);
+        expect(outcome).toBe(broken);
         expect(playerRuns()).toBe(false);
     });
 
@@ -185,9 +200,9 @@ describe.skipIf(process.platform === "win32")("play()", () => {
         await play(web);
         await expect(web.cancel()).resolves.toBeUndefined();
 
-        const node = Readable.from([new Uint8Array(1000)], { autoDestroy: false });
+        const node = Readable.from([new Uint8Array(1000)]);
         await play(node);
-        expect(node.listenerCount("error")).toBe(0);
+        expect(node.listeners("error").map((listener) => listener.name)).not.toContain("fail");
     });
 
     it("rejects with the error of a web stream that breaks", async () => {

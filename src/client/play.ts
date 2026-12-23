@@ -24,108 +24,111 @@ async function* chunksOf(reader: ReadableStreamDefaultReader<Uint8Array>): Async
  * a `FishAudioError` when `ffplay` is missing, fails, or quits before the end.
  */
 export async function play(audio: AsyncIterable<Uint8Array>): Promise<void> {
-    // A Node.js stream can break before its error is listened for below; reading it then gives that error.
-    const stream = audio as Partial<Stream.Readable> | undefined;
-    const early = typeof stream?.on === "function" && typeof stream.off === "function" ? stream : undefined;
-    early?.on?.("error", ignore);
-    try {
-        await playWithFfplay(audio);
-    } finally {
-        // One that is being destroyed can still report an error.
-        if (!early?.destroyed) {
-            early?.off?.("error", ignore);
+    // The rule: the first error of the audio, from this call on, stops the player and is what play() rejects with.
+    let failure: { error: unknown } | undefined;
+    let released = false;
+    let player: ChildProcess.ChildProcess | undefined;
+    const fail = (error: unknown): void => {
+        // Releasing the audio can fail too; that is not the audio breaking.
+        if (failure !== undefined || released) {
+            return;
         }
-    }
-}
-
-function ignore(): void {}
-
-async function playWithFfplay(audio: AsyncIterable<Uint8Array>): Promise<void> {
-    if (!isNode()) {
-        throw new FishAudioError({
-            message: "The play function is only available in a Node.js environment.",
-        });
-    }
-
-    const { spawn, spawnSync } = await importNodeBuiltin<typeof ChildProcess>("node:child_process");
-    const { Readable } = await importNodeBuiltin<typeof Stream>("node:stream");
-
-    if (spawnSync("ffplay", ["-version"], { stdio: "ignore" }).error) {
-        throw new FishAudioError({
-            message: `ffplay from ffmpeg not found, necessary to play audio.
-            On mac you can install it with 'brew install ffmpeg'.
-            On linux and windows you can install it from https://ffmpeg.org/`,
-        });
-    }
-
-    // A web stream is read through its own reader: iterating it could not cancel it while a read waits for data.
-    const reader =
-        typeof (audio as Partial<ReadableStream<Uint8Array>> | undefined)?.getReader === "function"
-            ? (audio as ReadableStream<Uint8Array>).getReader()
-            : undefined;
-    const source = Readable.from(reader === undefined ? audio : chunksOf(reader));
+        failure = { error };
+        player?.stdin?.destroy();
+        player?.kill("SIGKILL");
+    };
+    // A Node.js stream reports an error once, also before anything reads it, and ends the process when nobody listens.
+    const stream =
+        typeof (audio as Partial<Stream.Readable> | undefined)?.on === "function" ? (audio as Stream.Readable) : undefined;
+    stream?.on("error", fail);
+    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+    let source: Stream.Readable | undefined;
     // Ends audio that is not read to its end. Audio that is stays as it is.
     const release = (): void => {
+        released = true;
         reader?.cancel().catch(() => {});
-        if (audio instanceof Readable && !audio.readableEnded) {
-            audio.destroy();
+        if (stream?.readableEnded === false) {
+            stream.destroy();
         }
-        source.destroy();
+        source?.destroy();
     };
-    const ffplay = spawn("ffplay", ["-autoexit", "-", "-nodisp"], {
-        stdio: ["pipe", "ignore", "pipe"],
-    });
 
-    // Audio that breaks stops the playback, and its error is what play() reports once ffplay has exited.
-    let broken: { error: Error } | undefined;
-    const fail = (error: Error): void => {
-        // Not an error from releasing the source after ffplay stopped reading.
-        if (!ffplay.stdin.destroyed) {
-            broken = { error };
-            ffplay.stdin.destroy();
-            ffplay.kill("SIGKILL");
+    try {
+        if (!isNode()) {
+            throw new FishAudioError({
+                message: "The play function is only available in a Node.js environment.",
+            });
         }
-    };
-    source.on("error", fail);
-    // The source reads nothing while ffplay has enough to play, so a stream tells of its error itself.
-    reader?.closed.catch(fail);
-    if (audio instanceof Readable) {
-        audio.on("error", fail);
-    }
-    // ffplay stopped reading: how it exits says why, so only the source is released.
-    ffplay.stdin.on("error", release);
-    source.pipe(ffplay.stdin);
 
-    const errorChunks: Buffer[] = [];
-    ffplay.stderr.on("data", (chunk: Buffer) => {
-        errorChunks.push(chunk);
-    });
+        const { spawn, spawnSync } = await importNodeBuiltin<typeof ChildProcess>("node:child_process");
+        const { Readable } = await importNodeBuiltin<typeof Stream>("node:stream");
 
-    return new Promise<void>((resolve, reject) => {
-        ffplay.on("close", (code: number) => {
-            // ffplay exits with 0 also for audio it cannot read, so ask whether it took all of it.
-            const cut = !source.readableEnded || !ffplay.stdin.writableFinished;
-            if (cut) {
-                release();
-            } else if (audio instanceof Readable) {
-                audio.off("error", fail);
-            }
-            if (broken !== undefined) {
-                reject(broken.error);
-            } else if (code === 0 && !cut) {
-                resolve();
-            } else {
-                const error = Buffer.concat(errorChunks).toString();
-                reject(
-                    new FishAudioError({
-                        message: `ffplay exited with code ${code}${cut ? " before the end of the audio" : ""}. Stderr: ${error}`,
-                    }),
-                );
-            }
-        });
-        ffplay.on("error", (err: Error) => {
+        // From here to the end of the setup nothing is awaited, so no error can come in between.
+        if (failure !== undefined) {
             release();
-            reject(new FishAudioError({ message: `Failed to start ffplay: ${err.message}` }));
+            throw (failure as { error: unknown }).error;
+        }
+
+        if (spawnSync("ffplay", ["-version"], { stdio: "ignore" }).error) {
+            throw new FishAudioError({
+                message: `ffplay from ffmpeg not found, necessary to play audio.
+            On mac you can install it with 'brew install ffmpeg'.
+            On linux and windows you can install it from https://ffmpeg.org/`,
+            });
+        }
+
+        // A web stream is read through its own reader: iterating it could not cancel it while a read waits for data.
+        if (typeof (audio as Partial<ReadableStream<Uint8Array>> | undefined)?.getReader === "function") {
+            reader = (audio as ReadableStream<Uint8Array>).getReader();
+            // Nothing is read while ffplay has enough to play, so its error is taken from here.
+            reader.closed.catch(fail);
+        }
+        const input = Readable.from(reader === undefined ? audio : chunksOf(reader));
+        source = input;
+        input.on("error", fail);
+
+        const ffplay = spawn("ffplay", ["-autoexit", "-", "-nodisp"], {
+            stdio: ["pipe", "ignore", "pipe"],
         });
-    });
+        player = ffplay;
+        // ffplay stopped reading: how it exits says why, so only the audio is released.
+        ffplay.stdin.on("error", release);
+        input.pipe(ffplay.stdin);
+
+        const errorChunks: Buffer[] = [];
+        ffplay.stderr.on("data", (chunk: Buffer) => {
+            errorChunks.push(chunk);
+        });
+
+        await new Promise<void>((resolve, reject) => {
+            ffplay.on("close", (code: number) => {
+                // ffplay exits with 0 also for audio it cannot read, so ask whether it took all of it.
+                const cut = !input.readableEnded || !ffplay.stdin.writableFinished;
+                if (cut || failure !== undefined) {
+                    release();
+                }
+                if (failure !== undefined) {
+                    reject(failure.error);
+                } else if (code === 0 && !cut) {
+                    resolve();
+                } else {
+                    const error = Buffer.concat(errorChunks).toString();
+                    reject(
+                        new FishAudioError({
+                            message: `ffplay exited with code ${code}${cut ? " before the end of the audio" : ""}. Stderr: ${error}`,
+                        }),
+                    );
+                }
+            });
+            ffplay.on("error", (err: Error) => {
+                release();
+                reject(new FishAudioError({ message: `Failed to start ffplay: ${err.message}` }));
+            });
+        });
+    } finally {
+        // Released audio can still report an error, which must not end the process.
+        if (!released) {
+            stream?.off("error", fail);
+        }
+    }
 }
