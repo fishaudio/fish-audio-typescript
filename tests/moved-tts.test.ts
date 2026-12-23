@@ -772,18 +772,18 @@ describe("textToSpeech.convert on the shared core", () => {
         await expect(reader.read()).rejects.toMatchObject({ name: "AbortError" });
     });
 
-    it("gives the request id with the headers, before the stream is read: .withRawResponse()", async () => {
+    it("gives the trace id with the headers, before the stream is read: .withRawResponse()", async () => {
         handlers = [
             (_q, r) => {
-                r.writeHead(200, { "Content-Type": "audio/mpeg", "X-Request-Id": "req-42" });
+                r.writeHead(200, { "Content-Type": "audio/mpeg", "X-Fish-Trace-Id": "trace-42" });
                 r.write(CHUNKS[0]);
                 setTimeout(() => r.socket?.destroy(), 30);
             },
         ];
         const { data, rawResponse } = await client().textToSpeech.convert({ text: "hi" }).withRawResponse();
-        const requestId = rawResponse.headers.get("x-request-id");
+        const traceId = rawResponse.headers.get("x-fish-trace-id");
         const { error } = await drain(data);
-        expect(requestId).toBe("req-42");
+        expect(traceId).toBe("trace-42");
         expect(error).toBeInstanceOf(TypeError);
     });
 

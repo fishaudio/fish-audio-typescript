@@ -455,6 +455,12 @@ describe("the trace id and the error code", () => {
         expect([error.traceId, error.errorCode]).toEqual(["trace-1", "invalid_api_key"]);
     });
 
+    it("a header sent twice, the second time with only a tab, counts as missing", () => {
+        // A fetch of your own may keep that tab; Node's does not.
+        const rawResponse = { headers: { get: () => "trace-1, \t" } } as never;
+        expect(new FishAudioError({ rawResponse }).traceId).toBeUndefined();
+    });
+
     it("a trace id and code header sent twice, the second time empty, count as missing", async () => {
         const fish = await serve(answerWith(401, {}, { "X-Fish-Trace-Id": ["trace-1", ""], "X-Fish-Error-Code": ["a_code", ""] }));
         const error = await failure(fish.voices.get("abc", NO_RETRY));

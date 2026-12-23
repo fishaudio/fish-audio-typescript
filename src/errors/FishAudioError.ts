@@ -63,8 +63,8 @@ function plainToken(value: unknown, pattern: RegExp): string | undefined {
 }
 
 function headerToken(value: string | null | undefined, pattern: RegExp): string | undefined {
-    // `get` joins a header sent twice with ", ", which is at the end when the second one is empty.
-    if (typeof value !== "string" || value.endsWith(", ")) {
+    // `get` joins a header sent twice with ", "; checked before the trim, which could hide an empty second one.
+    if (typeof value !== "string" || value.includes(", ")) {
         return undefined;
     }
     return plainToken(HEADER_WORD.exec(value)?.[1], pattern);
