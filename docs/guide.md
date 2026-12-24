@@ -642,9 +642,9 @@ console.log(usage.summary.cost_usd);
 | Delete 1 to 100 sessions and get the outcome for each ID | `sessions.delete({ session_ids })` |
 | Call a phone number, or be called | `calls.create`, `phoneNumbers`, `whatsappAccounts` |
 | Run an outbound campaign and manage its contacts (Beta) | `campaigns`, `campaigns.contacts` |
-| Sort a campaign's answered calls by what came of them (Beta) | `campaigns.create({ ..., outcomes })`, `campaigns.update(campaignId, { outcomes })` |
+| Sort a campaign's answered calls by what came of them (Beta) | `campaigns.create({ ..., outcomes })`, `campaigns.update(campaignId, { outcomes })`, which sorts the earlier calls that were never sorted; the others keep their outcome |
 | See what a campaign's calls reached and what came of its contacts (Beta) | `campaigns.getReport(campaignId)` |
-| Sort earlier calls again after the outcomes changed, charged per call (Beta) | `campaigns.rejudgeOutcomes(campaignId)`; before it, `outcomes.outdated` of the report says how many calls and what it costs |
+| Sort earlier calls again after the outcomes changed, charged per call (Beta) | `campaigns.rejudgeOutcomes(campaignId)` returns what was charged; before it, `outcomes.outdated` of the report says how many calls and what it costs |
 | Get a campaign's contacts as a CSV string, all or by status or outcome (Beta) | `campaigns.export(campaignId)`, `campaigns.export(campaignId, { outcome })` |
 | Manage a workspace's do-not-call list | `doNotCall.list`, `doNotCall.add`, `doNotCall.remove` by number, `doNotCall.delete` by entry ID |
 

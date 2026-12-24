@@ -2706,7 +2706,7 @@ export interface Campaign {
     voicemail_message_on: OpenEnum<"last_call" | "every_call">;
     default_dynamic_variables: Record<string, string | number | boolean>;
     outcomes: CampaignOutcomes;
-    /** `outcomes` changed and the calls answered before the change are being sorted again. The report moves until it is false. */
+    /** Calls answered earlier are being sorted: the ones never sorted, after `outcomes` changed, or the ones agents.campaigns.rejudgeOutcomes sorts again. The report moves until it is false. */
     outcomes_judging?: boolean | undefined;
     contact_fields: string[];
     status: OpenEnum<"draft" | "scheduled" | "running" | "paused" | "completed" | "stopped">;
@@ -2952,7 +2952,7 @@ export interface CampaignOutcomeCounts {
     other: number;
     /** Answered contacts who asked not to be called again. */
     do_not_call: number;
-    /** The calls sorted under other outcomes than the campaign holds now. They are sorted again by `POST /campaigns/{campaign_id}/outcomes/rejudge`. */
+    /** The calls sorted under other outcomes than the campaign holds now. agents.campaigns.rejudgeOutcomes sorts them again. */
     outdated: CampaignOutcomesOutdated;
 }
 
@@ -2982,15 +2982,17 @@ export interface CampaignOutcomesInput {
 }
 
 /**
- * The calls sorted under other outcomes than the campaign holds now,
- * and what sorting them again costs.
+ * Calls sorted under other outcomes than the campaign holds now. In a report:
+ * the ones that can be sorted again, and what that would cost. From
+ * agents.campaigns.rejudgeOutcomes: the ones it sorts again, and what
+ * it charged.
  */
 export interface CampaignOutcomesOutdated {
-    /** Calls that keep the outcome they were sorted into under outcomes the campaign has changed since. 0 when there is none, and 0 again once the outcomes are put back as they were when the calls were sorted. */
+    /** The number of these calls, at most one for each contact. 0 when there is none, once you had them sorted again, and once the outcomes are put back as they were when the calls were sorted. */
     calls: number;
     /** USD for one call sorted again. */
     rate_usd: string;
-    /** `calls` times `rate_usd`. */
+    /** In a report, `calls` times `rate_usd`. From agents.campaigns.rejudgeOutcomes, what was charged. */
     amount_usd: string;
 }
 
@@ -3006,8 +3008,11 @@ export interface CampaignReport {
     called: number;
     /** Contacts a person answered at least once, whatever their status now: one waiting for a callback and one who asked not to be called again are among them. */
     answered: number;
+    /** The calls by what they reached. A result no call has is left out. */
     call_results: CampaignCallResultCount[];
+    /** The calls by which call to their contact they were. Calls with no result yet are left out. */
     calls_by_attempt: CampaignAttemptCount[];
+    /** The calls by the hour they started in. Calls with no result yet, and hours with no call, are left out. */
     calls_by_hour: CampaignHourCount[];
     /** The data fields of the agent's published post-call analysis: what the campaign's `contact_fields` can name. */
     analysis_fields: AgentAnalysisDataField[];
@@ -3036,7 +3041,7 @@ export interface CampaignUpdatePayload {
     max_concurrency?: number | null | undefined;
     voicemail_message_on?: OpenEnum<"last_call" | "every_call"> | null | undefined;
     default_dynamic_variables?: Record<string, string | number | boolean> | null | undefined;
-    /** Replaced whole. The calls answered before the change are sorted again, as far as their content is still kept. */
+    /** Replaced whole. The calls answered before the change that were never sorted are sorted now, as far as their content is still kept. A call that was sorted keeps its outcome until you call agents.campaigns.rejudgeOutcomes. */
     outcomes?: CampaignOutcomesInput | null | undefined;
     contact_fields?: string[] | null | undefined;
 }

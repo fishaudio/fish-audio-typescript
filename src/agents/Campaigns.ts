@@ -236,14 +236,18 @@ export class Campaigns {
     }
 
     /**
-     * After the campaign's outcomes change, the calls sorted before keep
-     * their outcome, and the report's `outcomes.outdated` counts them.
-     * This sorts them again under the outcomes as they are now and charges
-     * for each of them. Returns what was charged. The campaign's
-     * `outcomes_judging` is true while they are sorted. Asked twice for
-     * the same outcomes, it charges once. 402 `insufficient_credit` when
-     * the balance does not cover it, 409 `outcomes_changed` when the
-     * outcomes changed while it ran, with nothing charged.
+     * Sort the campaign's earlier calls again under its outcomes as they are now,
+     * and charge for each of them. These are the calls that kept their outcome
+     * when the campaign's outcomes changed: `outcomes.outdated` of
+     * agents.campaigns.getReport has their number and price beforehand.
+     *
+     * Returns how many calls it sorts again in `calls` and what was charged for them
+     * in `amount_usd`. With no such call, `calls` is 0 and nothing is charged. The
+     * calls are sorted after the answer: the campaign's `outcomes_judging` is true
+     * until that is done. Asked again for the same outcomes, it charges nothing
+     * more. 402 `insufficient_credit` when the balance does not cover it, 409
+     * `outcomes_changed` when the outcomes changed while it ran, with nothing
+     * charged.
      */
     rejudgeOutcomes(
         campaignId: string,
