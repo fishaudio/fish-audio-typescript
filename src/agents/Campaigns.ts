@@ -70,7 +70,8 @@ export class Campaigns {
      * running or completed campaign takes `name`, `max_concurrency`,
      * `voicemail_message_on` and `calling_hours.excluded_dates`. A paused
      * one also takes `agent_id`, `phone_number_ids`, `calling_hours` and
-     * `default_dynamic_variables`.
+     * `default_dynamic_variables`. `outcomes` and `contact_fields` can change
+     * in every status.
      */
     update(
         campaignId: string,
@@ -168,18 +169,98 @@ export class Campaigns {
     }
 
     /**
-     * Every contact as a CSV row: its number, status, calls and next call,
-     * its own variables as `var.` columns, and the post-call analysis of
-     * its last answered call.
+     * A CSV row per contact, every contact or the ones `status`, `outcome`
+     * and `funnel_step` narrow it to: its number, status, calls, next call
+     * and outcome, its own variables as `var.` columns, and the post-call
+     * analysis of its last call a person answered (else of its last
+     * answered call).
      */
-    export(campaignId: string, options?: RetryableRequestOptions): ResponsePromise<string> {
+    export(
+        campaignId: string,
+        request?: types.CampaignsExportParams,
+        options?: RetryableRequestOptions,
+    ): ResponsePromise<string>;
+    /**
+     * A CSV row per contact, every contact or the ones `status`, `outcome`
+     * and `funnel_step` narrow it to: its number, status, calls, next call
+     * and outcome, its own variables as `var.` columns, and the post-call
+     * analysis of its last call a person answered (else of its last
+     * answered call).
+     */
+    export(
+        campaignId: string,
+        options?: RetryableRequestOptions,
+    ): ResponsePromise<string>;
+    export(
+        campaignId: string,
+        request: types.CampaignsExportParams | RetryableRequestOptions = {},
+        options?: RetryableRequestOptions,
+    ): ResponsePromise<string> {
+        if (options === undefined && !(request && ("status" in request || "outcome" in request || "funnel_step" in request))) {
+            options = request as RetryableRequestOptions;
+            request = {};
+        }
         return this._client.request(
             {
                 method: "GET",
                 path: "/v1/agent/campaigns/{campaign_id}/export",
                 pathParams: { campaign_id: campaignId },
+                query: request,
+                queryFields: ["status", "outcome", "funnel_step"],
                 retry: "read",
                 text: true,
+            },
+            options,
+        );
+    }
+
+    /**
+     * What a campaign's calls reached (by result, by which call to the
+     * contact it was, by the hour it started) and what came of its
+     * contacts: the ones a person answered by the outcome their last such
+     * call was sorted into, the others by whether they were called and by
+     * status.
+     */
+    getReport(
+        campaignId: string,
+        options?: RetryableRequestOptions,
+    ): ResponsePromise<types.CampaignReport> {
+        return this._client.request(
+            {
+                method: "GET",
+                path: "/v1/agent/campaigns/{campaign_id}/report",
+                pathParams: { campaign_id: campaignId },
+                retry: "read",
+            },
+            options,
+        );
+    }
+
+    /**
+     * Sort the campaign's earlier calls again under its outcomes as they are now,
+     * and charge for each of them. These are the calls that kept their outcome
+     * when the campaign's outcomes changed: `outcomes.outdated` of
+     * agents.campaigns.getReport has their number and price beforehand.
+     *
+     * Returns how many calls it sorts again in `calls` and what was charged for them
+     * in `amount_usd`. With no such call, `calls` is 0 and nothing is charged. The
+     * calls are sorted after the answer: the campaign's `outcomes_judging` is true
+     * until that is done. Asked again for the same outcomes, it charges nothing
+     * more. 402 `insufficient_credit` when the balance does not cover it, 409
+     * `outcomes_changed` when the outcomes changed while it ran, 503
+     * `billing_maintenance` while billing is under maintenance: nothing is charged
+     * then.
+     */
+    rejudgeOutcomes(
+        campaignId: string,
+        options?: RequestOptions,
+    ): ResponsePromise<types.CampaignOutcomesOutdated> {
+        return this._client.request(
+            {
+                method: "POST",
+                path: "/v1/agent/campaigns/{campaign_id}/outcomes/rejudge",
+                pathParams: { campaign_id: campaignId },
+                retry: "never",
             },
             options,
         );

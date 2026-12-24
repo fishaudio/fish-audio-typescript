@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ConflictError, FishAudioClient, FishAudioError, NotFoundError, ServerError, UnprocessableEntityError } from "../src/index.js";
+import {
+    ConflictError,
+    FishAudioClient,
+    FishAudioError,
+    NotFoundError,
+    PaymentRequiredError,
+    ServerError,
+    UnprocessableEntityError,
+} from "../src/index.js";
 import type { agents } from "../src/index.js";
 
 type Answer = Response | Error | (() => Promise<Response>);
@@ -132,6 +140,7 @@ describe("client.agents: what is sent again", () => {
         ["doNotCall.add", () => client.agents.doNotCall.add({ phone_numbers: ["+15555550123"] })],
         ["doNotCall.remove", () => client.agents.doNotCall.remove({ phone_numbers: ["+15555550123"] })],
         ["campaigns.contacts.delete", () => client.agents.campaigns.contacts.delete("c", "p")],
+        ["campaigns.rejudgeOutcomes", () => client.agents.campaigns.rejudgeOutcomes("c")],
     ])("sends %s once after a lost connection", async (_, write) => {
         answer(new TypeError("fetch failed"));
         await expect(settle(write())).rejects.toThrow(FishAudioError);
@@ -284,6 +293,24 @@ describe("client.agents: responses", () => {
         );
         expect(await client.agents.campaigns.export("c")).toBe(csv);
         await expect(client.agents.campaigns.export("missing")).rejects.toBeInstanceOf(NotFoundError);
+    });
+
+    it("exports the contacts of one outcome, and still takes the options as the second argument", async () => {
+        const csv = () => new Response("name\n", { status: 200, headers: { "content-type": "text/csv" } });
+        answer(csv(), csv(), csv());
+        const headers = { "x-job": "1" };
+        await client.agents.campaigns.export("c", { outcome: "won" }, { headers });
+        await client.agents.campaigns.export("c", { headers });
+        await client.agents.campaigns.export("c", {}, { headers });
+        expect([0, 1, 2].map((call) => sent(call).url.search)).toEqual(["?outcome=won", "", ""]);
+        expect([0, 1, 2].map((call) => sent(call).headers.get("x-job"))).toEqual(["1", "1", "1"]);
+    });
+
+    // Each alone: a filter taken for the options would export every contact, without an error.
+    it.each([{ status: "reached" }, { outcome: "o1" }, { funnel_step: "o1" }])("exports only the contacts of %o", async (filter) => {
+        answer(new Response("name\n", { status: 200, headers: { "content-type": "text/csv" } }));
+        await client.agents.campaigns.export("c", filter);
+        expect(Object.fromEntries(sent(0).url.searchParams)).toEqual(filter);
     });
 
     it("lists the team's disclosure clips", async () => {
@@ -603,5 +630,57 @@ describe("client.agents: data retention and web page sources", () => {
 
         await expect(settle(retrying.agents.knowledge.sources.refresh("s"))).rejects.toBeInstanceOf(ServerError);
         expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+});
+
+describe("client.agents.campaigns: report and rejudge", () => {
+    const outdated = { calls: 12, rate_usd: "0.002", amount_usd: "0.024" };
+
+    it("reads the report again after a 503, and gives its counts", async () => {
+        const body: agents.CampaignReport = {
+            called: 40,
+            answered: 25,
+            call_results: [{ result: "conversation", calls: 25 }],
+            calls_by_attempt: [{ attempt: 1, calls: 40, conversations: 20 }],
+            calls_by_hour: [{ hour: 9, calls: 40, conversations: 25 }],
+            analysis_fields: [],
+            outcomes: {
+                funnels: [{ steps: [{ id: "o1", name: "Booked", contacts: 10 }] }],
+                others: [],
+                other: 14,
+                do_not_call: 1,
+                outdated,
+            },
+            not_answered: [{ called: true, status: "not_reached", contacts: 15 }],
+        };
+        answer(json(503, { message: "busy" }), json(200, body));
+        const report: agents.CampaignReport = await settle(client.agents.campaigns.getReport("c"));
+        expect(fetchMock.mock.calls.map(([url, init]) => `${init?.method} ${url}`)).toEqual(
+            Array(2).fill("GET https://api.test/v1/agent/campaigns/c/report"),
+        );
+        expect(report.outcomes.funnels[0]!.steps[0]!.contacts).toBe(10);
+        expect(report).toEqual(body);
+    });
+
+    it("rejudges with a POST and no body, and gives what was charged", async () => {
+        answer(json(200, outdated));
+        const charged: agents.CampaignOutcomesOutdated = await client.agents.campaigns.rejudgeOutcomes("c");
+        expect(fetchMock.mock.calls[0]![1]?.method).toBe("POST");
+        expect(sent(0).url.href).toBe("https://api.test/v1/agent/campaigns/c/outcomes/rejudge");
+        expect(sent(0).body).toBeUndefined();
+        expect(charged).toEqual(outdated);
+    });
+
+    it.each([
+        ["getReport", 404, "campaign_not_found", NotFoundError],
+        ["rejudgeOutcomes", 402, "insufficient_credit", PaymentRequiredError],
+        ["rejudgeOutcomes", 409, "outcomes_changed", ConflictError],
+        ["rejudgeOutcomes", 503, "billing_maintenance", ServerError],
+    ] as const)("%s: a %i has its class and reason, and is not sent again", async (method, status, reason, type) => {
+        answer(json(status, { status, reason, message: "No" }));
+        const error = await settle(retrying.agents.campaigns[method]("c")).catch((e: unknown) => e);
+        expect(error).toBeInstanceOf(type);
+        expect(error).toMatchObject({ statusCode: status, reason });
+        expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 });

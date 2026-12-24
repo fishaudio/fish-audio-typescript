@@ -642,7 +642,10 @@ console.log(usage.summary.cost_usd);
 | Delete 1 to 100 sessions and get the outcome for each ID | `sessions.delete({ session_ids })` |
 | Call a phone number, or be called | `calls.create`, `phoneNumbers`, `whatsappAccounts` |
 | Run an outbound campaign and manage its contacts (Beta) | `campaigns`, `campaigns.contacts` |
-| Get a campaign's contacts as a CSV string (Beta) | `campaigns.export(campaignId)` |
+| Sort a campaign's answered calls by what came of them (Beta) | `outcomes` of `campaigns.create` and `campaigns.update`; to change them, [send them back with their ids](#sort-a-campaigns-calls-by-outcome) |
+| See what a campaign's calls reached and what came of its contacts (Beta) | `campaigns.getReport(campaignId)` |
+| Sort earlier calls again after the outcomes changed, charged per call (Beta) | `campaigns.rejudgeOutcomes(campaignId)` returns what was charged; before it, `outcomes.outdated` of the report says how many calls and what it costs |
+| Get a campaign's contacts as a CSV string, all or by status or outcome (Beta) | `campaigns.export(campaignId)`, `campaigns.export(campaignId, { outcome: outcomeId })` |
 | Manage a workspace's do-not-call list | `doNotCall.list`, `doNotCall.add`, `doNotCall.remove` by number, `doNotCall.delete` by entry ID |
 
 What the docs call a conversation is a `session` here. `sessions.create` returns the token that the browser SDK takes.
@@ -909,6 +912,50 @@ try {
 
 **Pass your own `idempotencyKey` when your job may run again.** Without one, the SDK makes a key per call, which covers only its own resends. For 24 hours, the same key with the same body returns the call already placed; with a changed body it is refused (422, `reason` `idempotency_key_reuse`). [All reasons](https://docs.fish.audio/agents/telephony/outbound-calls#errors).
 
+#### Sort a campaign's calls by outcome
+
+Give a campaign `outcomes`, and each call a person answers is sorted into one of them, or into `other`. The campaign returned has the `id` of each outcome.
+
+> **Send outcomes back with their ids.** In `campaigns.update`, `outcomes` is replaced whole. Send each existing outcome back with its `id`: one without an `id` becomes a new outcome, also under the same name, and the contacts already sorted under the old one fall to `other`. Sorting them again is a paid `campaigns.rejudgeOutcomes`. So read the campaign, change what you read, and send all of it.
+
+<!-- example: skip needs a campaign with outcomes, and charges -->
+```typescript
+import { FishAudioClient } from "fish-audio";
+
+const { campaigns } = new FishAudioClient().agents;
+const campaignId = process.env.FISH_CAMPAIGN_ID!;
+
+// Reword one outcome and add another. What was read has its ids; the new one has none.
+const { outcomes } = await campaigns.get(campaignId);
+const booked = outcomes.funnels?.[0]?.steps[0];
+if (!booked) throw new Error("The campaign has no funnel.");
+booked.prompt = "The person agreed to a date and a time.";
+await campaigns.update(campaignId, {
+    outcomes: { ...outcomes, others: [...(outcomes.others ?? []), { name: "Wrong number" }] },
+});
+
+// Filters take the id of an outcome, not its name.
+for await (const contact of campaigns.contacts.list(campaignId, { outcome: booked.id })) {
+    console.log(contact.to_number, contact.outcome?.name);
+}
+const csv = await campaigns.export(campaignId, { funnel_step: booked.id });
+console.log(csv);
+
+// The calls sorted before the change keep their outcome. Sort them again, for a charge.
+const report = await campaigns.getReport(campaignId);
+const { calls, amount_usd } = report.outcomes.outdated;
+if (calls > 0 && Number(amount_usd) < 5) {
+    const charged = await campaigns.rejudgeOutcomes(campaignId);
+    console.log(`Sorting ${charged.calls} calls again for $${charged.amount_usd}`);
+}
+```
+
+- **Filters take ids.** `outcome` of `campaigns.contacts.list` and `campaigns.export` is the `id` of one of the campaign's outcomes, `other` or `do_not_call`; `funnel_step` is the `id` of a funnel step: the contacts at that step or at a later one of its funnel. A name matches nothing: the result has no contacts, and there is no error.
+- **Calls answered before the change that were never sorted are sorted now**, at no charge, as far as their content is still kept. A call that was sorted keeps its outcome until `campaigns.rejudgeOutcomes`.
+- **`rejudgeOutcomes` answers before the calls are sorted**, with what it charged. The report still moves while `outcomes_judging` of the campaign is true. 402 `insufficient_credit` when the balance does not cover it, 409 `outcomes_changed` when the outcomes changed while it ran, 503 `billing_maintenance` while billing is under maintenance: nothing is charged then.
+- **After a lost connection**, `rejudgeOutcomes` may have started: `outcomes.outdated.calls` of the report is 0 soon after the request was taken. Asked again for the same outcomes, it charges nothing more, and answers 0 calls. For `campaigns.update` with a new outcome, read the campaign before you send it again: the new outcome may be there, with its `id`.
+- **Options of `export` go after its filters**: `campaigns.export(campaignId, { outcome: outcomeId }, { timeoutInSeconds: 60 })`. In plain JavaScript, options in the same object as a filter are ignored.
+
 #### Good to know
 
 - **Which writes are sent again:** `voices.ivc.create()`, `voices.update()`, `voices.delete()`, `speechToText.convert()`, `textToSpeech.convert()`, `textToSpeech.streamWithTimestamps()` and `textToSpeech.convertWithTimestamps()` are sent again after 408, 429 and 5xx, but not after a lost connection or a timeout before a status arrives; the API does not recognise a repeat, so a gateway error after the work was done can mean a second voice, transcription or synthesis (set `maxRetries: 0`, on the call or on `new FishAudioClient()`, to send once; see [Errors](#errors)). `fishAudio.agents` never resends a write, except `calls.create` and `campaigns.create`, each with its own key. Node's fetch itself sends any request once more after a 421 (Misdirected Request), but a 421 means the server did not process the request, so the write still takes effect at most once. For other creates, the API does not recognise a repeat (except `agents.create` with an `import_id`, which answers 409 to a repeat). After a `FishAudioTimeoutError` or `FishAudioConnectionError`, look whether it exists before you create it again, with the `list` beside the `create`, such as `agents.tools.list()`.
@@ -1006,10 +1053,15 @@ app.post("/fish/inbound", async (req, res) => {
         res.json({});
         return;
     }
-    const customer = customers[event.payload.call.caller_number];
-    const answer: InboundCallResponse = {
-        dynamic_variables: customer ? { customer_name: customer } : {},
-    };
+    const caller = event.payload.call.caller_number;
+    const customer = customers[caller];
+    const answer: InboundCallResponse = customer
+        ? {
+              dynamic_variables: { customer_name: customer },
+              overrides: { prompt: { first_message: `Welcome back, ${customer}.` } },
+              end_user_id: caller,
+          }
+        : {};
     res.json(answer);
 });
 
@@ -1034,7 +1086,9 @@ app.listen(3000);
 
 **Delivery.** Store a webhook, answer 2xx within 10 seconds and do slow work afterwards. After a timeout, a failed connection, 408, 429 or 5xx, the platform sends it again, up to 6 times in about 18 hours. Any other answer, 401 included, ends the delivery, and so does a host name that does not resolve. Each attempt is signed again with its own time, so a late one passes the 5-minute check. The same webhook can arrive more than once: store `payload.event_id` and skip the ones you have seen. The `X-Fish-Webhook-Id` header has the same id, but the signature does not cover headers.
 
-A caller is waiting during `call.inbound`: the platform waits 5 seconds (`timeout_seconds` in the config, at most 8) and then connects the call without your variables. With `variables.on_missing` set to `reject` in the agent's config, a placeholder left with no value and no default refuses the call instead, so give those placeholders a default. It tries once more, at once, after a failed connection or an answer that is not 2xx, but not after a timeout. This request has no `event_id`.
+A caller is waiting during `call.inbound`: the platform waits 5 seconds (`timeout_seconds` in the config, at most 8) and then connects the call without your answer. With `variables.on_missing` set to `reject` in the agent's config, a placeholder left with no value and no default refuses the call instead, so give those placeholders a default. It tries once more, at once, after a failed connection or an answer that is not 2xx, but not after a timeout. This request has no `event_id`.
+
+The answer can set `dynamic_variables`, `overrides` (the agent's config for this call, in the shape of `overrides` in `sessions.create`), `end_user_id`, `metadata` and `llm_extra_body`. A part that is not valid is left out and the call still connects: `init_webhook_ignored` of the session (`sessions.get`) lists each one with the reason.
 
 **Rotating a secret.**
 

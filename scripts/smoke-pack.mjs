@@ -123,6 +123,15 @@ export async function main(): Promise<void> {
         const summary: agents.AgentSessionSummary = item;
         console.log(summary.session_id, session.token);
     }
+    // A campaign's outcomes go back as they were read, with their ids, beside a new one without.
+    const { outcomes }: agents.Campaign = await client.agents.campaigns.get("campaign-id");
+    const others: agents.CampaignOutcomeInput[] = [...(outcomes.others ?? []), { name: "Wrong number" }];
+    await client.agents.campaigns.update("campaign-id", { outcomes: { ...outcomes, others } });
+    // A test double of export(): the one signature takes both forms of the call.
+    const double: Pick<typeof client.agents.campaigns, "export"> = {
+        export: (id: string, _filtersOrOptions?: object, _options?: object) => client.agents.campaigns.export(id),
+    };
+    console.log(double);
     // @ts-expect-error agent_id is required.
     await client.agents.sessions.create({});
 }
@@ -157,8 +166,22 @@ export async function webhook(buffer: Buffer, request: Request, incoming: Incomi
             console.log(ended);
             break;
         }
-        case "call.inbound":
-            return { dynamic_variables: { name: event.payload.call.caller_number } };
+        case "call.inbound": {
+            const answer: InboundCallResponse = {
+                dynamic_variables: { name: event.payload.call.caller_number },
+                overrides: { prompt: { first_message: "Welcome back." }, voice: { voice_id: "voice-id" } },
+                end_user_id: "customer-42",
+                metadata: { order: { id: 7 } },
+                llm_extra_body: { seed: 7 },
+            };
+            // The fields are those of a session: each takes the same values there.
+            const session: agents.AgentSessionCreatePayload = { agent_id: "agent-id", ...answer };
+            console.log(session);
+            // @ts-expect-error A section of the config, not its text.
+            const wrong: InboundCallResponse = { overrides: { prompt: "Be brief." } };
+            console.log(wrong);
+            return answer;
+        }
     }
     return {};
 }

@@ -1,6 +1,7 @@
 // Runs wherever Web Crypto does (Node.js, Bun, Deno, Workers, edge functions):
 // nothing here, and nothing it imports, may use a Node.js built-in.
 import type {
+    AgentSessionOverridesPayload,
     CallAnalyzedEvent,
     CallEndedEvent,
     CallInboundEvent,
@@ -63,10 +64,33 @@ export function isKnownEvent(event: WebhookEvent): event is KnownWebhookEvent {
     return KNOWN_EVENTS.has(event.kind);
 }
 
-/** What to answer to a `call.inbound` request, as JSON with status 200. */
+/**
+ * What to answer to a `call.inbound` request, as JSON with status 200.
+ *
+ * Every field is optional and sets something for this call only. The platform
+ * leaves out what it cannot use and still connects the call;
+ * `init_webhook_ignored` of the session (`client.agents.sessions.get()`) lists
+ * what it left out and why.
+ */
 export interface InboundCallResponse {
-    /** Values for the `{{placeholders}}` in the agent's prompt. */
+    /** Values for the `{{placeholders}}` in the agent's prompt and first message. */
     dynamic_variables?: Record<string, string | number | boolean> | undefined;
+    /**
+     * Changes to the agent's config for this call, in the shape of `overrides`
+     * in `client.agents.sessions.create()`, such as
+     * `{ prompt: { first_message: "Welcome back." } }`. A section with a value
+     * that is not valid is left out whole.
+     */
+    overrides?: AgentSessionOverridesPayload | null | undefined;
+    /**
+     * Your identifier for the caller, up to 256 characters. Find the caller's
+     * sessions with `client.agents.sessions.list({ end_user_id })`.
+     */
+    end_user_id?: string | null | undefined;
+    /** Your own key-value object, kept with the session, up to 16 KB. */
+    metadata?: Record<string, unknown> | null | undefined;
+    /** A JSON object, up to 16 KB, forwarded to your custom LLM endpoint. */
+    llm_extra_body?: Record<string, unknown> | null | undefined;
 }
 
 /** The raw request body, before any JSON parsing. A `Buffer` is a `Uint8Array`. */
