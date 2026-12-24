@@ -914,9 +914,9 @@ try {
 
 #### Sort a campaign's calls by outcome
 
-Give a campaign `outcomes`, and each call a person answers is sorted into one of them, or into `other`. Each outcome gets an `id` from the API.
+Give a campaign `outcomes`, and each call a person answers is sorted into one of them, or into `other`. The campaign returned has the `id` of each outcome.
 
-> **Send outcomes back with their ids.** `campaigns.update` replaces `outcomes` whole. An outcome sent without its `id` is a new one, also under the same name: the contacts already sorted under the old one fall to `other`, and sorting them again is a paid `rejudgeOutcomes`. So read the campaign, change what you read, and send all of it.
+> **Send outcomes back with their ids.** In `campaigns.update`, `outcomes` is replaced whole. Send each existing outcome back with its `id`: one without an `id` becomes a new outcome, also under the same name, and the contacts already sorted under the old one fall to `other`. Sorting them again is a paid `campaigns.rejudgeOutcomes`. So read the campaign, change what you read, and send all of it.
 
 <!-- example: skip needs a campaign with outcomes, and charges -->
 ```typescript
@@ -950,10 +950,10 @@ if (calls > 0 && Number(amount_usd) < 5) {
 }
 ```
 
-- **A filter with a name finds nothing.** `outcome` and `funnel_step` of `campaigns.contacts.list` and `campaigns.export` take an `id`; `outcome` also takes `other` and `do_not_call`. Any other value gives an empty result, not an error. `funnel_step` finds the contacts at that step or a later one.
-- **An update sorts only the earlier calls that were never sorted**, at no charge. A call that was sorted keeps its outcome until `rejudgeOutcomes`.
-- **`rejudgeOutcomes` answers before the calls are sorted**, with what it charged. The report still moves while `outcomes_judging` of the campaign is true. When it is refused with `insufficient_credit` (402), `outcomes_changed` (409) or `billing_maintenance` (503), nothing is charged.
-- **After a lost connection**, `rejudgeOutcomes` may have started: `outcomes.outdated.calls` of the report is 0 soon after the request was taken. Asking again for the same outcomes is not charged twice, and answers 0 calls. For `campaigns.update` with a new outcome, read the campaign before you send it again: the new outcome may be there, with its `id`.
+- **Filters take ids.** `outcome` of `campaigns.contacts.list` and `campaigns.export` is the `id` of one of the campaign's outcomes, `other` or `do_not_call`; `funnel_step` is the `id` of a funnel step: the contacts at that step or at a later one of its funnel. A name matches nothing: the result has no contacts, and there is no error.
+- **Calls answered before the change that were never sorted are sorted now**, at no charge, as far as their content is still kept. A call that was sorted keeps its outcome until `campaigns.rejudgeOutcomes`.
+- **`rejudgeOutcomes` answers before the calls are sorted**, with what it charged. The report still moves while `outcomes_judging` of the campaign is true. 402 `insufficient_credit` when the balance does not cover it, 409 `outcomes_changed` when the outcomes changed while it ran, 503 `billing_maintenance` while billing is under maintenance: nothing is charged then.
+- **After a lost connection**, `rejudgeOutcomes` may have started: `outcomes.outdated.calls` of the report is 0 soon after the request was taken. Asked again for the same outcomes, it charges nothing more, and answers 0 calls. For `campaigns.update` with a new outcome, read the campaign before you send it again: the new outcome may be there, with its `id`.
 - **Options of `export` go after its filters**: `campaigns.export(campaignId, { outcome: outcomeId }, { timeoutInSeconds: 60 })`. In plain JavaScript, options in the same object as a filter are ignored.
 
 #### Good to know

@@ -2883,9 +2883,9 @@ export interface CampaignCreatePayload {
     max_concurrency?: number | null | undefined;
     voicemail_message_on?: OpenEnum<"last_call" | "every_call"> | undefined;
     default_dynamic_variables?: Record<string, string | number | boolean> | null | undefined;
-    /** Omitted: none, and no call is sorted. */
+    /** Omitted: none, and no call is sorted. The campaign returned has the `id` of each outcome. In a later agents.campaigns.update, send each existing outcome back with its `id`: one without an `id` becomes a new outcome, the contacts already sorted under the old one fall to `other`, and sorting them again is a paid agents.campaigns.rejudgeOutcomes. */
     outcomes?: CampaignOutcomesInput | null | undefined;
-    /** Fields of the agent's post-call analysis that the contact list returns for each contact, from its last call a person answered. */
+    /** Up to two fields of the agent's post-call analysis that the contact list returns for each contact, from its last call a person answered. */
     contact_fields?: string[] | null | undefined;
 }
 
@@ -2899,7 +2899,7 @@ export interface CampaignFunnelCounts {
 }
 
 export interface CampaignFunnelInput {
-    /** The steps a contact goes through, first step first. A contact at a later step counts for the earlier ones too. */
+    /** One to three steps a contact goes through, first step first. A contact at a later step counts for the earlier ones too. */
     steps: CampaignOutcomeInput[];
 }
 
@@ -2959,8 +2959,9 @@ export interface CampaignOutcomeCounts {
 export interface CampaignOutcomeInput {
     /** Given by the server. Sent back, it keeps the outcome and the contacts counted under it. An outcome sent without an id of this campaign is a new one. */
     id?: string | null | undefined;
+    /** Up to 40 characters, different for each outcome of the campaign. */
     name: string;
-    /** When a call counts for this outcome, in your own words. Empty: the outcome is read from its name. */
+    /** When a call counts for this outcome, in your own words, in up to 500 characters. Empty: the outcome is read from its name. */
     prompt?: string | undefined;
 }
 
@@ -2975,9 +2976,9 @@ export interface CampaignOutcomes {
  * calls, and may change in every status.
  */
 export interface CampaignOutcomesInput {
-    /** The most important first: a call that fits steps of two funnels counts for the one listed first. */
+    /** Up to three, the most important first: a call that fits steps of two funnels counts for the one listed first. */
     funnels?: CampaignFunnelInput[] | undefined;
-    /** Outcomes that are no step of a funnel. */
+    /** Up to ten outcomes that are no step of a funnel. */
     others?: CampaignOutcomeInput[] | undefined;
 }
 
@@ -3041,8 +3042,9 @@ export interface CampaignUpdatePayload {
     max_concurrency?: number | null | undefined;
     voicemail_message_on?: OpenEnum<"last_call" | "every_call"> | null | undefined;
     default_dynamic_variables?: Record<string, string | number | boolean> | null | undefined;
-    /** Replaced whole. The calls answered before the change that were never sorted are sorted now, as far as their content is still kept. A call that was sorted keeps its outcome until you call agents.campaigns.rejudgeOutcomes. */
+    /** Replaced whole. Send each existing outcome back with its `id`: one without an `id` becomes a new outcome, also under the same name, and the contacts already sorted under the old one fall to `other`. Sorting them again is a paid agents.campaigns.rejudgeOutcomes. Calls answered before the change that were never sorted are sorted now, as far as their content is still kept. */
     outcomes?: CampaignOutcomesInput | null | undefined;
+    /** Replaced whole. Up to two fields of the agent's post-call analysis that the contact list returns for each contact, from its last call a person answered. */
     contact_fields?: string[] | null | undefined;
 }
 
@@ -3050,9 +3052,9 @@ export interface CampaignsContactsListParams {
     status?: OpenEnum<"pending" | "in_progress" | "reached" | "not_reached" | "do_not_call" | "invalid" | "removed" | "canceled"> | undefined;
     /** A whole number in E.164 or its first digits. */
     to_number?: string | undefined;
-    /** The id of one of the campaign's outcomes, `other` or `do_not_call`. */
+    /** The `id` of one of the campaign's outcomes, `other` or `do_not_call`. A name matches nothing: the result has no contacts, and there is no error. */
     outcome?: string | undefined;
-    /** The id of a funnel step: the contacts at that step or at a later one of its funnel. */
+    /** The `id` of a funnel step: the contacts at that step or at a later one of its funnel. A name matches nothing: the result has no contacts, and there is no error. */
     funnel_step?: string | undefined;
     page_size?: number | undefined;
     /** `next_cursor` of the page before. */
@@ -3061,9 +3063,9 @@ export interface CampaignsContactsListParams {
 
 export interface CampaignsExportParams {
     status?: OpenEnum<"pending" | "in_progress" | "reached" | "not_reached" | "do_not_call" | "invalid" | "removed" | "canceled"> | undefined;
-    /** The id of one of the campaign's outcomes, `other` or `do_not_call`. */
+    /** The `id` of one of the campaign's outcomes, `other` or `do_not_call`. A name matches nothing: the result has no contacts, and there is no error. */
     outcome?: string | undefined;
-    /** The id of a funnel step: the contacts at that step or at a later one of its funnel. */
+    /** The `id` of a funnel step: the contacts at that step or at a later one of its funnel. A name matches nothing: the result has no contacts, and there is no error. */
     funnel_step?: string | undefined;
 }
 

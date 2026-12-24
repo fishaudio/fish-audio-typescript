@@ -70,7 +70,8 @@ export class Campaigns {
      * running or completed campaign takes `name`, `max_concurrency`,
      * `voicemail_message_on` and `calling_hours.excluded_dates`. A paused
      * one also takes `agent_id`, `phone_number_ids`, `calling_hours` and
-     * `default_dynamic_variables`.
+     * `default_dynamic_variables`. `outcomes` and `contact_fields` can change
+     * in every status.
      */
     update(
         campaignId: string,
@@ -246,8 +247,9 @@ export class Campaigns {
      * calls are sorted after the answer: the campaign's `outcomes_judging` is true
      * until that is done. Asked again for the same outcomes, it charges nothing
      * more. 402 `insufficient_credit` when the balance does not cover it, 409
-     * `outcomes_changed` when the outcomes changed while it ran, with nothing
-     * charged.
+     * `outcomes_changed` when the outcomes changed while it ran, 503
+     * `billing_maintenance` while billing is under maintenance: nothing is charged
+     * then.
      */
     rejudgeOutcomes(
         campaignId: string,
