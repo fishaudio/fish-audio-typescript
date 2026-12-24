@@ -115,6 +115,10 @@ export const AGENT_WRITE_NOTES: Readonly<Record<string, LostNote>> = {
     "POST /v1/agent/campaigns/{campaign_id}/pause": OTHER,
     "POST /v1/agent/campaigns/{campaign_id}/resume": OTHER,
     "POST /v1/agent/campaigns/{campaign_id}/stop": OTHER,
+    // It may have started, and charged. Not "safe to send again": the repeat
+    // answers what it charged itself, 0 calls when the first one was taken, and
+    // charges again when the outcomes changed in between.
+    "POST /v1/agent/campaigns/{campaign_id}/outcomes/rejudge": OTHER,
     "POST /v1/agent/campaigns/{campaign_id}/contacts": UPDATE,
     // A contact on a call is removed when the call ends, and a removed contact
     // stays listed: a second send may not answer 404.

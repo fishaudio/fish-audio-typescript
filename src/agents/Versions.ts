@@ -118,6 +118,13 @@ export class Versions {
      * block the rollback: the version keeps using it until the next publish.
      * `missing` lists each as `{type, id}`. Restore it or choose another
      * version; the live version stays.
+     *
+     * 422 with `reason: "live3_setup_unsupported"` means the target version's
+     * `voice.engine` is `live3` with `voice.live3_fallback` `none` and live3
+     * cannot run it: a language live3 does not speak, one of live3's own
+     * voices with a language other than English, or a voice that is no longer
+     * a Voice Library voice or clone of the workspace. `mismatches` lists each
+     * one as `{reason, detail, message}`. The live version stays.
      */
     rollback(
         agentId: string,

@@ -38,8 +38,10 @@ export class IntegrationsConnections {
     /**
      * Connect a provider with a token you paste: Cal.com or Calendly. Fish checks
      * the token with the provider first, read-only, and stores it encrypted only
-     * if the check passes. The connection is created in the default workspace of
-     * the API key's owner and comes back without the token.
+     * if the check passes. The connection is created in `workspace_id`, or in the
+     * default workspace of the API key's owner when you leave it out, and comes
+     * back without the token. A `workspace_id` that is not one of your team's
+     * returns 404.
      *
      * Only providers that take a token can be created here: Cal.com and
      * Calendly. Google Calendar connects through OAuth; connect it in the

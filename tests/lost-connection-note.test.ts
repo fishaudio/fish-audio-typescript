@@ -230,6 +230,7 @@ const AGENT_WRITES: Record<string, [string, LostNote]> = {
     "agents.campaigns.pause": ["POST /v1/agent/campaigns/{campaign_id}/pause", OTHER],
     "agents.campaigns.resume": ["POST /v1/agent/campaigns/{campaign_id}/resume", OTHER],
     "agents.campaigns.stop": ["POST /v1/agent/campaigns/{campaign_id}/stop", OTHER],
+    "agents.campaigns.rejudge_outcomes": ["POST /v1/agent/campaigns/{campaign_id}/outcomes/rejudge", OTHER],
     "agents.campaigns.contacts.add": ["POST /v1/agent/campaigns/{campaign_id}/contacts", UPDATE],
     "agents.campaigns.contacts.delete": ["DELETE /v1/agent/campaigns/{campaign_id}/contacts/{contact_id}", OTHER],
     "agents.campaigns.contacts.clear": ["DELETE /v1/agent/campaigns/{campaign_id}/contacts", OTHER],

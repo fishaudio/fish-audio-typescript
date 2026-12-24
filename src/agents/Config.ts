@@ -31,10 +31,11 @@ export class Config {
     /**
      * Patch the draft configuration section by section; omitted sections keep
      * their value. Changes only affect live sessions after the next publish.
-     * `prompt.system_prompt` is limited to 64000 tokens, 32000 when `llm.model`
-     * is `google/gemma-4-26b-a4b-it` or the agent runs `realtime-1-mini` in
-     * realtime mode (422 beyond); keeping it under 2000 tokens is recommended
-     * for latency and cost.
+     * `prompt.system_prompt` is limited to 64000 tokens, fewer on a model that
+     * lists a smaller `max_system_prompt_tokens` (see List LLM Models), and
+     * 32000 when the agent runs `realtime-1-mini` in realtime mode (422
+     * beyond). Keeping it under 2000 tokens is recommended for latency and
+     * cost.
      * `voice.voice_id` accepts any public voice model id.
      * `voice.speaking_language` accepts any of the 52 supported ISO 639-1 codes
      * (the same set the console offers, see the Voice & language docs); anything else is 422. `voice.expressive` (default `true`) enables richer

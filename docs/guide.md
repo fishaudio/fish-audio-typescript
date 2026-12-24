@@ -642,7 +642,10 @@ console.log(usage.summary.cost_usd);
 | Delete 1 to 100 sessions and get the outcome for each ID | `sessions.delete({ session_ids })` |
 | Call a phone number, or be called | `calls.create`, `phoneNumbers`, `whatsappAccounts` |
 | Run an outbound campaign and manage its contacts (Beta) | `campaigns`, `campaigns.contacts` |
-| Get a campaign's contacts as a CSV string (Beta) | `campaigns.export(campaignId)` |
+| Sort a campaign's answered calls by what came of them (Beta) | `campaigns.create({ ..., outcomes })`, `campaigns.update(campaignId, { outcomes })` |
+| See what a campaign's calls reached and what came of its contacts (Beta) | `campaigns.getReport(campaignId)` |
+| Sort earlier calls again after the outcomes changed, charged per call (Beta) | `campaigns.rejudgeOutcomes(campaignId)`; before it, `outcomes.outdated` of the report says how many calls and what it costs |
+| Get a campaign's contacts as a CSV string, all or by status or outcome (Beta) | `campaigns.export(campaignId)`, `campaigns.export(campaignId, { outcome })` |
 | Manage a workspace's do-not-call list | `doNotCall.list`, `doNotCall.add`, `doNotCall.remove` by number, `doNotCall.delete` by entry ID |
 
 What the docs call a conversation is a `session` here. `sessions.create` returns the token that the browser SDK takes.
@@ -911,7 +914,7 @@ try {
 
 #### Good to know
 
-- **Which writes are sent again:** `voices.ivc.create()`, `voices.update()`, `voices.delete()`, `speechToText.convert()`, `textToSpeech.convert()`, `textToSpeech.streamWithTimestamps()` and `textToSpeech.convertWithTimestamps()` are sent again after 408, 429 and 5xx, but not after a lost connection or a timeout before a status arrives; the API does not recognise a repeat, so a gateway error after the work was done can mean a second voice, transcription or synthesis (set `maxRetries: 0`, on the call or on `new FishAudioClient()`, to send once; see [Errors](#errors)). `fishAudio.agents` never resends a write, except `calls.create` and `campaigns.create`, each with its own key. Node's fetch itself sends any request once more after a 421 (Misdirected Request), but a 421 means the server did not process the request, so the write still takes effect at most once. For other creates, the API does not recognise a repeat (except `agents.create` with an `import_id`, which answers 409 to a repeat). After a `FishAudioTimeoutError` or `FishAudioConnectionError`, look whether it exists before you create it again, with the `list` beside the `create`, such as `agents.tools.list()`.
+- **Which writes are sent again:** `voices.ivc.create()`, `voices.update()`, `voices.delete()`, `speechToText.convert()`, `textToSpeech.convert()`, `textToSpeech.streamWithTimestamps()` and `textToSpeech.convertWithTimestamps()` are sent again after 408, 429 and 5xx, but not after a lost connection or a timeout before a status arrives; the API does not recognise a repeat, so a gateway error after the work was done can mean a second voice, transcription or synthesis (set `maxRetries: 0`, on the call or on `new FishAudioClient()`, to send once; see [Errors](#errors)). `fishAudio.agents` never resends a write, except `calls.create` and `campaigns.create`, each with its own key. Node's fetch itself sends any request once more after a 421 (Misdirected Request), but a 421 means the server did not process the request, so the write still takes effect at most once. For other creates, the API does not recognise a repeat (except `agents.create` with an `import_id`, which answers 409 to a repeat). After a `FishAudioTimeoutError` or `FishAudioConnectionError`, look whether it exists before you create it again, with the `list` beside the `create`, such as `agents.tools.list()`. After `campaigns.rejudgeOutcomes`, which charges, read `campaigns.getReport`: `outcomes.outdated.calls` is 0 once the request was taken.
 - **Reads are sent again** after a failed connection, 408, 429 or 5xx (`maxRetries`, 2 by default), but not after a timeout, when the API asks for a wait of more than 60 s (`error.retryAfter`), or when made with a one-time `ek-fish-` token.
 - **`timeoutInSeconds` bounds one attempt**, to the last byte of the response: 240 by default, longer for a few slow operations. For the audio stream of `textToSpeech.convert()`, `streamWithTimestamps()` and `convertWithTimestamps()` it ends with the response headers.
 - **Options go in the last argument of a call**: `timeoutInSeconds`, `maxRetries`, `abortSignal` or `headers`. Pass the first two to `new FishAudioClient()` for every HTTP call, `textToSpeech.convert()` and `speechToText.convert()` included; an option on the call wins over the client's.
@@ -1006,10 +1009,15 @@ app.post("/fish/inbound", async (req, res) => {
         res.json({});
         return;
     }
-    const customer = customers[event.payload.call.caller_number];
-    const answer: InboundCallResponse = {
-        dynamic_variables: customer ? { customer_name: customer } : {},
-    };
+    const caller = event.payload.call.caller_number;
+    const customer = customers[caller];
+    const answer: InboundCallResponse = customer
+        ? {
+              dynamic_variables: { customer_name: customer },
+              overrides: { prompt: { first_message: `Welcome back, ${customer}.` } },
+              end_user_id: caller,
+          }
+        : {};
     res.json(answer);
 });
 
@@ -1034,7 +1042,9 @@ app.listen(3000);
 
 **Delivery.** Store a webhook, answer 2xx within 10 seconds and do slow work afterwards. After a timeout, a failed connection, 408, 429 or 5xx, the platform sends it again, up to 6 times in about 18 hours. Any other answer, 401 included, ends the delivery, and so does a host name that does not resolve. Each attempt is signed again with its own time, so a late one passes the 5-minute check. The same webhook can arrive more than once: store `payload.event_id` and skip the ones you have seen. The `X-Fish-Webhook-Id` header has the same id, but the signature does not cover headers.
 
-A caller is waiting during `call.inbound`: the platform waits 5 seconds (`timeout_seconds` in the config, at most 8) and then connects the call without your variables. With `variables.on_missing` set to `reject` in the agent's config, a placeholder left with no value and no default refuses the call instead, so give those placeholders a default. It tries once more, at once, after a failed connection or an answer that is not 2xx, but not after a timeout. This request has no `event_id`.
+A caller is waiting during `call.inbound`: the platform waits 5 seconds (`timeout_seconds` in the config, at most 8) and then connects the call without your answer. With `variables.on_missing` set to `reject` in the agent's config, a placeholder left with no value and no default refuses the call instead, so give those placeholders a default. It tries once more, at once, after a failed connection or an answer that is not 2xx, but not after a timeout. This request has no `event_id`.
+
+The answer can set `dynamic_variables`, `overrides` (the agent's config for this call, in the shape of `overrides` in `sessions.create`), `end_user_id`, `metadata` and `llm_extra_body`. A part that is not valid is left out and the call still connects: `init_webhook_ignored` of the session (`sessions.get`) lists each one with the reason.
 
 **Rotating a secret.**
 

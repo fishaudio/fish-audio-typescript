@@ -157,8 +157,22 @@ export async function webhook(buffer: Buffer, request: Request, incoming: Incomi
             console.log(ended);
             break;
         }
-        case "call.inbound":
-            return { dynamic_variables: { name: event.payload.call.caller_number } };
+        case "call.inbound": {
+            const answer: InboundCallResponse = {
+                dynamic_variables: { name: event.payload.call.caller_number },
+                overrides: { prompt: { first_message: "Welcome back." }, voice: { voice_id: "voice-id" } },
+                end_user_id: "customer-42",
+                metadata: { order: { id: 7 } },
+                llm_extra_body: { seed: 7 },
+            };
+            // The fields are those of a session: each takes the same values there.
+            const session: agents.AgentSessionCreatePayload = { agent_id: "agent-id", ...answer };
+            console.log(session);
+            // @ts-expect-error A section of the config, not its text.
+            const wrong: InboundCallResponse = { overrides: { prompt: "Be brief." } };
+            console.log(wrong);
+            return answer;
+        }
     }
     return {};
 }

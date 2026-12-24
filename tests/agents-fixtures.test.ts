@@ -58,6 +58,7 @@ const QUERY_ONLY = [
     "agents.sessions.list",
     "agents.sessions.get",
     "agents.campaigns.list",
+    "agents.campaigns.export",
     "agents.campaigns.contacts.list",
     "agents.do_not_call.list",
     "agents.do_not_call.delete",
@@ -72,7 +73,7 @@ const QUERY_AND_BODY = ["agents.tests.settings.update", "agents.do_not_call.add"
 it("every query-bearing method has a fixture", () => {
     const names = new Set(fixtures.map((fixture) => fixture.name));
     expect([...QUERY_ONLY, ...QUERY_AND_BODY].filter((name) => !names.has(name))).toEqual([]);
-    expect(QUERY_ONLY).toHaveLength(21);
+    expect(QUERY_ONLY).toHaveLength(22);
     expect(QUERY_AND_BODY).toHaveLength(3);
 });
 

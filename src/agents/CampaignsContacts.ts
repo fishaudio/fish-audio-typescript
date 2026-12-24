@@ -24,7 +24,7 @@ export class CampaignsContacts {
                 path: "/v1/agent/campaigns/{campaign_id}/contacts",
                 pathParams: { campaign_id: campaignId },
                 query: request,
-                queryFields: ["status", "to_number", "page_size", "cursor"],
+                queryFields: ["status", "to_number", "outcome", "funnel_step", "page_size", "cursor"],
                 retry: "read",
             },
             "contacts",

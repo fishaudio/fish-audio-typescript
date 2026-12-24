@@ -5,6 +5,25 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ## [Unreleased]
 
+### Added
+
+- **`agents.campaigns.getReport(campaignId)` says what a campaign's calls reached and what came of its contacts**, as a `CampaignReport`: calls by result, by attempt and by the hour on the contact's clock, and contacts by outcome. ([#147](https://github.com/fishaudio/fish-audio-typescript/pull/147))
+- **A campaign can sort its answered calls into outcomes you write.** `campaigns.create()` and `campaigns.update()` take `outcomes` (funnels of steps, and others) and `contact_fields`; a `Campaign` has both and `outcomes_judging`, and a contact its `outcome` and `fields`. `campaigns.contacts.list()` and `campaigns.export()` take `outcome` and `funnel_step`, and `export()` also `status`: `campaigns.export(campaignId, { outcome })`. `campaigns.export(campaignId, options)` works as before. ([#147](https://github.com/fishaudio/fish-audio-typescript/pull/147))
+- **`agents.campaigns.rejudgeOutcomes(campaignId)` sorts the earlier calls again after the outcomes changed.** It is charged per call and returns what was charged; `outcomes.outdated` of the report says the number of calls and the cost before you ask. The SDK sends it once. ([#147](https://github.com/fishaudio/fish-audio-typescript/pull/147))
+- **The answer to an inbound call can set more than variables.** `InboundCallResponse` has `overrides`, `end_user_id`, `metadata` and `llm_extra_body`, with the shapes of `agents.sessions.create()`. What the platform could not use is in `init_webhook_ignored` of the session. ([#147](https://github.com/fishaudio/fish-audio-typescript/pull/147))
+- **A session can override more of the agent's config.** `overrides` of `agents.sessions.create()` and `agents.calls.create()` takes the sections of `agents.config.update()`: `prompt`, `voice`, `asr`, `conversation`, `guardrails`, `context`, `llm` and `tools.system_tools`. ([#147](https://github.com/fishaudio/fish-audio-typescript/pull/147))
+- **Agent types follow the API reference**: sessions have `overrides` (as the session ran) and `engine_refusal`, the voice config has `live3_fallback`, `agents.integrations.connections.create()` takes `workspace_id`, and the lists of LLM models have the new ids. ([#147](https://github.com/fishaudio/fish-audio-typescript/pull/147))
+
+### Deprecated
+
+- **The flat fields of a session's `overrides`, and `timezone`, `context` and `record_audio` beside it.** They still work; the doc comment of each names its new place, such as `overrides.prompt.system_prompt` for `overrides.system_prompt`. The API refuses (422) a flat field sent with the section it belongs to. ([#147](https://github.com/fishaudio/fish-audio-typescript/pull/147))
+- **Five type names**, now aliases: `AgentLLMCustomPayload` (use `AgentLLMCustomConfig`), `AgentLLMFallbackPayload` (`AgentLLMFallback`), `AgentLLMFallbackModelPayload` (`AgentLLMFallbackModel`), `AgentSessionAsrOverridesPayload` (`AgentAsrPatch`) and `AgentSessionLlmOverridesPayload` (`AgentLLMPatch`). ([#147](https://github.com/fishaudio/fish-audio-typescript/pull/147))
+
+### Upgrade notes
+
+- **`Campaign` now requires `outcomes` and `contact_fields`.** The API returns this type and no call takes it, so only code that builds a `Campaign` itself, such as a test, needs them: `outcomes: {}, contact_fields: []`. ([#147](https://github.com/fishaudio/fish-audio-typescript/pull/147))
+- **Existing agent types have new optional fields**, those listed above. A type that extends one of them, or a value assigned to it, with one of the new names and an incompatible type no longer compiles, and code that goes over every key, such as `Record<keyof InboundCallResponse, …>`, must account for them. ([#147](https://github.com/fishaudio/fish-audio-typescript/pull/147))
+
 ## [0.22.0] - 2026-12-23
 
 ### Fixes
