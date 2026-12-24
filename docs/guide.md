@@ -916,7 +916,7 @@ try {
 
 Give a campaign `outcomes`, and each call a person answers is sorted into one of them, or into `other`. The campaign returned has the `id` of each outcome.
 
-> **Send outcomes back with their ids.** In `campaigns.update`, `outcomes` is replaced whole. Send each existing outcome back with its `id`: one without an `id` becomes a new outcome, also under the same name, and the contacts already sorted under the old one fall to `other`. Sorting them again is a paid `campaigns.rejudgeOutcomes`. So read the campaign, change what you read, and send all of it.
+> **Send outcomes back with their ids.** In `campaigns.update`, `outcomes` is replaced whole. Send each existing outcome back with its `id`: one without an `id` becomes a new outcome, also under the same name, and the contacts already sorted under the old one fall to `other`. Sorting them again is a paid `campaigns.rejudgeOutcomes`. So read the campaign, change what you read, and send all of it. Names must differ within a campaign, funnel steps included and ignoring case.
 
 <!-- example: skip needs a campaign with outcomes, and charges -->
 ```typescript
@@ -925,14 +925,15 @@ import { FishAudioClient } from "fish-audio";
 const { campaigns } = new FishAudioClient().agents;
 const campaignId = process.env.FISH_CAMPAIGN_ID!;
 
-// Reword one outcome and add another. What was read has its ids; the new one has none.
+// Reword one outcome and add another if it is missing. What was read has its ids; the new one has none.
 const { outcomes } = await campaigns.get(campaignId);
-const booked = outcomes.funnels?.[0]?.steps[0];
-if (!booked) throw new Error("The campaign has no funnel.");
+const steps = outcomes.funnels?.flatMap((funnel) => funnel.steps) ?? [];
+const booked = steps.find((step) => step.name === "Booked");
+if (!booked) throw new Error('The campaign has no step named "Booked".');
 booked.prompt = "The person agreed to a date and a time.";
-await campaigns.update(campaignId, {
-    outcomes: { ...outcomes, others: [...(outcomes.others ?? []), { name: "Wrong number" }] },
-});
+const others = outcomes.others ?? [];
+const added = others.some((other) => other.name === "Wrong number") ? [] : [{ name: "Wrong number" }];
+await campaigns.update(campaignId, { outcomes: { ...outcomes, others: [...others, ...added] } });
 
 // Filters take the id of an outcome, not its name.
 for await (const contact of campaigns.contacts.list(campaignId, { outcome: booked.id })) {
