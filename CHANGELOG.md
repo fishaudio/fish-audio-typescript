@@ -5,6 +5,8 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-24
+
 ### Added
 
 - **`agents.campaigns.getReport(campaignId)` says what a campaign's calls reached and what came of its contacts**, as a `CampaignReport`: calls by result, by attempt and by the hour on the contact's clock, and contacts by outcome. ([#147](https://github.com/fishaudio/fish-audio-typescript/pull/147))
@@ -12,7 +14,7 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 - **`agents.campaigns.rejudgeOutcomes(campaignId)` sorts the earlier calls again after the outcomes changed.** `campaigns.update()` with new `outcomes` sorts only the calls never sorted before; the others keep their outcome until you call this. It is charged per call and returns what was charged; `outcomes.outdated` of the report says the number of calls and the cost before you ask. The SDK sends it once. ([#147](https://github.com/fishaudio/fish-audio-typescript/pull/147))
 - **The answer to an inbound call can set more than variables.** `InboundCallResponse` has `overrides`, `end_user_id`, `metadata` and `llm_extra_body`, with the shapes of `agents.sessions.create()`. What the platform could not use is in `init_webhook_ignored` of the session. ([#147](https://github.com/fishaudio/fish-audio-typescript/pull/147))
 - **A session can override more of the agent's config.** `overrides` of `agents.sessions.create()` and `agents.calls.create()` takes the sections of `agents.config.update()`: `prompt`, `voice`, `asr`, `conversation`, `guardrails`, `context`, `llm` and `tools.system_tools`. ([#147](https://github.com/fishaudio/fish-audio-typescript/pull/147))
-- **Agent types follow the API reference**: sessions have `overrides` (as the session ran) and `engine_refusal`, the voice config has `live3_fallback`, `agents.integrations.connections.create()` takes `workspace_id`, and the lists of LLM models have the new ids. ([#147](https://github.com/fishaudio/fish-audio-typescript/pull/147))
+- **Agent types follow the API reference**: sessions have `overrides` (as the session ran) and `engine_refusal`, the voice config has `live3_fallback`, `agents.integrations.connections.create()` takes `workspace_id`, and the lists of LLM models have `fishaudio/realtime-1-mini`. ([#147](https://github.com/fishaudio/fish-audio-typescript/pull/147))
 
 ### Changed
 
@@ -25,7 +27,9 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ### Upgrade notes
 
-- **`Campaign` now requires `outcomes` and `contact_fields`.** The API returns this type and no call takes it, so only code that builds a `Campaign` itself, such as a test, needs them: `outcomes: {}, contact_fields: []`. ([#147](https://github.com/fishaudio/fish-audio-typescript/pull/147))
+- **`Campaign` now requires `outcomes` and `contact_fields`.** The API returns this type and no call takes it, so only code that builds a `Campaign` itself, such as a test, needs them. ([#147](https://github.com/fishaudio/fish-audio-typescript/pull/147))
+  - Before: a `Campaign` object written without the two fields compiled
+  - Now: add `outcomes: {}, contact_fields: []` to it
 - **A typed stand-in for `campaigns.export` may no longer compile**, because the method has two signatures now. Only code that implements it is affected, such as a test double; every call works as before. ([#147](https://github.com/fishaudio/fish-audio-typescript/pull/147))
   - Before: `const fake: Pick<FishAudioClient["agents"]["campaigns"], "export"> = { export: (id: string, options?: { maxRetries?: number }) => ... }` compiled
   - Now: give the second and the third parameter a type that takes both forms: `export: (id: string, filtersOrOptions?: object, options?: object) => ...`
@@ -528,6 +532,7 @@ All for `user.get_package()`, `user.get_api_credit()`, `voices.get()` and `voice
 
 - Default TTS model `s2-pro` in the source; the package published to npm sends `s1`.
 
+[0.23.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.19.0...v0.20.0
