@@ -17,6 +17,9 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 - **`play()` can reject where it resolved.** When `ffplay` quit before the end of the audio with exit code 0, as it does for a long audio in a format it cannot read, `play()` could resolve. Catch the error if your program should go on without the sound. ([#141](https://github.com/fishaudio/fish-audio-typescript/pull/141))
   - Before: `await play(audio)` resolved, though the audio was not played to the end
   - Now: it rejects with a `FishAudioError` such as `ffplay exited with code 0 before the end of the audio. Stderr: ...`; wrap it in `try`/`catch` to go on
+- **A realtime connection refused with two `Retry-After` headers no longer sets `err.retryAfter` from them**, as on HTTP calls. A `retry_after` in the body is still used. ([#141](https://github.com/fishaudio/fish-audio-typescript/pull/141))
+  - Before: `Retry-After: 5` and `Retry-After: 6` gave `err.retryAfter === 5`
+  - Now: `err.retryAfter` is not set; `err.rawResponse.headers.get("retry-after")` is `"5, 6"`
 
 ## [0.21.0] - 2026-12-23
 
