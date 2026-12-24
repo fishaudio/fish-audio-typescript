@@ -12,9 +12,9 @@
 //     npx vitest run tests/public-surface.test.ts -u
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { API, NodeBuilderFlags, SignatureKind, SymbolFlags } from "typescript/unstable/sync";
-import type { Checker, Project, Signature, Symbol as TsSymbol, Type } from "typescript/unstable/sync";
-import type { TypeNode } from "typescript/unstable/ast";
+import { API, NodeBuilderFlags, SignatureKind, SymbolFlags } from "typescript/sync";
+import type { Checker, Project, Signature, Symbol as TsSymbol, Type } from "typescript/sync";
+import type { TypeNode } from "typescript/ast";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url)).replace(/\/$/, "");
 const SNAPSHOT = "./__snapshots__/public-surface.txt";
@@ -40,7 +40,7 @@ function surface(): string {
     const api = new API({ cwd: ROOT });
     try {
         const tsconfig = `${ROOT}/tsconfig.json`;
-        const project = api.updateSnapshot({ openProjects: [tsconfig] }).getProject(tsconfig);
+        const project = api.createSnapshot({ openProjects: [tsconfig] }).getConfiguredProject(tsconfig);
         if (project == null) {
             throw new Error(`the compiler did not load ${tsconfig}`);
         }
