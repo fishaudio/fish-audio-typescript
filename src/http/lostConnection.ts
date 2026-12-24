@@ -109,7 +109,9 @@ export const AGENT_WRITE_NOTES: Readonly<Record<string, LostNote>> = {
     "POST /v1/agent/whatsapp-accounts": OTHER,
     "DELETE /v1/agent/whatsapp-accounts/{account_id}": OTHER,
     "POST /v1/agent/campaigns": KEYED,
-    "PATCH /v1/agent/campaigns/{campaign_id}": UPDATE,
+    // Not UPDATE: an outcome sent without its id gets a new one on every send,
+    // which leaves the contacts sorted since the first send under `other`.
+    "PATCH /v1/agent/campaigns/{campaign_id}": OTHER,
     "DELETE /v1/agent/campaigns/{campaign_id}": DELETE,
     "POST /v1/agent/campaigns/{campaign_id}/start": UPDATE,
     "POST /v1/agent/campaigns/{campaign_id}/pause": OTHER,

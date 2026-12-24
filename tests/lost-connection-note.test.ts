@@ -224,7 +224,7 @@ const AGENT_WRITES: Record<string, [string, LostNote]> = {
     "agents.whatsapp_accounts.create": ["POST /v1/agent/whatsapp-accounts", OTHER],
     "agents.whatsapp_accounts.delete": ["DELETE /v1/agent/whatsapp-accounts/{account_id}", OTHER],
     "agents.campaigns.create": ["POST /v1/agent/campaigns", { kind: "keyed" }],
-    "agents.campaigns.update": ["PATCH /v1/agent/campaigns/{campaign_id}", UPDATE],
+    "agents.campaigns.update": ["PATCH /v1/agent/campaigns/{campaign_id}", OTHER],
     "agents.campaigns.delete": ["DELETE /v1/agent/campaigns/{campaign_id}", DELETE],
     "agents.campaigns.start": ["POST /v1/agent/campaigns/{campaign_id}/start", UPDATE],
     "agents.campaigns.pause": ["POST /v1/agent/campaigns/{campaign_id}/pause", OTHER],

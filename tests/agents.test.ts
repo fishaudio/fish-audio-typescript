@@ -306,6 +306,13 @@ describe("client.agents: responses", () => {
         expect([0, 1, 2].map((call) => sent(call).headers.get("x-job"))).toEqual(["1", "1", "1"]);
     });
 
+    // Each alone: a filter taken for the options would export every contact, without an error.
+    it.each([{ status: "reached" }, { outcome: "o1" }, { funnel_step: "o1" }])("exports only the contacts of %o", async (filter) => {
+        answer(new Response("name\n", { status: 200, headers: { "content-type": "text/csv" } }));
+        await client.agents.campaigns.export("c", filter);
+        expect(Object.fromEntries(sent(0).url.searchParams)).toEqual(filter);
+    });
+
     it("lists the team's disclosure clips", async () => {
         const clip = {
             _id: "clip_1",

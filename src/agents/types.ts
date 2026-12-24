@@ -3547,11 +3547,7 @@ export interface PhoneCallDialFinishedEvent {
     dial_status: OpenEnum<"answered" | "busy" | "no_answer" | "failed">;
     dial_sip_status: number | null;
     dial_sip_reason: string | null;
-    /**
-     * Answering-machine detection has been removed. `unknown` once the call is answered, null before.
-     *
-     * @deprecated
-     */
+    /** Nobody has spoken yet, so `unknown` on an answered call. Null when the call was not answered. `call.analyzed` carries the final value. */
     answered_by: OpenEnum<"human" | "voicemail" | "unknown"> | null;
 }
 
@@ -4017,7 +4013,6 @@ export interface WebhookSession {
     dial_status: OpenEnum<"answered" | "busy" | "no_answer" | "failed"> | null;
     dial_sip_status: number | null;
     dial_sip_reason: string | null;
-    /** @deprecated */
     answered_by: OpenEnum<"human" | "voicemail" | "unknown"> | null;
     do_not_call_requested?: boolean | null | undefined;
     callback_requested?: boolean | null | undefined;
@@ -4043,29 +4038,13 @@ export interface WebhookSession {
     agent_name: string;
     config_hash: string;
     keypad_menu?: AgentSessionKeypadMenu | null | undefined;
-    /**
-     * Use `session_id`.
-     *
-     * @deprecated
-     */
+    /** @deprecated use `session_id`. */
     id: string;
-    /**
-     * Internal identifier.
-     *
-     * @deprecated
-     */
+    /** @deprecated an internal identifier, safe to ignore. */
     branch_id: string;
-    /**
-     * Use `started_at`.
-     *
-     * @deprecated
-     */
+    /** @deprecated use `started_at`. */
     conversation_started_at: string | null;
-    /**
-     * Use `ended_at`.
-     *
-     * @deprecated
-     */
+    /** @deprecated use `ended_at`. */
     conversation_ended_at: string | null;
 }
 

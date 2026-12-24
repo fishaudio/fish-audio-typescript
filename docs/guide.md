@@ -642,10 +642,10 @@ console.log(usage.summary.cost_usd);
 | Delete 1 to 100 sessions and get the outcome for each ID | `sessions.delete({ session_ids })` |
 | Call a phone number, or be called | `calls.create`, `phoneNumbers`, `whatsappAccounts` |
 | Run an outbound campaign and manage its contacts (Beta) | `campaigns`, `campaigns.contacts` |
-| Sort a campaign's answered calls by what came of them (Beta) | `campaigns.create({ ..., outcomes })`, `campaigns.update(campaignId, { outcomes })`, which sorts the earlier calls that were never sorted; the others keep their outcome |
+| Sort a campaign's answered calls by what came of them (Beta) | `outcomes` of `campaigns.create` and `campaigns.update`; to change them, [send them back with their ids](#sort-a-campaigns-calls-by-outcome) |
 | See what a campaign's calls reached and what came of its contacts (Beta) | `campaigns.getReport(campaignId)` |
 | Sort earlier calls again after the outcomes changed, charged per call (Beta) | `campaigns.rejudgeOutcomes(campaignId)` returns what was charged; before it, `outcomes.outdated` of the report says how many calls and what it costs |
-| Get a campaign's contacts as a CSV string, all or by status or outcome (Beta) | `campaigns.export(campaignId)`, `campaigns.export(campaignId, { outcome })` |
+| Get a campaign's contacts as a CSV string, all or by status or outcome (Beta) | `campaigns.export(campaignId)`, `campaigns.export(campaignId, { outcome: outcomeId })` |
 | Manage a workspace's do-not-call list | `doNotCall.list`, `doNotCall.add`, `doNotCall.remove` by number, `doNotCall.delete` by entry ID |
 
 What the docs call a conversation is a `session` here. `sessions.create` returns the token that the browser SDK takes.
@@ -912,9 +912,53 @@ try {
 
 **Pass your own `idempotencyKey` when your job may run again.** Without one, the SDK makes a key per call, which covers only its own resends. For 24 hours, the same key with the same body returns the call already placed; with a changed body it is refused (422, `reason` `idempotency_key_reuse`). [All reasons](https://docs.fish.audio/agents/telephony/outbound-calls#errors).
 
+#### Sort a campaign's calls by outcome
+
+Give a campaign `outcomes`, and each call a person answers is sorted into one of them, or into `other`. Each outcome gets an `id` from the API.
+
+> **Send outcomes back with their ids.** `campaigns.update` replaces `outcomes` whole. An outcome sent without its `id` is a new one, also under the same name: the contacts already sorted under the old one fall to `other`, and sorting them again is a paid `rejudgeOutcomes`. So read the campaign, change what you read, and send all of it.
+
+<!-- example: skip needs a campaign with outcomes, and charges -->
+```typescript
+import { FishAudioClient } from "fish-audio";
+
+const { campaigns } = new FishAudioClient().agents;
+const campaignId = process.env.FISH_CAMPAIGN_ID!;
+
+// Reword one outcome and add another. What was read has its ids; the new one has none.
+const { outcomes } = await campaigns.get(campaignId);
+const booked = outcomes.funnels?.[0]?.steps[0];
+if (!booked) throw new Error("The campaign has no funnel.");
+booked.prompt = "The person agreed to a date and a time.";
+await campaigns.update(campaignId, {
+    outcomes: { ...outcomes, others: [...(outcomes.others ?? []), { name: "Wrong number" }] },
+});
+
+// Filters take the id of an outcome, not its name.
+for await (const contact of campaigns.contacts.list(campaignId, { outcome: booked.id })) {
+    console.log(contact.to_number, contact.outcome?.name);
+}
+const csv = await campaigns.export(campaignId, { funnel_step: booked.id });
+console.log(csv);
+
+// The calls sorted before the change keep their outcome. Sort them again, for a charge.
+const report = await campaigns.getReport(campaignId);
+const { calls, amount_usd } = report.outcomes.outdated;
+if (calls > 0 && Number(amount_usd) < 5) {
+    const charged = await campaigns.rejudgeOutcomes(campaignId);
+    console.log(`Sorting ${charged.calls} calls again for $${charged.amount_usd}`);
+}
+```
+
+- **A filter with a name finds nothing.** `outcome` and `funnel_step` of `campaigns.contacts.list` and `campaigns.export` take an `id`; `outcome` also takes `other` and `do_not_call`. Any other value gives an empty result, not an error. `funnel_step` finds the contacts at that step or a later one.
+- **An update sorts only the earlier calls that were never sorted**, at no charge. A call that was sorted keeps its outcome until `rejudgeOutcomes`.
+- **`rejudgeOutcomes` answers before the calls are sorted**, with what it charged. The report still moves while `outcomes_judging` of the campaign is true. When it is refused with `insufficient_credit` (402), `outcomes_changed` (409) or `billing_maintenance` (503), nothing is charged.
+- **After a lost connection**, `rejudgeOutcomes` may have started: `outcomes.outdated.calls` of the report is 0 soon after the request was taken. Asking again for the same outcomes is not charged twice, and answers 0 calls. For `campaigns.update` with a new outcome, read the campaign before you send it again: the new outcome may be there, with its `id`.
+- **Options of `export` go after its filters**: `campaigns.export(campaignId, { outcome: outcomeId }, { timeoutInSeconds: 60 })`. In plain JavaScript, options in the same object as a filter are ignored.
+
 #### Good to know
 
-- **Which writes are sent again:** `voices.ivc.create()`, `voices.update()`, `voices.delete()`, `speechToText.convert()`, `textToSpeech.convert()`, `textToSpeech.streamWithTimestamps()` and `textToSpeech.convertWithTimestamps()` are sent again after 408, 429 and 5xx, but not after a lost connection or a timeout before a status arrives; the API does not recognise a repeat, so a gateway error after the work was done can mean a second voice, transcription or synthesis (set `maxRetries: 0`, on the call or on `new FishAudioClient()`, to send once; see [Errors](#errors)). `fishAudio.agents` never resends a write, except `calls.create` and `campaigns.create`, each with its own key. Node's fetch itself sends any request once more after a 421 (Misdirected Request), but a 421 means the server did not process the request, so the write still takes effect at most once. For other creates, the API does not recognise a repeat (except `agents.create` with an `import_id`, which answers 409 to a repeat). After a `FishAudioTimeoutError` or `FishAudioConnectionError`, look whether it exists before you create it again, with the `list` beside the `create`, such as `agents.tools.list()`. After `campaigns.rejudgeOutcomes`, which charges, read `campaigns.getReport`: `outcomes.outdated.calls` is 0 once the request was taken.
+- **Which writes are sent again:** `voices.ivc.create()`, `voices.update()`, `voices.delete()`, `speechToText.convert()`, `textToSpeech.convert()`, `textToSpeech.streamWithTimestamps()` and `textToSpeech.convertWithTimestamps()` are sent again after 408, 429 and 5xx, but not after a lost connection or a timeout before a status arrives; the API does not recognise a repeat, so a gateway error after the work was done can mean a second voice, transcription or synthesis (set `maxRetries: 0`, on the call or on `new FishAudioClient()`, to send once; see [Errors](#errors)). `fishAudio.agents` never resends a write, except `calls.create` and `campaigns.create`, each with its own key. Node's fetch itself sends any request once more after a 421 (Misdirected Request), but a 421 means the server did not process the request, so the write still takes effect at most once. For other creates, the API does not recognise a repeat (except `agents.create` with an `import_id`, which answers 409 to a repeat). After a `FishAudioTimeoutError` or `FishAudioConnectionError`, look whether it exists before you create it again, with the `list` beside the `create`, such as `agents.tools.list()`.
 - **Reads are sent again** after a failed connection, 408, 429 or 5xx (`maxRetries`, 2 by default), but not after a timeout, when the API asks for a wait of more than 60 s (`error.retryAfter`), or when made with a one-time `ek-fish-` token.
 - **`timeoutInSeconds` bounds one attempt**, to the last byte of the response: 240 by default, longer for a few slow operations. For the audio stream of `textToSpeech.convert()`, `streamWithTimestamps()` and `convertWithTimestamps()` it ends with the response headers.
 - **Options go in the last argument of a call**: `timeoutInSeconds`, `maxRetries`, `abortSignal` or `headers`. Pass the first two to `new FishAudioClient()` for every HTTP call, `textToSpeech.convert()` and `speechToText.convert()` included; an option on the call wins over the client's.

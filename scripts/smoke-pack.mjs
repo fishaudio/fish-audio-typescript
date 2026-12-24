@@ -123,6 +123,15 @@ export async function main(): Promise<void> {
         const summary: agents.AgentSessionSummary = item;
         console.log(summary.session_id, session.token);
     }
+    // A campaign's outcomes go back as they were read, with their ids, beside a new one without.
+    const { outcomes }: agents.Campaign = await client.agents.campaigns.get("campaign-id");
+    const others: agents.CampaignOutcomeInput[] = [...(outcomes.others ?? []), { name: "Wrong number" }];
+    await client.agents.campaigns.update("campaign-id", { outcomes: { ...outcomes, others } });
+    // A test double of export(): the one signature takes both forms of the call.
+    const double: Pick<typeof client.agents.campaigns, "export"> = {
+        export: (id: string, _filtersOrOptions?: object, _options?: object) => client.agents.campaigns.export(id),
+    };
+    console.log(double);
     // @ts-expect-error agent_id is required.
     await client.agents.sessions.create({});
 }
