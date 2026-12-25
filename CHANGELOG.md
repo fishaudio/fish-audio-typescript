@@ -25,7 +25,7 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ### Fixes
 
-- **A `null` in a list is no longer sent as the text `"null"`.** `voices.ivc.create({ tags: ["calm", null] })` stored a tag named `null`, and an `undefined` item one named `undefined`. Such an item is now left out of `tags` in `voices.ivc.create()` and `voices.update()`, and of `keyterms` in `speechToText.convert()`. In `texts`, which has one item per voice, it is sent blank, so the other texts stay with their voices. An empty string is still sent.
+- **A `null` in a list is no longer sent as the text `"null"`.** `voices.ivc.create({ tags: ["calm", null] })` stored a tag named `null`, and an `undefined` item one named `undefined`. Such an item is now left out of `tags` in `voices.ivc.create()` and `voices.update()`, and of `keyterms` in `speechToText.convert()`. In `texts`, which has one item per voice, it is sent blank, so the other texts stay with their voices. An empty string is still sent. ([#150](https://github.com/fishaudio/fish-audio-typescript/pull/150))
 
 ### Upgrade notes
 
