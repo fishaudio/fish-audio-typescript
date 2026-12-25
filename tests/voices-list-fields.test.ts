@@ -86,6 +86,26 @@ describe("voice list fields", () => {
         expect(listFields(received[2]!.fields)).toEqual([]);
     });
 
+    it("leaves a null, undefined or missing item out of tags, and sends an empty string", async () => {
+        const { client, received } = await fakeApi();
+
+        const tags = ["a", null, undefined, , "", "b"] as string[];
+        await client.voices.update("voice-1", { tags });
+        await client.voices.ivc.create({ title: "N", voices: [sample("a.wav")], tags });
+
+        expect(received[0]!.fields).toEqual([["tags", "a"], ["tags", ""], ["tags", "b"]]);
+        expect(valuesOf(received[1]!.fields, "tags")).toEqual(["a", "", "b"]);
+    });
+
+    it("sends a null in texts blank, so that each text stays with its voice", async () => {
+        const { client, received } = await fakeApi();
+
+        const texts = [null, "Second sample."] as string[];
+        await client.voices.ivc.create({ title: "N", voices: [sample("a.wav"), sample("b.wav")], texts });
+
+        expect(valuesOf(received[0]!.fields, "texts")).toEqual(["", "Second sample."]);
+    });
+
     it("sends a single string once, as before, for callers without types", async () => {
         const { client, received } = await fakeApi();
 

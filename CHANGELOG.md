@@ -23,6 +23,10 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 - **The flat fields of a session's `overrides`, and `timezone`, `context` and `record_audio` beside it.** They still work, though an editor strikes them through and a lint rule against deprecated names reports them; the doc comment of each names its new place, such as `overrides.prompt.system_prompt` for `overrides.system_prompt`. The API refuses (422) a flat field sent with the section it belongs to. ([#147](https://github.com/fishaudio/fish-audio-typescript/pull/147))
 - **Five type names**, now aliases: `AgentLLMCustomPayload` (use `AgentLLMCustomConfig`), `AgentLLMFallbackPayload` (`AgentLLMFallback`), `AgentLLMFallbackModelPayload` (`AgentLLMFallbackModel`), `AgentSessionAsrOverridesPayload` (`AgentAsrPatch`) and `AgentSessionLlmOverridesPayload` (`AgentLLMPatch`). ([#147](https://github.com/fishaudio/fish-audio-typescript/pull/147))
 
+### Fixes
+
+- **A `null` in a list is no longer sent as the text `"null"`.** `voices.ivc.create({ tags: ["calm", null] })` stored a tag named `null`, and an `undefined` item one named `undefined`. Such an item is now left out of `tags` in `voices.ivc.create()` and `voices.update()`, and of `keyterms` in `speechToText.convert()`. In `texts`, which has one item per voice, it is sent blank, so the other texts stay with their voices. An empty string is still sent.
+
 ### Upgrade notes
 
 - **`Campaign` now requires `outcomes` and `contact_fields`.** The API returns this type and no call takes it, so only code that builds a `Campaign` itself, such as a test, needs them: `outcomes: {}, contact_fields: []`. ([#147](https://github.com/fishaudio/fish-audio-typescript/pull/147))
