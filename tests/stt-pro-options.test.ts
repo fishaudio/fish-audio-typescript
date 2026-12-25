@@ -111,6 +111,17 @@ describe("speechToText.convert Pro-model options", () => {
         expect(received[2]!.fields.slice(2)).toEqual([]);
     });
 
+    it("leaves a null or undefined term out of keyterms", async () => {
+        const { client, received } = await fakeAsr();
+
+        await client.speechToText.convert({ audio: audio(), keyterms: ["a", null, undefined, "b"] as string[] });
+
+        expect(received[0]!.fields.slice(2)).toEqual([
+            ["keyterms", "a"],
+            ["keyterms", "b"],
+        ]);
+    });
+
     it("asks for timestamps unless ignore_timestamps is true, and leaves out other options that are not set", async () => {
         const { client, received } = await fakeAsr();
 

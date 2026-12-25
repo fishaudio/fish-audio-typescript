@@ -130,7 +130,10 @@ export class SpeechToText {
                     throw new TypeError("keyterms must be an array of strings, such as [\"Acme\"].");
                 }
                 for (const term of request.keyterms ?? []) {
-                    upload.push({ name: "keyterms", text: term });
+                    // A form has no null: an item that is null or undefined is not sent.
+                    if (term != null) {
+                        upload.push({ name: "keyterms", text: term });
+                    }
                 }
 
                 return {
