@@ -5,6 +5,8 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ## [Unreleased]
 
+## [0.23.1] - 2026-12-25
+
 ### Fixes
 
 - **A `null` in a list is no longer sent as the text `"null"`.** `voices.ivc.create({ tags: ["calm", null] })` stored a tag named `null`, and an `undefined` item one named `undefined`. Such an item is now left out of `tags` in `voices.ivc.create()` and `voices.update()`, and of `keyterms` in `speechToText.convert()`. In `texts`, which has one item per voice, it is sent blank, so the other texts stay with their voices. An empty string is still sent. ([#150](https://github.com/fishaudio/fish-audio-typescript/pull/150))
@@ -536,6 +538,7 @@ All for `user.get_package()`, `user.get_api_credit()`, `voices.get()` and `voice
 
 - Default TTS model `s2-pro` in the source; the package published to npm sends `s1`.
 
+[0.23.1]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.23.0...v0.23.1
 [0.23.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.20.0...v0.21.0
