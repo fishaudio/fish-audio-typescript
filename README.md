@@ -52,7 +52,7 @@ The [SDK guide](https://github.com/fishaudio/fish-audio-typescript/blob/main/doc
 Give your assistant the Fish Audio docs skills, which describe this SDK and the API:
 
 ```bash
-npx skills add https://docs.fish.audio
+npx skills add fishaudio/docs
 ```
 
 Or point it at [docs.fish.audio/llms.txt](https://docs.fish.audio/llms.txt), or connect it to the docs MCP server at `https://docs.fish.audio/mcp`.
