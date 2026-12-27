@@ -1,4 +1,5 @@
 import { INSPECT, unlisted } from "../../http/credentials.js";
+import { getKeyAdvice } from "../../http/keyAdvice.js";
 import { onAbort } from "./abortListener.js";
 import WebSocket from "ws";
 import type { ClientRequest, IncomingMessage } from "node:http";
@@ -316,7 +317,7 @@ export class RealtimeConnection {
         const response = this.refusal;
         if (!response || !this.streaming || this.closedByCaller) return;
         this.refusal = undefined;
-        this.endStream(handshakeError(url, response, body, complete));
+        this.endStream(handshakeError(url, response, body, complete, getKeyAdvice(this.websocket)));
     }
 
     /**

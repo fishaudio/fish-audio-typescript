@@ -1,4 +1,5 @@
 import type * as core from "../core/index.js";
+import { getKeyAdvice } from "../http/keyAdvice.js";
 import { codeToken, errorCodeHeader, traceIdOf, type FishAudioError } from "./FishAudioError.js";
 
 /**
@@ -45,16 +46,15 @@ export function readError(
     rawResponse: core.RawResponse | undefined,
     message: string | undefined,
 ): { message: string; fields: ResponseFields } {
-    const headers = orAbsent(() => rawResponse?.headers);
-    const fields = headerFields(headers);
+    const fields = headerFields(orAbsent(() => rawResponse?.headers));
     const statusText = orAbsent(() => rawResponse?.statusText);
     let shown = message;
     try {
         const read = readBody(body);
         shown ??= httpErrorMessage(statusCode, read, statusText);
         addBodyFields(fields, read, codeBody === body ? read : readBody(codeBody));
-        if (message === undefined && headers !== undefined) {
-            shown = withSentence(shown, nextStep(statusCode, read, fields.errorCode, headers));
+        if (message === undefined) {
+            shown = withSentence(shown, nextStep(statusCode, read, fields.errorCode, rawResponse));
         }
     } catch {
         // What was read before stays.
@@ -67,7 +67,7 @@ const API_KEY_CODES = ["invalid_api_key", "missing_api_key", "unauthorized"];
 
 /**
  * What the API's reason leaves out. A 401 about the API key: where the SDK
- * takes the key from. Without an error code it needs a reason from the API: a
+ * takes the key from, when the SDK's own key was sent. Without an error code it needs a reason from the API: a
  * bare status phrase comes from something else, such as a proxy. A 403: the
  * scope the key or token lacks, when `x-fish-required-scope` is a short plain
  * token.
@@ -76,12 +76,15 @@ export function nextStep(
     statusCode: number | undefined,
     body: unknown,
     errorCode: string | undefined,
-    headers: Pick<Headers, "get"> | undefined,
+    rawResponse: core.RawResponse | undefined,
 ): string | undefined {
     if (statusCode === 401 && (errorCode === undefined ? hasBodyReason(body) : API_KEY_CODES.includes(errorCode))) {
-        return "Check your API key: the SDK reads it from the apiKey option or the FISH_API_KEY environment variable.";
+        return getKeyAdvice(rawResponse);
     }
-    const scope = statusCode === 403 ? codeToken(headerOrNone(headers, "x-fish-required-scope")?.trim()) : undefined;
+    if (statusCode !== 403) {
+        return undefined;
+    }
+    const scope = codeToken(headerOrNone(rawResponse?.headers, "x-fish-required-scope")?.trim());
     return scope !== undefined ? `Missing scope: ${scope}.` : undefined;
 }
 

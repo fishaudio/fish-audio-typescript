@@ -1,6 +1,3 @@
-/** What a client or a realtime call without an API key says. */
-export const MISSING_API_KEY = "Please pass in your FishAudio API Key or export FISH_API_KEY in your environment.";
-
 export const INSPECT: unique symbol = Symbol.for("nodejs.util.inspect.custom") as never;
 
 /** How a hidden credential is shown. */

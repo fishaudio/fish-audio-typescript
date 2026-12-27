@@ -5,7 +5,7 @@ import { onStreamEnd } from "./streamEnd.js";
 import * as core from "../../core/index.js";
 import * as environments from "../../environments.js";
 import { withUserAgent } from "../../core/userAgent.js";
-import { MISSING_API_KEY } from "../../http/credentials.js";
+import { handshakeKeyAdvice, NO_KEY_IN_OPTION, setKeyAdvice } from "../../http/keyAdvice.js";
 import { TTSRequest } from "../../api/resources/textToSpeech/requests/TTSRequest.js";
 import { Backends } from "../../api/resources/textToSpeech/Client.js";
 import { handshakeHeaders } from "./handshakeHeaders.js";
@@ -130,7 +130,7 @@ export class TextToSpeechWebSocket extends TextToSpeech {
         const handshake = async () => {
             const apiKey = await core.Supplier.get(this._options.apiKey);
             if (!apiKey) {
-                throw new Error(MISSING_API_KEY);
+                throw new Error(NO_KEY_IN_OPTION);
             }
             const uri = await this.getWebSocketUri();
             // The client's and the call's headers go along; a User-Agent among
@@ -179,6 +179,7 @@ export class TextToSpeechWebSocket extends TextToSpeech {
         const autoFlush = requestOptions.autoFlush ?? AUTO_FLUSH_DEFAULT;
         return new Promise((resolve) => {
             const websocket = openWebSocket(uri, headers);
+            setKeyAdvice(websocket, handshakeKeyAdvice(this._options, requestOptions.headers, headers));
 
             // Attach websocket to connection immediately so error handlers are registered
             // This ensures errors during handshake (like 403) are properly emitted via event emitter

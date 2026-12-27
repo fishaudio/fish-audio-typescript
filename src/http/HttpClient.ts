@@ -9,6 +9,7 @@ import { FishAudioTimeoutError } from "../errors/FishAudioTimeoutError.js";
 import { hasBodyReason, nextStep, retryAfterSeconds, withResponse } from "../errors/httpErrorMessage.js";
 import { appendFormField, checkBodyFieldOptions, checkFormFields, setFormFields, type BodyFieldOptions } from "./extraFields.js";
 import { checkedHeader, fillPath } from "./guards.js";
+import { keyAdvice, setKeyAdvice } from "./keyAdvice.js";
 import { Page, PagePromise } from "./page.js";
 import { hideCredentials, INSPECT, inspected, printable, unlisted } from "./credentials.js";
 import { lostNote } from "./lostConnection.js";
@@ -179,7 +180,8 @@ export class HttpClient {
         // The header entries and the query are read once, when the call starts, as
         // the older calls did: a caller that changes its options object later does
         // not change an attempt sent again. Header functions run for each attempt.
-        const sources = [this.options.headers, this.authorization(options.apiKey), options.headers, operation.headers].map(
+        const authorization = this.authorization(options.apiKey);
+        const sources = [this.options.headers, authorization, options.headers, operation.headers].map(
             (source) => (source === undefined ? undefined : { ...source }),
         );
         const pairs: string[] = [];
@@ -211,6 +213,8 @@ export class HttpClient {
             body,
             headers,
             query: pairs.join("&"),
+            // Any other is the caller's own; so is none, when the call's headers removed the SDK's.
+            sdkAuthorization: headers.get("authorization") === authorization?.["authorization"],
             idempotencyKey: options.idempotencyKey,
             // A JavaScript caller's null is no key: the SDK makes one, as before.
             ownKey: options.idempotencyKey != null,
@@ -254,6 +258,9 @@ export class HttpClient {
             throw withResponse(new APIError(response.status, shown, rawResponse, message), response.status, shown, rawResponse, codeBody(body, response.headers, shown));
         }
         if (!response.ok) {
+            if (call.sdkAuthorization && !call.apiKeyHeader) {
+                setKeyAdvice(rawResponse, keyAdvice(this.options));
+            }
             const shown = errorBody(body, response.headers);
             const error = statusError(response.status, shown, rawResponse, readError);
             withResponse(error, response.status, shown, rawResponse, codeBody(body, response.headers, shown));
@@ -436,6 +443,7 @@ export class HttpClient {
         }
         // Decided from what this attempt sends, wherever the key came from.
         call.singleUse = singleUse(headers, url);
+        call.apiKeyHeader = (headers["api-key"]?.trim() ?? "") !== "";
         return { url, headers: withUserAgent(headers) };
     }
 
@@ -462,6 +470,10 @@ interface Call {
     readonly headers: Map<string, Supplier<string | null | undefined>>;
     /** The encoded query of every attempt, read when the call starts. */
     readonly query: string;
+    /** Whether `Authorization` is the SDK's, made from an `apiKey`, or there is no key to make one from. */
+    readonly sdkAuthorization: boolean;
+    /** Whether the last attempt sent an `api-key` header, which the API reads before `Authorization`. */
+    apiKeyHeader?: boolean;
     idempotencyKey: string | undefined;
     /** Whether the caller passed the idempotency key, as `idempotencyKey` or a header, rather than the SDK making it. */
     ownKey: boolean;
@@ -865,7 +877,7 @@ function invalidUrl(error: unknown): boolean {
  * its code or scope. Only the message changes; the class and fields stay.
  */
 function withEndpoint<E extends FishAudioError>(error: E, operation: Operation): E {
-    const step = nextStep(error.statusCode, error.body, error.errorCode, error.rawResponse?.headers);
+    const step = nextStep(error.statusCode, error.body, error.errorCode, error.rawResponse);
     if (!hasBodyReason(error.body) && !(step !== undefined && error.message.endsWith(step))) {
         error.message = `${error.message} on ${shownEndpoint(operation)}`;
     }

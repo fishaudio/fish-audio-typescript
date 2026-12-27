@@ -8,7 +8,8 @@ import { DuplexStream } from "./DuplexStream.js";
 import type { DuplexRequest, DuplexRequestOptions } from "./duplexTypes.js";
 import { handshakeHeaders } from "./handshakeHeaders.js";
 import { realtimeUrl } from "./realtimeUrl.js";
-import { INSPECT, MISSING_API_KEY, inspected, unlisted } from "../../http/credentials.js";
+import { INSPECT, inspected, unlisted } from "../../http/credentials.js";
+import { handshakeKeyAdvice, NO_KEY_IN_OPTION, setKeyAdvice } from "../../http/keyAdvice.js";
 
 /**
  * The Duplex API: the voice layer of a voice agent whose LLM and tools you run.
@@ -81,7 +82,7 @@ export class DuplexClient {
             connect: async () => {
                 const apiKey = await core.Supplier.get(this._options.apiKey);
                 if (!apiKey) {
-                    throw new FishAudioError({ message: MISSING_API_KEY });
+                    throw new FishAudioError({ message: NO_KEY_IN_OPTION });
                 }
                 const baseUrl =
                     (await core.Supplier.get(this._options.baseUrl)) ??
@@ -90,10 +91,12 @@ export class DuplexClient {
                 const headers = await handshakeHeaders(this._options.headers, requestOptions.headers, {
                     Authorization: `Bearer ${apiKey}`,
                 });
-                return {
+                const params = {
                     url: realtimeUrl(baseUrl, "v1/duplex/converse"),
                     headers: withUserAgent(headers),
                 };
+                setKeyAdvice(params, handshakeKeyAdvice(this._options, requestOptions.headers, headers));
+                return params;
             },
         });
     }

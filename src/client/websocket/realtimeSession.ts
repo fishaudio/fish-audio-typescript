@@ -3,6 +3,7 @@ import type { ClientRequest, IncomingMessage } from "node:http";
 import type { RawResponse } from "../../core/fetcher/RawResponse.js";
 import { onAbort } from "./abortListener.js";
 import { FishAudioError } from "../../errors/FishAudioError.js";
+import { getKeyAdvice } from "../../http/keyAdvice.js";
 import { checkedHandshakeHeaders } from "./handshakeGuard.js";
 import { openWebSocket } from "./openWebSocket.js";
 import { startConnectTimer } from "./connectTimer.js";
@@ -440,7 +441,7 @@ export abstract class RealtimeSession<E> {
                 void readRefusalBody(response).then(
                     this.#guarded(({ body, complete }: RefusalBody) => {
                         request.destroy();
-                        this.end(handshakeError(params.url, response, body, complete));
+                        this.end(handshakeError(params.url, response, body, complete, getKeyAdvice(params)));
                     }),
                 );
             }),
