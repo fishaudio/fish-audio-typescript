@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { APIError, FishAudioClient, FishAudioError, ForbiddenError, RealtimeEvents, UnauthorizedError } from "../src/index.js";
 import { startRealtimeServer, type FakeServer } from "./realtimeServer.js";
 
-const CHECK_KEY = "Check your API key: it comes from the apiKey option or the FISH_API_KEY environment variable.";
+const CHECK_KEY = "Check your API key: the SDK reads it from the apiKey option or the FISH_API_KEY environment variable.";
 const NO_KEY = "Please pass in your FishAudio API Key or export FISH_API_KEY in your environment.";
 const NO_SCOPE = "this API key or ephemeral token does not have the required scope for this endpoint";
 
@@ -99,7 +99,19 @@ describe("a 401", () => {
         },
     );
 
-    it("without a reason from the API, such as a proxy's, stays the status phrase", async () => {
+    it.each([
+        ["the header", undefined, { "x-fish-error-code": "invalid_api_key" }],
+        ["the body", { reason: "missing_api_key" }, {}],
+    ])("with only a code in %s says where the key comes from", async (_name, body, headers) => {
+        expect((await overHttp({ status: 401, body, headers })).message).toBe(`HTTP 401: Unauthorized. ${CHECK_KEY}`);
+    });
+
+    it("a code in JSON labelled as text does not cost the message its endpoint", async () => {
+        const answer = { status: 401, body: { code: "invalid_api_key" }, headers: { "Content-Type": "text/plain" } };
+        expect((await overHttp(answer)).message).toBe("HTTP 401: Unauthorized on POST /v1/tts");
+    });
+
+    it("without a reason or code from the API, such as a proxy's, stays the status phrase", async () => {
         expect((await overHttp({ status: 401 })).message).toBe("HTTP 401: Unauthorized on POST /v1/tts");
     });
 
@@ -161,9 +173,14 @@ describe("no API key", () => {
     ])("FISH_API_KEY %s: the client says how to pass one", (_name, value) => {
         vi.stubEnv("FISH_API_KEY", value);
         for (const options of [undefined, {}, { apiKey: undefined }]) {
-            const create = () => new FishAudioClient(options);
-            expect(create).toThrow(FishAudioError);
-            expect(create).toThrow(NO_KEY);
+            let thrown: unknown;
+            try {
+                new FishAudioClient(options);
+            } catch (error) {
+                thrown = error;
+            }
+            expect(thrown).toBeInstanceOf(FishAudioError);
+            expect((thrown as Error).message).toBe(NO_KEY);
         }
     });
 
@@ -179,9 +196,16 @@ describe("no API key", () => {
         ["a function that gives undefined", () => undefined],
     ])("realtime calls with %s as the apiKey option say the same", async (_name, apiKey) => {
         const client = new FishAudioClient({ apiKey });
-        await expect(client.textToSpeech.convertRealtime({ text: "" }, ["Hello."])).rejects.toThrow(NO_KEY);
-        expect((await firstError(client.speechToText.convertRealtime({}, [new Uint8Array(2)]))).message).toBe(NO_KEY);
-        const call = client.duplex.converse({ audio: { encoding: "mulaw", sample_rate: 8000 } }, [new Uint8Array(160)]);
-        expect((await firstError(call)).message).toBe(NO_KEY);
+        const tts = await client.textToSpeech.convertRealtime({ text: "" }, ["Hello."]).then(
+            () => undefined,
+            (error: Error) => error,
+        );
+        const stt = await firstError(client.speechToText.convertRealtime({}, [new Uint8Array(2)]));
+        const duplex = await firstError(
+            client.duplex.converse({ audio: { encoding: "mulaw", sample_rate: 8000 } }, [new Uint8Array(160)]),
+        );
+        expect([tts?.message, stt.message, duplex.message]).toEqual([NO_KEY, NO_KEY, NO_KEY]);
+        // The classes are the ones these calls have always thrown.
+        expect([tts?.constructor, stt.constructor, duplex.constructor]).toEqual([Error, FishAudioError, FishAudioError]);
     });
 });

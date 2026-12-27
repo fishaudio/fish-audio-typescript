@@ -67,26 +67,22 @@ const API_KEY_CODES = ["invalid_api_key", "missing_api_key", "unauthorized"];
 
 /**
  * What the API's reason leaves out. A 401 about the API key: where the SDK
- * takes the key from. It needs a reason from the API: a bare status phrase
- * comes from something else, such as a proxy. A 403: the scope the key or
- * token lacks.
+ * takes the key from. Without an error code it needs a reason from the API: a
+ * bare status phrase comes from something else, such as a proxy. A 403: the
+ * scope the key or token lacks, when `x-fish-required-scope` is a short plain
+ * token.
  */
-function nextStep(
-    statusCode: number,
+export function nextStep(
+    statusCode: number | undefined,
     body: unknown,
     errorCode: string | undefined,
-    headers: Pick<Headers, "get">,
+    headers: Pick<Headers, "get"> | undefined,
 ): string | undefined {
-    if (statusCode === 401 && hasBodyReason(body) && (errorCode === undefined || API_KEY_CODES.includes(errorCode))) {
-        return "Check your API key: it comes from the apiKey option or the FISH_API_KEY environment variable.";
+    if (statusCode === 401 && (errorCode === undefined ? hasBodyReason(body) : API_KEY_CODES.includes(errorCode))) {
+        return "Check your API key: the SDK reads it from the apiKey option or the FISH_API_KEY environment variable.";
     }
-    const scope = missingScope(statusCode, headers);
+    const scope = statusCode === 403 ? codeToken(headerOrNone(headers, "x-fish-required-scope")?.trim()) : undefined;
     return scope !== undefined ? `Missing scope: ${scope}.` : undefined;
-}
-
-/** The scope a 403 says the API key or token lacks: the `x-fish-required-scope` header, when it is a short plain token. */
-export function missingScope(statusCode: number | undefined, headers: Pick<Headers, "get"> | undefined): string | undefined {
-    return statusCode === 403 ? codeToken(headerOrNone(headers, "x-fish-required-scope")?.trim()) : undefined;
 }
 
 function withSentence(message: string, sentence: string | undefined): string {

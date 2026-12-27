@@ -64,7 +64,7 @@ const NO_RETRY = { maxRetries: 0 };
 describe("HTTP status errors", () => {
     it.each([
         [400, BadRequestError, { message: "Reference not found", status: 400 }, "HTTP 400: Reference not found"],
-        [401, UnauthorizedError, { status: 401, message: "Invalid token" }, "HTTP 401: Invalid token. Check your API key: it comes from the apiKey option or the FISH_API_KEY environment variable."],
+        [401, UnauthorizedError, { status: 401, message: "Invalid token" }, "HTTP 401: Invalid token. Check your API key: the SDK reads it from the apiKey option or the FISH_API_KEY environment variable."],
         [402, PaymentRequiredError, { status: 402, message: "Insufficient API credit" }, "HTTP 402: Insufficient API credit"],
         [403, ForbiddenError, { status: 403, message: "Forbidden" }, "HTTP 403: Forbidden"],
         [404, NotFoundError, { status: 404, message: "Model not found" }, "HTTP 404: Model not found"],

@@ -107,7 +107,7 @@ function inputFree(error: FishAudioError): void {
 
 describe("the inventory of error body shapes", () => {
     it.each([
-        ["1 status and message", 401, '{"status":401,"message":"Invalid token"}', "application/json", "Invalid token. Check your API key: it comes from the apiKey option or the FISH_API_KEY environment variable."],
+        ["1 status and message", 401, '{"status":401,"message":"Invalid token"}', "application/json", "Invalid token. Check your API key: the SDK reads it from the apiKey option or the FISH_API_KEY environment variable."],
         ["2 unhandled", 500, '{"status":500,"message":"Internal Server Error"}', "application/json", "Internal Server Error"],
         [
             "3 validation with message",
