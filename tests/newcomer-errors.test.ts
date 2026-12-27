@@ -73,7 +73,12 @@ function refusal(call: PromiseLike<unknown>): Promise<APIError> {
 
 async function refusingServer({ status, body, headers = {} }: Answer): Promise<string> {
     const server = await startRealtimeServer(() => {}, {
-        refuse: { status, body: JSON.stringify(body), headers: Object.entries(headers).map(([name, value]) => `${name}: ${value}`) },
+        refuse: {
+            status,
+            body: JSON.stringify(body),
+            headers: Object.entries(headers).map(([name, value]) => `${name}: ${value}`),
+            noErrorCode: true, // Only the headers the test names.
+        },
     });
     realtimeServers.push(server);
     return server.url;
@@ -186,9 +191,13 @@ describe.each([
     ["text to speech", ttsRefused],
     ["speech to text", sttRefused],
 ])("a refused realtime %s connection says the same as HTTP", (_name, refused) => {
-    it("for a wrong key", async () => {
-        const error = await refused({ status: 401, body: { status: 401, message: "Invalid Token" } });
+    it.each([
+        ["with an error code", { "x-fish-error-code": "invalid_api_key" }, "invalid_api_key"],
+        ["without one", {}, undefined],
+    ])("for a wrong key, %s", async (_case, headers, errorCode) => {
+        const error = await refused({ status: 401, body: { status: 401, message: "Invalid Token" }, headers });
         expect(error).toBeInstanceOf(UnauthorizedError);
+        expect((error as APIError).errorCode).toBe(errorCode);
         expect(error.message).toBe(`HTTP 401: Invalid Token. ${CHECK_KEY}`);
     });
 
@@ -273,6 +282,7 @@ describe("a client made without FishAudioClient, which does not read FISH_API_KE
             await firstError(new DuplexClient(options).converse(DUPLEX, [new Uint8Array(160)])),
         ];
         expect(errors.map((error) => error.message)).toEqual(Array(3).fill(`HTTP 401: Invalid Token. ${CHECK_OPTION}`));
+        expect(errors.map((error) => (error as APIError).errorCode)).toEqual(Array(3).fill("invalid_api_key"));
     });
 
     it("when there is no key", async () => {
