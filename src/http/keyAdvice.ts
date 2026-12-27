@@ -25,8 +25,8 @@ export function keyAdvice(options: object): string {
 const adviceOf = new WeakMap<object, string>();
 
 /**
- * Keeps the advice for a refused key with a request (a socket, connection
- * parameters) or with the response to it, where the error looks for it. None is
+ * Keeps the advice for a refused key with a request (its headers, a socket,
+ * connection parameters) or with the response to it, where the error looks for it. None is
  * kept for a request that carried a credential of the caller's own.
  */
 export function setKeyAdvice(carrier: object, advice: string | undefined): void {
@@ -37,17 +37,4 @@ export function setKeyAdvice(carrier: object, advice: string | undefined): void 
 
 export function getKeyAdvice(carrier: object | null | undefined): string | undefined {
     return carrier == null ? undefined : adviceOf.get(carrier);
-}
-
-/**
- * The advice for a handshake, or `undefined` when it does not send the SDK's
- * `Authorization` for `apiKey` (the call's headers replaced or removed it), or sends an
- * `api-key` header that is not empty, which the API reads first. Decided from the
- * headers as sent: the caller's own objects are not read again.
- */
-export function handshakeKeyAdvice(options: object, apiKey: string, sent: Record<string, string>): string | undefined {
-    const own =
-        sent["Authorization"] !== `Bearer ${apiKey}` ||
-        Object.entries(sent).some(([name, value]) => name.toLowerCase() === "api-key" && String(value).trim() !== "");
-    return own ? undefined : keyAdvice(options);
 }

@@ -180,8 +180,9 @@ export class HttpClient {
         // The header entries and the query are read once, when the call starts, as
         // the older calls did: a caller that changes its options object later does
         // not change an attempt sent again. Header functions run for each attempt.
+        const clientHeaders = this.options.headers;
         const authorization = this.authorization(options.apiKey);
-        const sources = [this.options.headers, authorization, options.headers, operation.headers].map(
+        const sources = [clientHeaders, authorization, options.headers, operation.headers].map(
             (source) => (source === undefined ? undefined : { ...source }),
         );
         const pairs: string[] = [];
