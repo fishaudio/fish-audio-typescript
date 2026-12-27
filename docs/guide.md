@@ -167,7 +167,7 @@ const request: TTSRequest = {
 
 #### Multi-speaker
 
-Pass an array of voice IDs and mark speaker turns in the text. This works with `s3-pro`, `s2.1-pro`, `s2-pro` and `drama-3`, not `s1`.
+Pass an array of voice IDs and mark speaker turns in the text. This works with `s3-pro`, `s3-pro-free`, `s2.1-pro`, `s2-pro` and `drama-3`, not `s1`.
 
 ```typescript
 const request: TTSRequest = {

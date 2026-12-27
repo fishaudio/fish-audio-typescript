@@ -6,7 +6,7 @@ export interface ReferenceAudio {
 export interface ProsodyControl {
     speed?: number | undefined;
     volume?: number | undefined;
-    /** S2 family only; accepted but ignored on s1. */
+    /** Applies on `s3-pro` and the S2 family; accepted but ignored on `s1`. */
     normalize_loudness?: boolean | undefined;
 }
 
@@ -41,12 +41,15 @@ export interface TTSRequest {
     top_p?: number | undefined;
     /**
      * Zero-shot voice samples. A flat array is single-speaker; an array of
-     * arrays is multi-speaker (S2 family only). Requires MessagePack.
+     * arrays is multi-speaker, one inner array per speaker, on the models
+     * listed under `reference_id`. Requires MessagePack.
      */
     references?: ReferenceAudio[] | ReferenceAudio[][] | undefined;
     /**
-     * Voice model ID, or an array of IDs for multi-speaker dialogue
-     * (S2 family only).
+     * Voice model ID, or an array of IDs for multi-speaker dialogue, with the
+     * turns marked `<|speaker:0|>`, `<|speaker:1|>` in the text. Multi-speaker
+     * works with `s3-pro`, `s3-pro-free`, the S2 family and `drama-3`, not
+     * `s1`. For `convertRealtime`, the API reference does not list `drama-3`.
      */
     reference_id?: string | string[] | undefined;
     prosody?: ProsodyControl | undefined;
