@@ -85,7 +85,7 @@ export class SpeechToTextWebSocket extends SpeechToText {
                     url: realtimeUrl(baseUrl, "v1/asr/realtime"),
                     headers: withUserAgent(headers),
                 };
-                setKeyAdvice(params, handshakeKeyAdvice(this._options, requestOptions.headers, headers));
+                setKeyAdvice(params, handshakeKeyAdvice(this._options, apiKey, headers));
                 return params;
             },
         });

@@ -95,7 +95,7 @@ export class DuplexClient {
                     url: realtimeUrl(baseUrl, "v1/duplex/converse"),
                     headers: withUserAgent(headers),
                 };
-                setKeyAdvice(params, handshakeKeyAdvice(this._options, requestOptions.headers, headers));
+                setKeyAdvice(params, handshakeKeyAdvice(this._options, apiKey, headers));
                 return params;
             },
         });

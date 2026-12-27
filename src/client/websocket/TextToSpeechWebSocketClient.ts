@@ -143,7 +143,7 @@ export class TextToSpeechWebSocket extends TextToSpeech {
                     }),
                 ),
             );
-            return { uri, headers };
+            return { uri, headers, advice: handshakeKeyAdvice(this._options, apiKey, headers) };
         };
         // Already aborted, also while the options were read: no supplier is called and nothing is sent.
         signal?.throwIfAborted();
@@ -156,10 +156,11 @@ export class TextToSpeechWebSocket extends TextToSpeech {
         });
         let uri: string;
         let headers: Record<string, string>;
+        let advice: string | undefined;
         try {
             // A supplier that settles after the limit or the abort is ignored; the
             // race has handled its rejection, so it is not reported as unhandled.
-            ({ uri, headers } = await Promise.race([handshake(), limit]));
+            ({ uri, headers, advice } = await Promise.race([handshake(), limit]));
         } finally {
             clearTimeout(timer);
             stopListening?.();
@@ -179,7 +180,7 @@ export class TextToSpeechWebSocket extends TextToSpeech {
         const autoFlush = requestOptions.autoFlush ?? AUTO_FLUSH_DEFAULT;
         return new Promise((resolve) => {
             const websocket = openWebSocket(uri, headers);
-            setKeyAdvice(websocket, handshakeKeyAdvice(this._options, requestOptions.headers, headers));
+            setKeyAdvice(websocket, advice);
 
             // Attach websocket to connection immediately so error handlers are registered
             // This ensures errors during handshake (like 403) are properly emitted via event emitter

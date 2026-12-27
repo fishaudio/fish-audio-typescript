@@ -40,16 +40,14 @@ export function getKeyAdvice(carrier: object | null | undefined): string | undef
 }
 
 /**
- * The advice for a handshake, or `undefined` when the call's own headers replace or
- * remove `Authorization`, or an `api-key` header is sent, which the API reads first.
+ * The advice for a handshake, or `undefined` when it does not send the SDK's
+ * `Authorization` for `apiKey` (the call's headers replaced or removed it), or sends an
+ * `api-key` header that is not empty, which the API reads first. Decided from the
+ * headers as sent: the caller's own objects are not read again.
  */
-export function handshakeKeyAdvice(
-    options: object,
-    callHeaders: object | undefined,
-    sent: Record<string, string>,
-): string | undefined {
+export function handshakeKeyAdvice(options: object, apiKey: string, sent: Record<string, string>): string | undefined {
     const own =
-        Object.keys(callHeaders ?? {}).some((name) => name.toLowerCase() === "authorization") ||
+        sent["Authorization"] !== `Bearer ${apiKey}` ||
         Object.entries(sent).some(([name, value]) => name.toLowerCase() === "api-key" && String(value).trim() !== "");
     return own ? undefined : keyAdvice(options);
 }
