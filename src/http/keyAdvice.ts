@@ -25,9 +25,8 @@ export function keyAdvice(options: object): string {
 const adviceOf = new WeakMap<object, string>();
 
 /**
- * Keeps the advice for a refused key with a request (its headers, a socket,
- * connection parameters) or with the response to it, where the error looks for it. None is
- * kept for a request that carried a credential of the caller's own.
+ * Keeps the advice for a refused key with a request (a socket, connection
+ * parameters) or with the response to it, where the error looks for it.
  */
 export function setKeyAdvice(carrier: object, advice: string | undefined): void {
     if (advice !== undefined) {

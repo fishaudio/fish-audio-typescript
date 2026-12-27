@@ -9,7 +9,7 @@ import type { DuplexRequest, DuplexRequestOptions } from "./duplexTypes.js";
 import { handshakeHeaders } from "./handshakeHeaders.js";
 import { realtimeUrl } from "./realtimeUrl.js";
 import { INSPECT, inspected, unlisted } from "../../http/credentials.js";
-import { getKeyAdvice, keyAdvice, NO_KEY_IN_OPTION, setKeyAdvice } from "../../http/keyAdvice.js";
+import { keyAdvice, NO_KEY_IN_OPTION, setKeyAdvice } from "../../http/keyAdvice.js";
 
 /**
  * The Duplex API: the voice layer of a voice agent whose LLM and tools you run.
@@ -90,13 +90,12 @@ export class DuplexClient {
                     environments.FishAudioEnvironment.Production;
                 const headers = await handshakeHeaders(this._options.headers, requestOptions.headers, {
                     Authorization: `Bearer ${apiKey}`,
-                    keyAdvice: keyAdvice(this._options),
                 });
                 const params = {
                     url: realtimeUrl(baseUrl, "v1/duplex/converse"),
                     headers: withUserAgent(headers),
                 };
-                setKeyAdvice(params, getKeyAdvice(headers));
+                setKeyAdvice(params, keyAdvice(this._options));
                 return params;
             },
         });

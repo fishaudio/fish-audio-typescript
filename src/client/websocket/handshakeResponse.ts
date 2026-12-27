@@ -36,7 +36,7 @@ function headersOf(response: IncomingMessage): Headers {
  * received whole; any other response (a 200 page, a redirect) says the
  * connection was refused.
  *
- * @param keyAdvice - What to do about a refused API key, when the SDK's own was sent.
+ * @param keyAdvice - What to do about a refused API key.
  */
 export function handshakeError(
     url: string,

@@ -1,6 +1,5 @@
 import * as core from "../../core/index.js";
 import { mergeHeaders } from "../../core/headers.js";
-import { setKeyAdvice } from "../../http/keyAdvice.js";
 
 type Headers = Record<string, string | core.Supplier<string | null | undefined> | null | undefined>;
 
@@ -15,15 +14,11 @@ type Headers = Record<string, string | core.Supplier<string | null | undefined> 
  * is always the SDK's. A client header with either name, or a call header
  * named `model`, in any casing, is dropped before its supplier runs, so the
  * handshake carries each name once.
- *
- * `own.keyAdvice`, what to do when the API refuses the SDK's key, is kept with
- * the headers (`getKeyAdvice`) when that key is what the API reads: the call
- * passed no `Authorization`, and no `api-key` is sent, or an empty one.
  */
 export async function handshakeHeaders(
     clientHeaders: Headers | undefined,
     requestHeaders: Headers | undefined,
-    own: { Authorization: string; model?: string | undefined; keyAdvice?: string | undefined },
+    own: { Authorization: string; model?: string | undefined },
 ): Promise<Record<string, string>> {
     const callAuthorization: Headers = {};
     for (const [name, value] of Object.entries(requestHeaders ?? {})) {
@@ -44,15 +39,9 @@ export async function handshakeHeaders(
     const authorization = await core.Supplier.get(
         mergeHeaders<Headers[string]>({ Authorization: own.Authorization }, callAuthorization).Authorization,
     );
-    const sent = {
+    return {
         ...headers,
         ...(authorization != null ? { Authorization: authorization } : {}),
         ...(own.model !== undefined ? { model: own.model } : {}),
     };
-    // Node sends the last of the spellings of a name. The value may be any type in JavaScript; it is not converted here.
-    const apiKey: unknown = Object.entries(headers).findLast(([name]) => name.toLowerCase() === "api-key")?.[1];
-    if (Object.keys(callAuthorization).length === 0 && (apiKey === undefined || (typeof apiKey === "string" && apiKey.trim() === ""))) {
-        setKeyAdvice(sent, own.keyAdvice);
-    }
-    return sent;
 }

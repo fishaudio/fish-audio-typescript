@@ -5,7 +5,7 @@ import { onStreamEnd } from "./streamEnd.js";
 import * as core from "../../core/index.js";
 import * as environments from "../../environments.js";
 import { withUserAgent } from "../../core/userAgent.js";
-import { getKeyAdvice, keyAdvice, NO_KEY_IN_OPTION, setKeyAdvice } from "../../http/keyAdvice.js";
+import { keyAdvice, NO_KEY_IN_OPTION, setKeyAdvice } from "../../http/keyAdvice.js";
 import { TTSRequest } from "../../api/resources/textToSpeech/requests/TTSRequest.js";
 import { Backends } from "../../api/resources/textToSpeech/Client.js";
 import { handshakeHeaders } from "./handshakeHeaders.js";
@@ -135,13 +135,15 @@ export class TextToSpeechWebSocket extends TextToSpeech {
             const uri = await this.getWebSocketUri();
             // The client's and the call's headers go along; a User-Agent among
             // them is appended to the SDK's own.
-            const merged = await handshakeHeaders(this._options.headers, requestOptions.headers, {
-                Authorization: `Bearer ${apiKey}`,
-                keyAdvice: keyAdvice(this._options),
-                model: backend,
-            });
-            const headers = checkedHandshakeHeaders(withUserAgent(merged));
-            return { uri, headers, advice: getKeyAdvice(merged) };
+            const headers = checkedHandshakeHeaders(
+                withUserAgent(
+                    await handshakeHeaders(this._options.headers, requestOptions.headers, {
+                        Authorization: `Bearer ${apiKey}`,
+                        model: backend,
+                    }),
+                ),
+            );
+            return { uri, headers };
         };
         // Already aborted, also while the options were read: no supplier is called and nothing is sent.
         signal?.throwIfAborted();
@@ -154,11 +156,10 @@ export class TextToSpeechWebSocket extends TextToSpeech {
         });
         let uri: string;
         let headers: Record<string, string>;
-        let advice: string | undefined;
         try {
             // A supplier that settles after the limit or the abort is ignored; the
             // race has handled its rejection, so it is not reported as unhandled.
-            ({ uri, headers, advice } = await Promise.race([handshake(), limit]));
+            ({ uri, headers } = await Promise.race([handshake(), limit]));
         } finally {
             clearTimeout(timer);
             stopListening?.();
@@ -178,7 +179,7 @@ export class TextToSpeechWebSocket extends TextToSpeech {
         const autoFlush = requestOptions.autoFlush ?? AUTO_FLUSH_DEFAULT;
         return new Promise((resolve) => {
             const websocket = openWebSocket(uri, headers);
-            setKeyAdvice(websocket, advice);
+            setKeyAdvice(websocket, keyAdvice(this._options));
 
             // Attach websocket to connection immediately so error handlers are registered
             // This ensures errors during handshake (like 403) are properly emitted via event emitter

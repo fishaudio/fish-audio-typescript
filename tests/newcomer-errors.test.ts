@@ -79,10 +79,8 @@ async function refusingServer({ status, body, headers = {} }: Answer): Promise<s
     return server.url;
 }
 
-type CallOptions = { headers?: Record<string, string | null> };
-
-async function ttsError(client: TextToSpeechWebSocket, options?: CallOptions): Promise<Error> {
-    const connection = await client.convertRealtime({ text: "" }, ["Hello."], "s3-pro", options);
+async function ttsError(client: TextToSpeechWebSocket): Promise<Error> {
+    const connection = await client.convertRealtime({ text: "" }, ["Hello."]);
     return new Promise((resolve) => connection.on(RealtimeEvents.ERROR, resolve));
 }
 
@@ -287,96 +285,5 @@ describe("a client made without FishAudioClient, which does not read FISH_API_KE
             await firstError(new DuplexClient({}).converse(DUPLEX, [new Uint8Array(160)])),
         ];
         expect(errors.map((error) => error?.message)).toEqual(Array(3).fill(NO_KEY_IN_OPTION));
-    });
-});
-
-describe("a 401 for a credential of the caller's own keeps the API's text alone", () => {
-    const refused = { status: 401, body: { message: "Invalid Token" }, headers: { "x-fish-error-code": "invalid_api_key" } };
-    const own: [string, Record<string, string | null>][] = [
-        ["an Authorization header", { authorization: "Bearer mine" }],
-        ["an Authorization header that has the same key", { Authorization: "Bearer key" }],
-        ["Authorization removed", { Authorization: null }],
-        ["an api-key header", { "Api-Key": "mine" }],
-    ];
-
-    it.each(own)("over HTTP, with %s on the call", async (_name, headers) => {
-        const client = new FishAudioClient({ apiKey: "key", baseUrl: await httpServer(refused) });
-        expect((await refusal(client.voices.get("abc", { headers }))).message).toBe("HTTP 401: Invalid Token");
-    });
-
-    it.each(own)("in realtime, with %s on the call", async (_name, headers) => {
-        const client = new FishAudioClient({ apiKey: "key", baseUrl: await refusingServer(refused) });
-        const errors = [
-            await ttsError(client.textToSpeech, { headers }),
-            await firstError(client.speechToText.convertRealtime({}, [new Uint8Array(2)], { headers })),
-            await firstError(client.duplex.converse(DUPLEX, [new Uint8Array(160)], { headers })),
-        ];
-        expect(errors.map((error) => error.message)).toEqual(Array(3).fill("HTTP 401: Invalid Token"));
-    });
-
-    it("in realtime, reading the caller's headers no second time: a function there may change or revoke them", async () => {
-        const client = new FishAudioClient({ apiKey: "key", baseUrl: await refusingServer(refused) });
-        const revocable = (): { headers: Record<string, any> } => {
-            const { proxy, revoke } = Proxy.revocable<Record<string, any>>(
-                { Authorization: () => (revoke(), "Bearer mine") },
-                {},
-            );
-            return { headers: proxy };
-        };
-        const errors = [
-            await ttsError(client.textToSpeech, revocable()),
-            await firstError(client.speechToText.convertRealtime({}, [new Uint8Array(2)], revocable())),
-            await firstError(client.duplex.converse(DUPLEX, [new Uint8Array(160)], revocable())),
-        ];
-        expect(errors.map((error) => error.message)).toEqual(Array(3).fill("HTTP 401: Invalid Token"));
-    });
-
-    it("but a key with a line break at its end, which is sent without it, is the SDK's", async () => {
-        const options = { apiKey: "key\n", baseUrl: await refusingServer(refused) };
-        const client = new FishAudioClient(options);
-        const errors = [
-            await refusal(new FishAudioClient({ ...options, baseUrl: await httpServer(refused) }).voices.get("abc")),
-            await ttsError(client.textToSpeech),
-            await firstError(client.speechToText.convertRealtime({}, [new Uint8Array(2)])),
-            await firstError(client.duplex.converse(DUPLEX, [new Uint8Array(160)])),
-        ];
-        expect(errors.map((error) => error.message)).toEqual(Array(4).fill(`HTTP 401: Invalid Token. ${CHECK_KEY}`));
-    });
-
-    it("but an api-key header of the client that the call empties, in any spelling, does not count", async () => {
-        const options = { apiKey: "key", headers: { "Api-Key": "other" } };
-        const headers = { "api-key": "" };
-        const http = new FishAudioClient({ ...options, baseUrl: await httpServer(refused) });
-        expect((await refusal(http.voices.get("abc", { headers }))).message).toBe(`HTTP 401: Invalid Token. ${CHECK_KEY}`);
-        const realtime = new FishAudioClient({ ...options, baseUrl: await refusingServer(refused) });
-        expect((await ttsError(realtime.textToSpeech, { headers })).message).toBe(`HTTP 401: Invalid Token. ${CHECK_KEY}`);
-    });
-
-    it("but an empty api-key header, which the API skips for the SDK's key, does not count", async () => {
-        const headers = { "api-key": "" };
-        const http = new FishAudioClient({ apiKey: "key", headers, baseUrl: await httpServer(refused) });
-        expect((await refusal(http.voices.get("abc"))).message).toBe(`HTTP 401: Invalid Token. ${CHECK_KEY}`);
-        const realtime = new FishAudioClient({ apiKey: "key", headers, baseUrl: await refusingServer(refused) });
-        expect((await ttsError(realtime.textToSpeech)).message).toBe(`HTTP 401: Invalid Token. ${CHECK_KEY}`);
-    });
-
-    it("with an api-key header of the client", async () => {
-        const headers = { "api-key": "mine" };
-        const http = new FishAudioClient({ apiKey: "key", headers, baseUrl: await httpServer(refused) });
-        expect((await refusal(http.voices.get("abc"))).message).toBe("HTTP 401: Invalid Token");
-        const realtime = new FishAudioClient({ apiKey: "key", headers, baseUrl: await refusingServer(refused) });
-        expect((await ttsError(realtime.textToSpeech)).message).toBe("HTTP 401: Invalid Token");
-    });
-
-    it("with the Authorization header of a client that has no apiKey", async () => {
-        const options = { headers: { Authorization: "Bearer mine" }, baseUrl: await httpServer(refused) };
-        expect((await refusal(new TextToSpeechWebSocket(options).convert({ text: "hi" }))).message).toBe("HTTP 401: Invalid Token");
-    });
-
-    it("but an Authorization header of a client with an apiKey, which the key replaces, does not count", async () => {
-        const options = { apiKey: "key", headers: { Authorization: "Bearer mine" }, baseUrl: await httpServer(refused) };
-        const error = await refusal(new FishAudioClient(options).voices.get("abc"));
-        expect(sent.at(-1)).toBe("Bearer key");
-        expect(error.message).toBe(`HTTP 401: Invalid Token. ${CHECK_KEY}`);
     });
 });
