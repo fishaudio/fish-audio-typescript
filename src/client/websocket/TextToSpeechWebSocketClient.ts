@@ -5,6 +5,7 @@ import { onStreamEnd } from "./streamEnd.js";
 import * as core from "../../core/index.js";
 import * as environments from "../../environments.js";
 import { withUserAgent } from "../../core/userAgent.js";
+import { MISSING_API_KEY } from "../../http/credentials.js";
 import { TTSRequest } from "../../api/resources/textToSpeech/requests/TTSRequest.js";
 import { Backends } from "../../api/resources/textToSpeech/Client.js";
 import { handshakeHeaders } from "./handshakeHeaders.js";
@@ -129,7 +130,7 @@ export class TextToSpeechWebSocket extends TextToSpeech {
         const handshake = async () => {
             const apiKey = await core.Supplier.get(this._options.apiKey);
             if (!apiKey) {
-                throw new Error("API key is required");
+                throw new Error(MISSING_API_KEY);
             }
             const uri = await this.getWebSocketUri();
             // The client's and the call's headers go along; a User-Agent among

@@ -2,6 +2,7 @@ import { SpeechToText } from "../../api/resources/speechToText/Client.js";
 import * as core from "../../core/index.js";
 import * as environments from "../../environments.js";
 import { withUserAgent } from "../../core/userAgent.js";
+import { MISSING_API_KEY } from "../../http/credentials.js";
 import { FishAudioError } from "../../errors/FishAudioError.js";
 import { DEFAULT_REALTIME_STT_MODEL, RealtimeSTTStream } from "./RealtimeSTTStream.js";
 import { handshakeHeaders } from "./handshakeHeaders.js";
@@ -70,7 +71,7 @@ export class SpeechToTextWebSocket extends SpeechToText {
             connect: async () => {
                 const apiKey = await core.Supplier.get(this._options.apiKey);
                 if (!apiKey) {
-                    throw new FishAudioError({ message: "API key is required" });
+                    throw new FishAudioError({ message: MISSING_API_KEY });
                 }
                 const baseUrl =
                     (await core.Supplier.get(this._options.baseUrl)) ??

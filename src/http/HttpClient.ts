@@ -6,7 +6,7 @@ import { APIError } from "../errors/APIError.js";
 import { FishAudioConnectionError } from "../errors/FishAudioConnectionError.js";
 import { FishAudioError } from "../errors/FishAudioError.js";
 import { FishAudioTimeoutError } from "../errors/FishAudioTimeoutError.js";
-import { hasBodyReason, retryAfterSeconds, withResponse } from "../errors/httpErrorMessage.js";
+import { hasBodyReason, missingScope, retryAfterSeconds, withResponse } from "../errors/httpErrorMessage.js";
 import { appendFormField, checkBodyFieldOptions, checkFormFields, setFormFields, type BodyFieldOptions } from "./extraFields.js";
 import { checkedHeader, fillPath } from "./guards.js";
 import { Page, PagePromise } from "./page.js";
@@ -861,10 +861,10 @@ function invalidUrl(error: unknown): boolean {
  * names the call: `HTTP 404: Not Found on GET /model`. Such an answer comes
  * from something other than the API (a wrong `baseUrl`, a proxy), and the
  * method and path say what was asked of it. A reason from the API is left as
- * it is. Only the message changes; the class and fields stay.
+ * it is, and so is a 403 that names the missing scope. Only the message changes; the class and fields stay.
  */
 function withEndpoint<E extends FishAudioError>(error: E, operation: Operation): E {
-    if (!hasBodyReason(error.body)) {
+    if (!hasBodyReason(error.body) && missingScope(error.statusCode, error.rawResponse?.headers) === undefined) {
         error.message = `${error.message} on ${shownEndpoint(operation)}`;
     }
     return error;

@@ -35,7 +35,8 @@ type ResponseFields = { -readonly [K in "traceId" | "reason" | "errorCode" | "er
  * absent.
  *
  * @param codeBody - As in `withResponse`.
- * @param message - The message, when it is not made from the status and the body.
+ * @param message - The message, when it is not made from the status and the body. One that is made
+ * from them, for a response that was received, also says what to do (`nextStep`).
  */
 export function readError(
     statusCode: number,
@@ -44,17 +45,55 @@ export function readError(
     rawResponse: core.RawResponse | undefined,
     message: string | undefined,
 ): { message: string; fields: ResponseFields } {
-    const fields = headerFields(orAbsent(() => rawResponse?.headers));
+    const headers = orAbsent(() => rawResponse?.headers);
+    const fields = headerFields(headers);
     const statusText = orAbsent(() => rawResponse?.statusText);
     let shown = message;
     try {
         const read = readBody(body);
         shown ??= httpErrorMessage(statusCode, read, statusText);
         addBodyFields(fields, read, codeBody === body ? read : readBody(codeBody));
+        if (message === undefined && headers !== undefined) {
+            shown = withSentence(shown, nextStep(statusCode, read, fields.errorCode, headers));
+        }
     } catch {
         // What was read before stays.
     }
     return { message: shown ?? httpErrorMessage(statusCode, undefined, statusText), fields };
+}
+
+/** The codes of a 401 that is about the API key. Others are about a one-time `ek-fish-` token or the account. */
+const API_KEY_CODES = ["invalid_api_key", "missing_api_key", "unauthorized"];
+
+/**
+ * What the API's reason leaves out. A 401 about the API key: where the SDK
+ * takes the key from. It needs a reason from the API: a bare status phrase
+ * comes from something else, such as a proxy. A 403: the scope the key or
+ * token lacks.
+ */
+function nextStep(
+    statusCode: number,
+    body: unknown,
+    errorCode: string | undefined,
+    headers: Pick<Headers, "get">,
+): string | undefined {
+    if (statusCode === 401 && hasBodyReason(body) && (errorCode === undefined || API_KEY_CODES.includes(errorCode))) {
+        return "Check your API key: it comes from the apiKey option or the FISH_API_KEY environment variable.";
+    }
+    const scope = missingScope(statusCode, headers);
+    return scope !== undefined ? `Missing scope: ${scope}.` : undefined;
+}
+
+/** The scope a 403 says the API key or token lacks: the `x-fish-required-scope` header, when it is a short plain token. */
+export function missingScope(statusCode: number | undefined, headers: Pick<Headers, "get"> | undefined): string | undefined {
+    return statusCode === 403 ? codeToken(headerOrNone(headers, "x-fish-required-scope")?.trim()) : undefined;
+}
+
+function withSentence(message: string, sentence: string | undefined): string {
+    if (sentence === undefined) {
+        return message;
+    }
+    return `${message}${/[.!?…]$/.test(message) ? "" : "."} ${sentence}`;
 }
 
 function orAbsent<T>(read: () => T): T | undefined {

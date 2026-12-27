@@ -39,6 +39,7 @@ const fishAudio = new FishAudioClient();
 // Generate audio (MP3 by default) and save it to a file
 const audio = await fishAudio.textToSpeech.convert({ text: "Hello, world!" });
 await writeFile("output.mp3", Buffer.from(await new Response(audio).arrayBuffer()));
+console.log("Saved output.mp3");
 ```
 
 Save it as `hello.mjs` and run `node hello.mjs`.

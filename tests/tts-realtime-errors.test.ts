@@ -89,7 +89,9 @@ describe("a refused realtime text-to-speech handshake", () => {
         expect(error).toBeInstanceOf(FishAudioError);
         const refused = error as UnauthorizedError;
         expect(refused.name).toBe("UnauthorizedError");
-        expect(refused.message).toBe("HTTP 401: Invalid Token");
+        expect(refused.message).toBe(
+            "HTTP 401: Invalid Token. Check your API key: it comes from the apiKey option or the FISH_API_KEY environment variable.",
+        );
         expect(refused.statusCode).toBe(401);
         expect(refused.body).toEqual({ status: 401, message: "Invalid Token" });
         expect(refused.rawResponse?.status).toBe(401);
@@ -145,7 +147,8 @@ describe("a refused realtime text-to-speech handshake", () => {
             expect(stt.constructor).toBe(errorClass);
             expect(tts.name).toBe(stt.name);
             expect(tts.message).toBe(stt.message);
-            expect(tts.message).toBe(`HTTP ${status}: reason ${status}`);
+            const hint = status === 401 ? ". Check your API key: it comes from the apiKey option or the FISH_API_KEY environment variable." : "";
+            expect(tts.message).toBe(`HTTP ${status}: reason ${status}${hint}`);
             expect(tts.statusCode).toBe(status);
             expect(tts.body).toEqual(stt.body);
             expect(tts.rawResponse?.status).toBe(stt.rawResponse?.status);
