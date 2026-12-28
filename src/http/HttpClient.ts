@@ -6,7 +6,7 @@ import { APIError } from "../errors/APIError.js";
 import { FishAudioConnectionError } from "../errors/FishAudioConnectionError.js";
 import { FishAudioError } from "../errors/FishAudioError.js";
 import { FishAudioTimeoutError } from "../errors/FishAudioTimeoutError.js";
-import { hasBodyReason, nextStep, retryAfterSeconds, withResponse } from "../errors/httpErrorMessage.js";
+import { hasBodyReason, nextStep, retryAfterSeconds, withResponse, withSentence } from "../errors/httpErrorMessage.js";
 import { appendFormField, checkBodyFieldOptions, checkFormFields, setFormFields, type BodyFieldOptions } from "./extraFields.js";
 import { checkedHeader, fillPath } from "./guards.js";
 import { keyAdvice, setKeyAdvice } from "./keyAdvice.js";
@@ -863,13 +863,15 @@ function invalidUrl(error: unknown): boolean {
  * names the call: `HTTP 404: Not Found on GET /model`. Such an answer comes
  * from something other than the API (a wrong `baseUrl`, a proxy), and the
  * method and path say what was asked of it. A reason from the API is left as
- * it is, and so is a message that says what to do (`nextStep`): the API sent
- * its code or scope. Only the message changes; the class and fields stay.
+ * it is. What to do (`nextStep`) stays at the end. Only the message changes; the
+ * class and fields stay.
  */
 function withEndpoint<E extends FishAudioError>(error: E, operation: Operation): E {
-    const step = nextStep(error.statusCode, error.body, error.errorCode, error.rawResponse);
-    if (!hasBodyReason(error.body) && !(step !== undefined && error.message.endsWith(step))) {
-        error.message = `${error.message} on ${shownEndpoint(operation)}`;
+    if (!hasBodyReason(error.body)) {
+        const step = nextStep(error.statusCode, error.body, error.errorCode, error.rawResponse);
+        const said = step !== undefined && error.message.endsWith(` ${step}`);
+        const phrase = said ? error.message.slice(0, -step.length - 1).replace(/\.$/, "") : error.message;
+        error.message = withSentence(`${phrase} on ${shownEndpoint(operation)}`, said ? step : undefined);
     }
     return error;
 }

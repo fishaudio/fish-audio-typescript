@@ -16,10 +16,14 @@ export function keyAdvice(options: object): string {
         : "Check your API key: the SDK reads it from the apiKey option.";
 }
 
-/** What a realtime call says when the client that has these options gives no key. */
+/**
+ * What a realtime call says when the client that has these options gives no key.
+ * `FishAudioClient` reads FISH_API_KEY only when no apiKey is given, and is not
+ * made when neither is set.
+ */
 export function noKey(options: object): string {
     return environmentReaders.has(options)
-        ? "Please pass in your FishAudio API Key: the apiKey option or the FISH_API_KEY environment variable is missing or empty."
+        ? "Please pass in your FishAudio API Key: the apiKey option is empty, or it is not given and the FISH_API_KEY environment variable is empty."
         : "Please pass in your FishAudio API Key: the apiKey option is missing or empty.";
 }
 

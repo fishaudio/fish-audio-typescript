@@ -23,7 +23,7 @@ import { startRealtimeServer, type FakeServer } from "./realtimeServer.js";
 const CHECK_KEY = "Check your API key: the SDK reads it from the apiKey option or the FISH_API_KEY environment variable.";
 const CHECK_OPTION = "Check your API key: the SDK reads it from the apiKey option.";
 const NO_KEY_IN_OPTION = "Please pass in your FishAudio API Key: the apiKey option is missing or empty.";
-const NO_KEY = "Please pass in your FishAudio API Key: the apiKey option or the FISH_API_KEY environment variable is missing or empty.";
+const NO_KEY = "Please pass in your FishAudio API Key: the apiKey option is empty, or it is not given and the FISH_API_KEY environment variable is empty.";
 const NO_SCOPE = "this API key or ephemeral token does not have the required scope for this endpoint";
 
 const servers: Server[] = [];
@@ -142,10 +142,10 @@ describe("a 401", () => {
         ["the header", undefined, { "x-fish-error-code": "invalid_api_key" }],
         ["the body", { reason: "missing_api_key" }, {}],
     ])("with only a code in %s says where the key comes from", async (_name, body, headers) => {
-        expect((await overHttp({ status: 401, body, headers })).message).toBe(`HTTP 401: Unauthorized. ${CHECK_KEY}`);
+        expect((await overHttp({ status: 401, body, headers })).message).toBe(`HTTP 401: Unauthorized on POST /v1/tts. ${CHECK_KEY}`);
     });
 
-    it("a code in JSON labelled as text does not cost the message its endpoint", async () => {
+    it("with a code only in JSON labelled as text, stays the status phrase", async () => {
         const answer = { status: 401, body: { code: "invalid_api_key" }, headers: { "Content-Type": "text/plain" } };
         expect((await overHttp(answer)).message).toBe("HTTP 401: Unauthorized on POST /v1/tts");
     });
@@ -170,7 +170,7 @@ describe("a 403", () => {
     });
 
     it("names it also when the body gives no reason", async () => {
-        expect((await overHttp({ status: 403, headers })).message).toBe("HTTP 403: Forbidden. Missing scope: tts:write.");
+        expect((await overHttp({ status: 403, headers })).message).toBe("HTTP 403: Forbidden on POST /v1/tts. Missing scope: tts:write.");
     });
 
     it.each([

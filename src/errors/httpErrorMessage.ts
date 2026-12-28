@@ -88,7 +88,7 @@ export function nextStep(
     return scope !== undefined ? `Missing scope: ${scope}.` : undefined;
 }
 
-function withSentence(message: string, sentence: string | undefined): string {
+export function withSentence(message: string, sentence: string | undefined): string {
     if (sentence === undefined) {
         return message;
     }
