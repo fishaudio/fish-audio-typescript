@@ -332,7 +332,9 @@ describe.each(CASES)("errors, against release 0.13.x: %s", (_case, options, requ
         expect(normalised(seen[1]!)).toEqual(normalised(seen[0]!));
         const [before, after] = errors as FishAudioError[];
         expect(after!.constructor).toBe(before!.constructor);
-        expect(after!.message).toBe(before!.message);
+        // A 401 also says where the SDK reads the key from.
+        const added = status === 401 ? ". Check your API key: the SDK reads it from the apiKey option or the FISH_API_KEY environment variable." : "";
+        expect(after!.message).toBe(`${before!.message}${added}`);
         expect(after!.statusCode).toBe(before!.statusCode);
         expect(after!.body).toEqual(before!.body);
         expect(after!.requestId).toBe(before!.requestId);

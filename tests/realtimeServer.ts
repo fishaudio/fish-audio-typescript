@@ -116,7 +116,7 @@ export interface FakeServer {
  */
 export async function startRealtimeServer(
     handler: (connection: FakeConnection) => void | Promise<void>,
-    options: { refuse?: { status: number; body?: string; headers?: string[] }; invalidUpgrade?: boolean } = {},
+    options: { refuse?: { status: number; body?: string; headers?: string[]; noErrorCode?: boolean }; invalidUpgrade?: boolean } = {},
 ): Promise<FakeServer> {
     const http: Server = createServer();
     const wss = new WebSocketServer({ noServer: true });
@@ -142,7 +142,7 @@ export async function startRealtimeServer(
                 `HTTP/1.1 ${options.refuse.status} Refused\r\n` +
                     "Content-Type: application/json\r\n" +
                     "x-fish-trace-id: trace-123\r\n" +
-                    "x-fish-error-code: invalid_api_key\r\n" +
+                    (options.refuse.noErrorCode ? "" : "x-fish-error-code: invalid_api_key\r\n") +
                     "Set-Cookie: a=1\r\nSet-Cookie: b=2\r\n" +
                     (options.refuse.headers ?? []).map((header) => `${header}\r\n`).join("") +
                     `Content-Length: ${Buffer.byteLength(body)}\r\n` +

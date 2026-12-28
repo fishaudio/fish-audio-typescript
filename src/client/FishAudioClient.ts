@@ -7,6 +7,7 @@ import { Voices } from "../api/resources/voices/Client.js";
 import { SpeechToTextWebSocket } from "./websocket/SpeechToTextWebSocketClient.js";
 import { Auth } from "../auth/Auth.js";
 import { INSPECT, inspected, printable, unlisted } from "../http/credentials.js";
+import { readsEnvironment } from "../http/keyAdvice.js";
 import { DuplexClient } from "./websocket/DuplexClient.js";
 import { User } from "../api/resources/user/Client.js";
 import { Agents } from "../agents/Agents.js";
@@ -91,6 +92,7 @@ export class FishAudioClient {
             // a User-Agent in these headers is appended to it.
             headers: mergeHeaders(typeof apiKey === "string" ? { Authorization: `Bearer ${apiKey}` } : {}, _options?.headers),
         };
+        readsEnvironment(this._options);
         unlisted(this, "_options");
     }
 

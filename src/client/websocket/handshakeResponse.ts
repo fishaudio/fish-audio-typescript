@@ -3,6 +3,7 @@ import { statusError } from "../../api/errors/toFishAudioError.js";
 import { Headers } from "../../core/fetcher/Headers.js";
 import type { RawResponse } from "../../core/fetcher/RawResponse.js";
 import { APIError } from "../../errors/APIError.js";
+import { setKeyAdvice } from "../../http/keyAdvice.js";
 import { httpErrorMessage, withResponse } from "../../errors/httpErrorMessage.js";
 
 // The handshake response of both realtime clients (speech to text and text to
@@ -34,8 +35,16 @@ function headersOf(response: IncomingMessage): Headers {
  * message HTTP calls give, the message from the body only when it was
  * received whole; any other response (a 200 page, a redirect) says the
  * connection was refused.
+ *
+ * @param keyAdvice - What to do about a refused API key.
  */
-export function handshakeError(url: string, response: IncomingMessage, body: unknown, complete: boolean): APIError {
+export function handshakeError(
+    url: string,
+    response: IncomingMessage,
+    body: unknown,
+    complete: boolean,
+    keyAdvice: string | undefined,
+): APIError {
     const headers = headersOf(response);
     const statusCode = response.statusCode ?? 0;
     const rawResponse: RawResponse = {
@@ -46,6 +55,7 @@ export function handshakeError(url: string, response: IncomingMessage, body: unk
         type: "basic",
         url,
     };
+    setKeyAdvice(rawResponse, keyAdvice);
     // The message and the error code read only a body received whole; `body` keeps what arrived.
     const shown = complete ? body : undefined;
     const error =

@@ -619,7 +619,9 @@ describe.each(BEHAVIOUR.map((write) => [write.name.split(":")[0]!, write] as con
         expect(seen).toHaveLength(2);
         const [old, moved] = errors as FishAudioError[];
         expect(moved!.constructor).toBe(old!.constructor);
-        expect(moved!.message).toBe(old!.message);
+        // A 401 also says where the SDK reads the key from.
+        const added = status === 401 ? ". Check your API key: the SDK reads it from the apiKey option or the FISH_API_KEY environment variable." : "";
+        expect(moved!.message).toBe(`${old!.message}${added}`);
         expect(moved!.statusCode).toBe(old!.statusCode);
         expect(moved!.body).toEqual(old!.body);
     });

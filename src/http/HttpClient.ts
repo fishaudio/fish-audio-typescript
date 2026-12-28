@@ -6,9 +6,10 @@ import { APIError } from "../errors/APIError.js";
 import { FishAudioConnectionError } from "../errors/FishAudioConnectionError.js";
 import { FishAudioError } from "../errors/FishAudioError.js";
 import { FishAudioTimeoutError } from "../errors/FishAudioTimeoutError.js";
-import { hasBodyReason, retryAfterSeconds, withResponse } from "../errors/httpErrorMessage.js";
+import { hasBodyReason, nextStep, retryAfterSeconds, withResponse, withSentence } from "../errors/httpErrorMessage.js";
 import { appendFormField, checkBodyFieldOptions, checkFormFields, setFormFields, type BodyFieldOptions } from "./extraFields.js";
 import { checkedHeader, fillPath } from "./guards.js";
+import { keyAdvice, setKeyAdvice } from "./keyAdvice.js";
 import { Page, PagePromise } from "./page.js";
 import { hideCredentials, INSPECT, inspected, printable, unlisted } from "./credentials.js";
 import { lostNote } from "./lostConnection.js";
@@ -254,6 +255,7 @@ export class HttpClient {
             throw withResponse(new APIError(response.status, shown, rawResponse, message), response.status, shown, rawResponse, codeBody(body, response.headers, shown));
         }
         if (!response.ok) {
+            setKeyAdvice(rawResponse, keyAdvice(this.options));
             const shown = errorBody(body, response.headers);
             const error = statusError(response.status, shown, rawResponse, readError);
             withResponse(error, response.status, shown, rawResponse, codeBody(body, response.headers, shown));
@@ -861,11 +863,15 @@ function invalidUrl(error: unknown): boolean {
  * names the call: `HTTP 404: Not Found on GET /model`. Such an answer comes
  * from something other than the API (a wrong `baseUrl`, a proxy), and the
  * method and path say what was asked of it. A reason from the API is left as
- * it is. Only the message changes; the class and fields stay.
+ * it is. What to do (`nextStep`) stays at the end. Only the message changes; the
+ * class and fields stay.
  */
 function withEndpoint<E extends FishAudioError>(error: E, operation: Operation): E {
     if (!hasBodyReason(error.body)) {
-        error.message = `${error.message} on ${shownEndpoint(operation)}`;
+        const step = nextStep(error.statusCode, error.body, error.errorCode, error.rawResponse);
+        const said = step !== undefined && error.message.endsWith(` ${step}`);
+        const phrase = said ? error.message.slice(0, -step.length - 1).replace(/\.$/, "") : error.message;
+        error.message = withSentence(`${phrase} on ${shownEndpoint(operation)}`, said ? step : undefined);
     }
     return error;
 }

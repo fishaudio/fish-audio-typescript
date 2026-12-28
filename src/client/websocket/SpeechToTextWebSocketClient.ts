@@ -2,6 +2,7 @@ import { SpeechToText } from "../../api/resources/speechToText/Client.js";
 import * as core from "../../core/index.js";
 import * as environments from "../../environments.js";
 import { withUserAgent } from "../../core/userAgent.js";
+import { keyAdvice, noKey, setKeyAdvice } from "../../http/keyAdvice.js";
 import { FishAudioError } from "../../errors/FishAudioError.js";
 import { DEFAULT_REALTIME_STT_MODEL, RealtimeSTTStream } from "./RealtimeSTTStream.js";
 import { handshakeHeaders } from "./handshakeHeaders.js";
@@ -70,7 +71,7 @@ export class SpeechToTextWebSocket extends SpeechToText {
             connect: async () => {
                 const apiKey = await core.Supplier.get(this._options.apiKey);
                 if (!apiKey) {
-                    throw new FishAudioError({ message: "API key is required" });
+                    throw new FishAudioError({ message: noKey(this._options) });
                 }
                 const baseUrl =
                     (await core.Supplier.get(this._options.baseUrl)) ??
@@ -80,10 +81,12 @@ export class SpeechToTextWebSocket extends SpeechToText {
                     Authorization: `Bearer ${apiKey}`,
                     model,
                 });
-                return {
+                const params = {
                     url: realtimeUrl(baseUrl, "v1/asr/realtime"),
                     headers: withUserAgent(headers),
                 };
+                setKeyAdvice(params, keyAdvice(this._options));
+                return params;
             },
         });
     }
