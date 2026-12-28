@@ -2,12 +2,6 @@
 // only the places the client it comes from reads the key from: `FishAudioClient`
 // reads FISH_API_KEY, a resource or realtime client made without it does not.
 
-/** What `new FishAudioClient()` says when it finds no key. */
-export const NO_KEY = "Please pass in your FishAudio API Key or export FISH_API_KEY in your environment.";
-
-/** What a realtime call says when its client's `apiKey` option gives no key. The environment is not read at that point. */
-export const NO_KEY_IN_OPTION = "Please pass in your FishAudio API Key: the apiKey option is missing or empty.";
-
 const environmentReaders = new WeakSet<object>();
 
 /** Marks the options of a `FishAudioClient`, which its resources share. */
@@ -20,6 +14,13 @@ export function keyAdvice(options: object): string {
     return environmentReaders.has(options)
         ? "Check your API key: the SDK reads it from the apiKey option or the FISH_API_KEY environment variable."
         : "Check your API key: the SDK reads it from the apiKey option.";
+}
+
+/** What a realtime call says when the client that has these options gives no key. */
+export function noKey(options: object): string {
+    return environmentReaders.has(options)
+        ? "Please pass in your FishAudio API Key: the apiKey option or the FISH_API_KEY environment variable is missing or empty."
+        : "Please pass in your FishAudio API Key: the apiKey option is missing or empty.";
 }
 
 const adviceOf = new WeakMap<object, string>();

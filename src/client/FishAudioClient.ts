@@ -7,7 +7,7 @@ import { Voices } from "../api/resources/voices/Client.js";
 import { SpeechToTextWebSocket } from "./websocket/SpeechToTextWebSocketClient.js";
 import { Auth } from "../auth/Auth.js";
 import { INSPECT, inspected, printable, unlisted } from "../http/credentials.js";
-import { NO_KEY, readsEnvironment } from "../http/keyAdvice.js";
+import { readsEnvironment } from "../http/keyAdvice.js";
 import { DuplexClient } from "./websocket/DuplexClient.js";
 import { User } from "../api/resources/user/Client.js";
 import { Agents } from "../agents/Agents.js";
@@ -74,9 +74,10 @@ export class FishAudioClient {
         handleRejectionsLater(_options.headers, _options.apiKey);
         const given = _options.apiKey;
         const apiKey = given ?? process.env.FISH_API_KEY;
-        // A blank FISH_API_KEY, such as an empty line in a .env file, is no key.
-        if (apiKey == null || (given == null && typeof apiKey === "string" && apiKey.trim() === "")) {
-            throw new errors.FishAudioError({ message: NO_KEY });
+        if (apiKey == null) {
+            throw new errors.FishAudioError({
+                message: "Please pass in your FishAudio API Key or export FISH_API_KEY in your environment.",
+            });
         }
         // A key from FISH_API_KEY goes into the client's copy only, not into the caller's
         // object, where printing the caller's options would show it. An inherited key is

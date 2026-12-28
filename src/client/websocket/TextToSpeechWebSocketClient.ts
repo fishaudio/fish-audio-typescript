@@ -5,7 +5,7 @@ import { onStreamEnd } from "./streamEnd.js";
 import * as core from "../../core/index.js";
 import * as environments from "../../environments.js";
 import { withUserAgent } from "../../core/userAgent.js";
-import { keyAdvice, NO_KEY_IN_OPTION, setKeyAdvice } from "../../http/keyAdvice.js";
+import { keyAdvice, noKey, setKeyAdvice } from "../../http/keyAdvice.js";
 import { TTSRequest } from "../../api/resources/textToSpeech/requests/TTSRequest.js";
 import { Backends } from "../../api/resources/textToSpeech/Client.js";
 import { handshakeHeaders } from "./handshakeHeaders.js";
@@ -130,7 +130,7 @@ export class TextToSpeechWebSocket extends TextToSpeech {
         const handshake = async () => {
             const apiKey = await core.Supplier.get(this._options.apiKey);
             if (!apiKey) {
-                throw new Error(NO_KEY_IN_OPTION);
+                throw new Error(noKey(this._options));
             }
             const uri = await this.getWebSocketUri();
             // The client's and the call's headers go along; a User-Agent among

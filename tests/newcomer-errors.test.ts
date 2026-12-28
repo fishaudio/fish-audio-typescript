@@ -1,7 +1,7 @@
 /// <reference types="node" />
 /**
  * The errors a newcomer meets first say what to do: a refused API key (401), a key without the
- * scope an endpoint needs (403), and no key at all, also when FISH_API_KEY is set but blank.
+ * scope an endpoint needs (403), and no key at all.
  */
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -23,7 +23,7 @@ import { startRealtimeServer, type FakeServer } from "./realtimeServer.js";
 const CHECK_KEY = "Check your API key: the SDK reads it from the apiKey option or the FISH_API_KEY environment variable.";
 const CHECK_OPTION = "Check your API key: the SDK reads it from the apiKey option.";
 const NO_KEY_IN_OPTION = "Please pass in your FishAudio API Key: the apiKey option is missing or empty.";
-const NO_KEY = "Please pass in your FishAudio API Key or export FISH_API_KEY in your environment.";
+const NO_KEY = "Please pass in your FishAudio API Key: the apiKey option or the FISH_API_KEY environment variable is missing or empty.";
 const NO_SCOPE = "this API key or ephemeral token does not have the required scope for this endpoint";
 
 const servers: Server[] = [];
@@ -209,35 +209,22 @@ describe.each([
 });
 
 describe("no API key", () => {
-    it.each([
-        ["not set", undefined],
-        ["empty", ""],
-        ["blank", " \t"],
-    ])("FISH_API_KEY %s: the client says how to pass one", (_name, value) => {
-        vi.stubEnv("FISH_API_KEY", value);
-        for (const options of [undefined, {}, { apiKey: undefined }]) {
-            let thrown: unknown;
-            try {
-                new FishAudioClient(options);
-            } catch (error) {
-                thrown = error;
-            }
-            expect(thrown).toBeInstanceOf(FishAudioError);
-            expect((thrown as Error).message).toBe(NO_KEY);
-        }
-    });
-
-    it("an apiKey option is used whatever FISH_API_KEY is", () => {
+    it("FISH_API_KEY empty: the client is made, as a call may bring its own key, and the call without one says where to give it", async () => {
         vi.stubEnv("FISH_API_KEY", "");
-        expect(() => new FishAudioClient({ apiKey: "key" })).not.toThrow();
-        expect(() => new FishAudioClient({ apiKey: async () => "key" })).not.toThrow();
+        const message = "this route requires an api-key or Authorization: Bearer <api key> header";
+        const answer = { status: 401, body: { message }, headers: { "x-fish-error-code": "missing_api_key" } };
+        const client = new FishAudioClient({ baseUrl: await httpServer(answer) });
+        await refusal(client.textToSpeech.convert({ text: "hi" }, undefined, { apiKey: "call-key" }));
+        expect(sent.at(-1)).toBe("Bearer call-key");
+        expect((await refusal(client.textToSpeech.convert({ text: "hi" }))).message).toBe(`HTTP 401: ${message}. ${CHECK_KEY}`);
+        expect((await firstError(client.speechToText.convertRealtime({}, [new Uint8Array(2)]))).message).toBe(NO_KEY);
     });
 
     it.each([
         ["an empty string", ""],
         ["a function that gives an empty string", async () => ""],
         ["a function that gives undefined", () => undefined],
-    ])("realtime calls with %s as the apiKey option ask for it there, not for FISH_API_KEY, which they do not read", async (_name, apiKey) => {
+    ])("realtime calls with %s as the apiKey option say where to give the key", async (_name, apiKey) => {
         vi.stubEnv("FISH_API_KEY", "env-key");
         const client = new FishAudioClient({ apiKey });
         const tts = await client.textToSpeech.convertRealtime({ text: "" }, ["Hello."]).then(
@@ -248,7 +235,7 @@ describe("no API key", () => {
         const duplex = await firstError(
             client.duplex.converse(DUPLEX, [new Uint8Array(160)]),
         );
-        expect([tts?.message, stt.message, duplex.message]).toEqual([NO_KEY_IN_OPTION, NO_KEY_IN_OPTION, NO_KEY_IN_OPTION]);
+        expect([tts?.message, stt.message, duplex.message]).toEqual([NO_KEY, NO_KEY, NO_KEY]);
         // The classes are the ones these calls have always thrown.
         expect([tts?.constructor, stt.constructor, duplex.constructor]).toEqual([Error, FishAudioError, FishAudioError]);
     });

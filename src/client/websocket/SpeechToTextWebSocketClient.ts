@@ -2,7 +2,7 @@ import { SpeechToText } from "../../api/resources/speechToText/Client.js";
 import * as core from "../../core/index.js";
 import * as environments from "../../environments.js";
 import { withUserAgent } from "../../core/userAgent.js";
-import { keyAdvice, NO_KEY_IN_OPTION, setKeyAdvice } from "../../http/keyAdvice.js";
+import { keyAdvice, noKey, setKeyAdvice } from "../../http/keyAdvice.js";
 import { FishAudioError } from "../../errors/FishAudioError.js";
 import { DEFAULT_REALTIME_STT_MODEL, RealtimeSTTStream } from "./RealtimeSTTStream.js";
 import { handshakeHeaders } from "./handshakeHeaders.js";
@@ -71,7 +71,7 @@ export class SpeechToTextWebSocket extends SpeechToText {
             connect: async () => {
                 const apiKey = await core.Supplier.get(this._options.apiKey);
                 if (!apiKey) {
-                    throw new FishAudioError({ message: NO_KEY_IN_OPTION });
+                    throw new FishAudioError({ message: noKey(this._options) });
                 }
                 const baseUrl =
                     (await core.Supplier.get(this._options.baseUrl)) ??
