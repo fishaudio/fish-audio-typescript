@@ -7,7 +7,7 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ### Fixes
 
-- **A refused API key now says where the key comes from.** The message was `HTTP 401: Invalid Token`; it is now `HTTP 401: Invalid Token. Check your API key: the SDK reads it from the apiKey option or the FISH_API_KEY environment variable.` The class, `errorCode` and the other fields do not change; code that compares the whole message must use those instead.
+- **A refused API key now says where the key comes from.** The message was `HTTP 401: Invalid Token`; it is now `HTTP 401: Invalid Token. Check your API key: the SDK reads it from the apiKey option or the FISH_API_KEY environment variable.` The class, `errorCode` and the other fields do not change; code that compares the whole message must use those instead. A client made without `FishAudioClient`, such as `TextToSpeechWebSocket`, names only the `apiKey` option, here and in the realtime message below.
 - **A 403 for a missing scope names the scope**, when the API sends it in `x-fish-required-scope`: `HTTP 403: this API key or ephemeral token does not have the required scope for this endpoint. Missing scope: tts:write.`
 - **A realtime call without an API key says where to give one.** The message was `API key is required`; it is now `Please pass in your FishAudio API Key: the apiKey option or the FISH_API_KEY environment variable is missing or empty.`
 

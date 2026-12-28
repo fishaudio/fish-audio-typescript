@@ -68,7 +68,7 @@ const API_KEY_CODES = ["invalid_api_key", "missing_api_key", "unauthorized"];
 /**
  * What the API's reason leaves out. A 401 about the API key: where the SDK
  * takes the key from (`keyAdvice`). Without an error code it needs a reason from the API: a
- * bare status phrase comes from something else, such as a proxy. A 403: the
+ * bare status phrase may come from something else, such as a proxy. A 403: the
  * scope the key or token lacks, when `x-fish-required-scope` is a short plain
  * token.
  */
