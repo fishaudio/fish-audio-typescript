@@ -58,8 +58,8 @@ export interface TTSTimestampEvent {
 /**
  * The complete audio and the timing of its text.
  *
- * The API cannot always time the text, for example text that is only punctuation or a sound tag
- * such as "[sigh]": the audio is complete then too, but `segments` is empty and `duration` is `null`.
+ * The API cannot always time the text, for example text that is only a sound tag such as "[sigh]":
+ * the audio is complete then too, but `segments` is empty and `duration` is `null`.
  */
 export interface TTSTimestampResult {
     /** The complete audio, backed by an `ArrayBuffer`, so `new Blob([audio])` compiles. */
