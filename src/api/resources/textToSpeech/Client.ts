@@ -156,8 +156,7 @@ export class TextToSpeech {
      * It reads the whole stream of {@link TextToSpeech.streamWithTimestamps}, and throws what that call
      * and its stream throw. It is sent again on the same rule: after 408, 429 or 5xx, which can bill a
      * second synthesis; pass `maxRetries: 0` to send it once. When the API cannot time the text (only
-     * punctuation, or a sound tag such as `[sigh]`), the audio is complete but `segments` is empty and
-     * `duration` is `null`.
+     * a sound tag such as `[sigh]`), the audio is complete but `segments` is empty and `duration` is `null`.
      * @example
      * import { FishAudioClient } from "fish-audio";
      *
