@@ -194,7 +194,7 @@ if (result.duration !== null) {
 ```
 
 - `start` and `end` are seconds from the start of `result.audio`, also for long text that is generated in several chunks.
-- A segment is usually one word without punctuation; text without spaces, such as Chinese, comes one character per segment. When the API cannot time the text (only punctuation, or a sound tag such as `[sigh]`), the audio is complete but `segments` is `[]` and `duration` is `null`.
+- A segment is usually one word without punctuation; text without spaces, such as Chinese, comes one character per segment. When the API cannot time the text (only a sound tag such as `[sigh]`), the audio is complete but `segments` is `[]` and `duration` is `null`.
 
 To use audio and timings while they arrive, call `streamWithTimestamps` and iterate the stream. Each event carries the next piece of audio in `event.audio`, which can be empty, and `stream.segments` holds the timings received so far:
 
