@@ -5,11 +5,19 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ## [Unreleased]
 
+## [0.23.2] - 2026-12-28
+
 ### Fixes
 
-- **A refused API key now says where the key comes from.** The message was `HTTP 401: Invalid Token`; it is now `HTTP 401: Invalid Token. Check your API key: the SDK reads it from the apiKey option or the FISH_API_KEY environment variable.` The class, `errorCode` and the other fields do not change; code that compares the whole message must use those instead. A client made without `FishAudioClient`, such as `TextToSpeechWebSocket`, names only the `apiKey` option, here and in the realtime message below.
-- **A 403 for a missing scope names the scope**, when the API sends it in `x-fish-required-scope`: `HTTP 403: this API key or ephemeral token does not have the required scope for this endpoint. Missing scope: tts:write.`
-- **A realtime call without an API key says where to give one.** The message was `API key is required`; it is now `Please pass in your FishAudio API Key: the apiKey option is empty, or it is not given and the FISH_API_KEY environment variable is empty.`
+- **A refused API key now says where the key comes from.** The message was `HTTP 401: Invalid Token`; it is now `HTTP 401: Invalid Token. Check your API key: the SDK reads it from the apiKey option or the FISH_API_KEY environment variable.` The class, `errorCode` and the other fields do not change; code that compares the whole message must use those instead. A client made without `FishAudioClient`, such as `TextToSpeechWebSocket`, names only the `apiKey` option, here and in the realtime message below. ([#153](https://github.com/fishaudio/fish-audio-typescript/pull/153))
+- **A 403 for a missing scope names the scope**, when the API sends it in `x-fish-required-scope`: `HTTP 403: this API key or ephemeral token does not have the required scope for this endpoint. Missing scope: tts:write.` ([#153](https://github.com/fishaudio/fish-audio-typescript/pull/153))
+- **A realtime call without an API key says where to give one.** The message was `API key is required`; it is now `Please pass in your FishAudio API Key: the apiKey option is empty, or it is not given and the FISH_API_KEY environment variable is empty.` ([#153](https://github.com/fishaudio/fish-audio-typescript/pull/153))
+
+### Changed
+
+- **The comments on `reference_id`, `references` and `prosody.normalize_loudness` name the models that take them**, `s3-pro` included. They said the S2 family only. Doc comments and the guide only. ([#154](https://github.com/fishaudio/fish-audio-typescript/pull/154))
+- **The comments on `convertWithTimestamps()` and `TTSTimestampResult` name a sound tag, such as `[sigh]`, as the text that returns audio without timings.** They named text of only punctuation too, which the default model refuses. Doc comments and the guide only. ([#155](https://github.com/fishaudio/fish-audio-typescript/pull/155))
+- **The README installs the coding-agent skills with `npx skills add fishaudio/docs`**, which brings their reference pages too. ([#152](https://github.com/fishaudio/fish-audio-typescript/pull/152))
 
 ## [0.23.1] - 2026-12-25
 
@@ -544,6 +552,7 @@ All for `user.get_package()`, `user.get_api_credit()`, `voices.get()` and `voice
 
 - Default TTS model `s2-pro` in the source; the package published to npm sends `s1`.
 
+[0.23.2]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.23.1...v0.23.2
 [0.23.1]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.23.0...v0.23.1
 [0.23.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.21.0...v0.22.0
