@@ -1115,6 +1115,63 @@ describe("a text source with a read pending when the stream ends", () => {
         expect((await failed).message).toMatch(/^textStream is not/);
     });
 
+    it("looks up next once for a whole stream, as for await does", async () => {
+        const items = ["one", "two", "three"];
+        let lookups = 0;
+        const source: AsyncIterable<string> = {
+            [Symbol.asyncIterator]: () => ({
+                get next() {
+                    lookups++;
+                    return async (): Promise<IteratorResult<string>> =>
+                        items.length > 0 ? { done: false, value: items.shift()! } : { done: true, value: undefined };
+                },
+            }),
+        };
+        const server = await serve(async (connection) => {
+            await untilStop(connection);
+            send(connection, { event: "finish", reason: "stop" });
+        });
+
+        await watch(await connect(server, source)).closed();
+        expect(lookups).toBe(1);
+        const texts = (await server.connection()).received.filter((message) => message.event === "text");
+        expect(texts.map((message) => message.text)).toEqual(["one", "two", "three"]);
+    });
+
+    it("stops a source that gave an item that cannot be sent", async () => {
+        const text = queue();
+        text.items.splice(0, 1, (() => {}) as never); // a function cannot be encoded
+        const server = await serve(async (connection) => {
+            await connection.next(); // start
+        });
+
+        const seen = watch(await connect(server, text.source));
+        await seen.closed();
+        expect(seen.events).toEqual(["open", "error", "close"]);
+        expect(text.calls).toEqual({ next: 1, return: 1 });
+    });
+
+    it("does not call return() on a source that threw", async () => {
+        const text = queue();
+        const failure = new Error("source failed");
+        const source: AsyncIterable<string> = {
+            [Symbol.asyncIterator]: () => ({
+                next: async () => {
+                    throw failure;
+                },
+                return: text.source.return!,
+            }),
+        };
+        const server = await serve(async (connection) => {
+            await connection.next(); // start
+        });
+
+        const seen = watch(await connect(server, source));
+        await seen.closed();
+        expect(seen.errors).toEqual([failure]);
+        expect(text.calls.return).toBe(0);
+    });
+
     it("does not call return() on a source that finished by itself", async () => {
         const text = queue();
         const source: AsyncIterable<string> = {
