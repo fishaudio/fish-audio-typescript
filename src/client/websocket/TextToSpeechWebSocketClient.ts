@@ -2,6 +2,7 @@ import { TextToSpeech } from "../../api/resources/textToSpeech/Client.js";
 import WebSocket from "ws";
 import { RealtimeConnection, StartEvent, TextEvent, FlushEvent, CloseEvent } from "./connection.js";
 import { onStreamEnd } from "./streamEnd.js";
+import { stopSource } from "./realtimeSession.js";
 import * as core from "../../core/index.js";
 import * as environments from "../../environments.js";
 import { withUserAgent } from "../../core/userAgent.js";
@@ -215,9 +216,36 @@ export class TextToSpeechWebSocket extends TextToSpeech {
                         // The socket closed meanwhile; its close event ends the stream.
                     }
                 };
+                // An async text source's iterator, until it has ended or was told to stop.
+                let source: AsyncIterator<string | FlushEvent> | undefined;
+                const stopText = () => {
+                    const iterator = source;
+                    source = undefined;
+                    if (iterator !== undefined) stopSource(iterator);
+                };
+                // `for await` alone calls return() only when the pending read has settled.
+                // A sync source has no pending read, so it is iterated as it is.
+                const stoppable = (text: typeof textStream): typeof textStream => {
+                    const open = (text as Partial<AsyncIterable<string | FlushEvent>>)?.[Symbol.asyncIterator];
+                    if (typeof open !== "function") return text;
+                    return {
+                        [Symbol.asyncIterator]() {
+                            const iterator = open.call(text as AsyncIterable<string | FlushEvent>);
+                            source = iterator;
+                            const { next } = iterator; // read once, as `for await` does
+                            // The source's own promise: errors and items arrive when they did without this.
+                            const stop = (): Promise<IteratorResult<string | FlushEvent>> => {
+                                stopText();
+                                return Promise.resolve({ done: true, value: undefined });
+                            };
+                            return { next: () => (over ? stop() : next.call(iterator)), return: stop };
+                        },
+                    };
+                };
                 onStreamEnd(connection, () => {
                     over = true;
                     cancelFlush();
+                    stopText();
                 });
 
                 // The request is read and encoded here, when the socket opens,
@@ -231,6 +259,7 @@ export class TextToSpeechWebSocket extends TextToSpeech {
                 }
                 (async () => {
                     try {
+                        textStream = stoppable(textStream);
                         for await (const item of textStream) {
                             cancelFlush();
                             if (over) return;
@@ -250,7 +279,9 @@ export class TextToSpeechWebSocket extends TextToSpeech {
                                 }
                             }
                         }
+                        source = undefined; // it finished: nothing left to stop
                     } catch (error) {
+                        source = undefined; // it threw, or `for await` has stopped it
                         // The text source threw, or a chunk could not be sent.
                         // A socket that is no longer open ends the stream
                         // itself, through its close event; anything else is

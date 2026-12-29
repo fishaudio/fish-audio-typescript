@@ -5,6 +5,10 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ## [Unreleased]
 
+### Fixes
+
+- **Realtime text to speech tells an async text source to stop as soon as the stream ends.** After `connection.close()`, an abort, a server error or a lost connection, the SDK kept waiting for the source's next item, took it and dropped it; only then did it call `return()` on the source. It now calls `return()` at once, as realtime speech to text does, so a source that ends its pending read there keeps the item. An async generator, a Node.js `Readable` or a web `ReadableStream` that is waiting for data still stops only when that read settles, and that item is dropped. ([#157](https://github.com/fishaudio/fish-audio-typescript/pull/157))
+
 ## [0.23.2] - 2026-12-28
 
 ### Fixes
