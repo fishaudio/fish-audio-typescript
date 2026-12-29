@@ -581,27 +581,31 @@ export abstract class RealtimeSession<E> {
         }
     }
 
-    /**
-     * Tells the audio source to stop, once, by calling its iterator's
-     * `return()`. Not awaited: a source whose `return()` never settles (or an
-     * async generator suspended on a read that never completes) must not hold
-     * up the session's shutdown. A failing `return()` is ignored.
-     */
+    /** Tells the audio source to stop, once. */
     #stopAudio(): void {
         const iterator = this.#audioIterator;
         this.#audioIterator = undefined;
-        if (iterator === undefined) {
-            return;
+        if (iterator !== undefined) {
+            stopSource(iterator);
         }
-        try {
-            // Inside the try from the lookup on: a getter may throw too.
-            const stop: unknown = iterator.return;
-            if (typeof stop === "function") {
-                void Promise.resolve((stop as () => unknown).call(iterator)).catch(() => {});
-            }
-        } catch {
-            // Cleanup of the caller's source must not fail the session.
+    }
+}
+
+/**
+ * Tells a caller's source to stop by calling its iterator's `return()`. Not
+ * awaited: a source whose `return()` never settles (or an async generator
+ * suspended on a read that never completes) must not hold up the end of the
+ * session. A failing `return()` is ignored.
+ */
+export function stopSource(iterator: Iterator<unknown> | AsyncIterator<unknown>): void {
+    try {
+        // Inside the try from the lookup on: a getter may throw too.
+        const stop: unknown = iterator.return;
+        if (typeof stop === "function") {
+            void Promise.resolve((stop as () => unknown).call(iterator)).catch(() => {});
         }
+    } catch {
+        // Cleanup of the caller's source must not fail the session.
     }
 }
 

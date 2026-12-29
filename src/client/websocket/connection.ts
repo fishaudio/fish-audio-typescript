@@ -265,6 +265,8 @@ export class RealtimeConnection {
             // A refusal is being read: it is the stream's error, not this one.
             if (this.refusal) return;
             this.socketFailed = true;
+            // Its close event can come much later: the text source is stopped now.
+            notifyStreamEnd(this);
             // The socket's own error, as it is (a system error such as
             // ECONNREFUSED, an AggregateError, a TLS error).
             this.eventEmitter.emit(RealtimeEvents.ERROR, error);
@@ -486,6 +488,8 @@ export class RealtimeConnection {
         const websocket = this.websocket;
         if (!websocket) return;
         websocket.close();
+        // The text source is stopped now, not when the server has answered the close.
+        notifyStreamEnd(this);
         if (websocket.readyState !== WebSocket.CLOSING || this.closeTimerArmed) return;
         // The closing handshake waits for the server's close frame, and the
         // ws library gives it 30 s. A server that has stopped reading never

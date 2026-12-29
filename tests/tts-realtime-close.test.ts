@@ -968,3 +968,170 @@ describe("realtime TTS: outside review round 3", () => {
     });
 
 });
+
+describe("a text source with a read pending when the stream ends", () => {
+    /** A queue the caller goes on using after the stream; return() ends the pending read. */
+    function queue() {
+        const items = ["first"];
+        let wake: (() => void) | undefined;
+        let stopped = false;
+        const calls = { next: 0, return: 0 };
+        const source: AsyncIterableIterator<string> = {
+            [Symbol.asyncIterator]() {
+                return this;
+            },
+            async next() {
+                calls.next++;
+                while (items.length === 0 && !stopped) await new Promise<void>((resolve) => (wake = resolve));
+                return stopped ? { done: true, value: undefined } : { done: false, value: items.shift()! };
+            },
+            async return() {
+                calls.return++;
+                stopped = true;
+                wake?.();
+                return { done: true, value: undefined };
+            },
+        };
+        const push = (item: string) => {
+            items.push(item);
+            wake?.();
+        };
+        return { source, items, calls, push };
+    }
+
+    it.each([
+        ["the server finishes the stream", { event: "finish", reason: "timeout" }, ["open", "close"]],
+        ["the server fails the stream", { event: "error", error: "boom" }, ["open", "error", "close"]],
+        ["the caller closes the connection", undefined, ["open", "close"]],
+    ])("%s: return() is called at once, and the next item stays with the caller", async (_, end, events) => {
+        const text = queue();
+        const server = await serve(async (connection) => {
+            await connection.next(); // start
+            await connection.next(); // the first text
+            send(connection, end ?? { event: "audio", audio: Uint8Array.of(1) });
+        });
+
+        const connection = await connect(server, text.source);
+        const seen = watch(connection);
+        if (end) {
+            await seen.closed();
+        } else {
+            await new Promise<void>((resolve) => connection.on(RealtimeEvents.AUDIO_CHUNK, () => resolve()));
+            connection.close();
+        }
+        expect(text.calls.return).toBe(1);
+        text.push("for the next stream");
+        await seen.closed();
+        await settle();
+
+        expect(text.items).toEqual(["for the next stream"]);
+        expect(text.calls).toEqual({ next: 2, return: 1 });
+        expect(seen.events).toEqual(events);
+        expect((await server.connection()).received.map((message) => message.event)).toEqual(["start", "text"]);
+    });
+
+    it("stops the source when the socket fails, before its close event", async () => {
+        const text = queue();
+        const server = await serve(async (connection) => {
+            await connection.next(); // start
+            await connection.next(); // the first text
+            connection.socket.pause(); // never answers the close that ws starts
+            // A binary frame with a reserved opcode: a protocol error.
+            (connection.socket as unknown as { _socket: { write(data: Buffer): void } })._socket.write(Buffer.from([0x83, 0x00]));
+        });
+
+        const connection = await connect(server, text.source);
+        const failed = new Promise<void>((resolve) => connection.on(RealtimeEvents.ERROR, () => resolve()));
+        await failed;
+        expect(text.calls.return).toBe(1);
+        (await server.connection()).socket.terminate();
+    });
+
+    it("runs the cleanup of a sync generator that closes the connection itself", async () => {
+        const server = await serve(async (connection) => {
+            await connection.next(); // start
+        });
+        let cleaned = false;
+        const connection: { current?: RealtimeConnection } = {};
+        function* text(): Generator<string> {
+            try {
+                connection.current!.close();
+                yield "dropped";
+            } finally {
+                cleaned = true;
+            }
+        }
+        connection.current = await connect(server, text());
+        const seen = watch(connection.current);
+        await seen.closed();
+        expect(cleaned).toBe(true);
+        expect(seen.events).toEqual(["open", "close"]);
+    });
+
+    it("stops a source that closes the connection while its iterator is made, and reads nothing", async () => {
+        const text = queue();
+        const server = await serve(async (connection) => {
+            await connection.next(); // start
+        });
+        const connection: { current?: RealtimeConnection } = {};
+        connection.current = await connect(server, {
+            [Symbol.asyncIterator]() {
+                connection.current!.close();
+                return text.source;
+            },
+        });
+        await watch(connection.current).closed();
+        expect(text.calls).toEqual({ next: 0, return: 1 });
+    });
+
+    it("looks up next once, as for await does, and reads nothing when that closes the connection", async () => {
+        const text = queue();
+        const server = await serve(async (connection) => {
+            await connection.next(); // start
+        });
+        const connection: { current?: RealtimeConnection } = {};
+        let lookups = 0;
+        connection.current = await connect(server, {
+            [Symbol.asyncIterator]: () => ({
+                get next() {
+                    lookups++;
+                    connection.current!.close();
+                    return text.source.next;
+                },
+                return: text.source.return!,
+            }),
+        });
+        await watch(connection.current).closed();
+        expect(lookups).toBe(1);
+        expect(text.calls).toEqual({ next: 0, return: 1 });
+    });
+
+    it("names textStream in the error when it is not iterable, such as a promise that was not awaited", async () => {
+        const server = await serve(async (connection) => {
+            await connection.next(); // start
+        });
+        const connection = await connect(server, Promise.resolve([]) as never);
+        const failed = new Promise<Error>((resolve) => connection.on(RealtimeEvents.ERROR, resolve));
+        expect((await failed).message).toMatch(/^textStream is not/);
+    });
+
+    it("does not call return() on a source that finished by itself", async () => {
+        const text = queue();
+        const source: AsyncIterable<string> = {
+            [Symbol.asyncIterator]: () => ({
+                next: async () =>
+                    text.items.length > 0 ? { done: false, value: text.items.shift()! } : { done: true, value: undefined },
+                return: text.source.return!,
+            }),
+        };
+        const server = await serve(async (connection) => {
+            await untilStop(connection);
+            send(connection, { event: "finish", reason: "stop" });
+        });
+
+        const connection = await connect(server, source);
+        await watch(connection).closed();
+        connection.close();
+        expect(text.calls.return).toBe(0);
+    });
+});

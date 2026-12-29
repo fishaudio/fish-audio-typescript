@@ -271,7 +271,7 @@ connection.on(RealtimeEvents.CLOSE, async () => {
 });
 ```
 
-`CLOSE` marks the end of a stream. When the server fails a stream, `textStream` throws, or the connection closes during it, `ERROR` is emitted before `CLOSE`, so always attach an `ERROR` listener: like any Node.js `"error"` event, one with no listener is thrown. Nothing of a stream is emitted after its `CLOSE`, or after you call `connection.close()`.
+`CLOSE` marks the end of a stream. When the server fails a stream, `textStream` throws, or the connection closes during it, `ERROR` is emitted before `CLOSE`, so always attach an `ERROR` listener: like any Node.js `"error"` event, one with no listener is thrown. Nothing of a stream is emitted after its `CLOSE`, or after you call `connection.close()`. When a stream ends before its async `textStream` has finished or thrown, or you call `connection.close()`, the SDK calls `return()` on the iterator at once and does not wait for it. An async generator, a Node.js `Readable` or a web `ReadableStream` that is waiting for data cannot be interrupted this way: it stops only after that read settles, and the item it then gives is dropped.
 
 The error `ERROR` carries:
 
