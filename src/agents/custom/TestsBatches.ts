@@ -1,3 +1,4 @@
+import { FishAudioError } from "../../errors/FishAudioError.js";
 import { FishAudioTimeoutError } from "../../errors/FishAudioTimeoutError.js";
 import { sleep } from "../../http/HttpClient.js";
 import type { RetryableRequestOptions } from "../../http/types.js";
@@ -24,6 +25,9 @@ export class TestsBatches extends GeneratedTestsBatches {
      */
     async wait(agentId: string, batchId: string, options: RetryableRequestOptions = {}): Promise<AgentTestBatch> {
         const seconds = options.timeoutInSeconds ?? DEFAULT_WAIT_SECONDS;
+        if (Number.isNaN(seconds)) {
+            throw new FishAudioError({ message: "timeoutInSeconds is NaN, which is not a time limit." });
+        }
         const deadline = Date.now() + seconds * 1000;
         const requestOptions = { ...options, timeoutInSeconds: undefined };
         while (true) {
