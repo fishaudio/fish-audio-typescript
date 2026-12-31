@@ -77,7 +77,7 @@ function warnStillReceiving(): void {
 }
 
 /** One array with a buffer of its own; `Buffer.concat()` may return a part of a shared one. */
-function join(pieces: Buffer[]): Uint8Array {
+function join(pieces: Buffer[]): PlaybackError["audio"] {
     const audio = new Uint8Array(pieces.reduce((length, piece) => length + piece.length, 0));
     let offset = 0;
     for (const piece of pieces) {
@@ -99,6 +99,10 @@ function join(pieces: Buffer[]): Uint8Array {
  * sent to it, a process warning with the code `FISH_AUDIO_PLAYBACK_FAILED`
  * says so before that. Audio without any bytes resolves, also when `ffplay`
  * fails.
+ *
+ * A failure is noticed when `ffplay` stops taking audio before its end or
+ * exits with an error. It can accept a short clip that it cannot read, such as
+ * raw PCM, in full; `play()` then resolves without a sound.
  */
 export async function play(audio: AsyncIterable<Uint8Array>): Promise<void> {
     if (!isNode()) {

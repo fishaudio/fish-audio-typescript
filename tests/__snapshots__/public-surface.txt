@@ -625,8 +625,8 @@ class PaymentRequiredError extends APIError
   readonly traceId?: string | undefined
 
 class PlaybackError extends FishAudioError
-  new(__0: { message: string; audio: Uint8Array<ArrayBufferLike>; }): PlaybackError
-  readonly audio: Uint8Array<ArrayBufferLike>
+  new(__0: { message: string; audio: Uint8Array<ArrayBufferLike> & { readonly buffer: ArrayBuffer; }; }): PlaybackError
+  readonly audio: Uint8Array<ArrayBufferLike> & { readonly buffer: ArrayBuffer; }
   readonly body?: unknown
   readonly errorCode?: string | undefined
   readonly errors?: FieldError[] | undefined
