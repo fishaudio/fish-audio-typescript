@@ -8,6 +8,7 @@ export {
     FishAudioConnectionError,
     FishAudioError,
     FishAudioTimeoutError,
+    PlaybackError,
     RealtimeSTTError,
     RealtimeTTSError,
     TTSStreamError,
