@@ -99,7 +99,7 @@ Mint a new token for every connection and every retry: the first request spends 
 | `s2.1-pro-free` | Replaced by `s3-pro-free`; send `s3-pro-free` instead |
 | `drama-3` | Expressive model you direct in plain language |
 | `s2-pro` | Previous generation |
-| `s1` | Deprecated, retires on 2026-12-31; requests that specify it are then served by `s3-pro` |
+| `s1` | Retired; requests that specify it may be served and billed as another model. Use `s3-pro` instead |
 
 ```typescript
 import { FishAudioClient, play } from "fish-audio";
@@ -358,7 +358,7 @@ try {
 
 `result.segments` has the word timings. It can be empty when the API has no timings for a recording. Pass `ignore_timestamps: true` to leave the timings out.
 
-Unless a `model` header is configured, `convert` runs on the API's default model, `transcribe-1`. `transcribe-1` is deprecated and retires on 2026-12-31; requests it serves are then served by `transcribe-2-pro`. A request that names `transcribe-1` emits a Node.js `DeprecationWarning`, and so does a request that sends no model, because it runs on the API's default model, which is `transcribe-1` until that date; each notice comes once. To silence the second one, pass any model, as the argument or as a `model` header. A model added outside the SDK, such as by a wrapper around the global `fetch` or by a proxy, is not seen, so that request still gets the notice. Pass `model` to choose another one, such as the recommended `transcribe-2-pro`; it takes precedence over a `model` header:
+Unless a `model` header is configured, `convert` runs on the API's default model, which the API can change. `transcribe-1` has been retired: requests that specify it may be served and billed as another model, and the first one emits a Node.js `DeprecationWarning`. Pass `model` to choose the model yourself, such as the recommended `transcribe-2-pro`; it takes precedence over a `model` header:
 
 ```typescript
 const result = await fishAudio.speechToText.convert({

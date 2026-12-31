@@ -150,8 +150,8 @@ export class SpeechToText {
 
     /**
      * The `model` header: the request's model, else one set in the call's or the
-     * client's headers, read when the request is sent. A deprecated model, or none,
-     * gets its notice then, as before.
+     * client's headers, read when the request is sent. A retired model gets
+     * its notice then.
      */
     private modelHeader(
         model: string | undefined,

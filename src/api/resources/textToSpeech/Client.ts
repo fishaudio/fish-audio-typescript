@@ -22,9 +22,9 @@ import { TIMESTAMP_PATH, TTSTimestampStream, checkEventStream, type TTSTimestamp
  * - `s2.1-pro-free`: replaced by `s3-pro-free`; send `s3-pro-free` instead.
  * - `drama-3`: expressive model directed in plain language.
  * - `s2-pro`: previous generation.
- * - `s1`: deprecated, retires on 2026-12-31; requests that specify it are then
- *   served by `s3-pro`. Use `s3-pro` instead. Sending it emits a Node.js
- *   `DeprecationWarning`, once.
+ * - `s1`: retired; requests that specify it may be served and billed as another
+ *   model. Use `s3-pro` instead. Sending it emits a Node.js `DeprecationWarning`,
+ *   once.
  *
  * Any other string is accepted so newly released models work without an SDK update.
  */
