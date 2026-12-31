@@ -133,6 +133,10 @@ export async function play(audio: AsyncIterable<Uint8Array>): Promise<void> {
         // One piece at a time: the next is read when ffplay has taken the one before, so the audio may reuse its buffer.
         const receive = async (): Promise<void> => {
             for (;;) {
+                // ffplay no longer sets the pace: audio that is always ready would hold up the warning and an abort.
+                if (!taking) {
+                    await new Promise((resolve) => setImmediate(resolve));
+                }
                 const { done, value } = await iterator.next();
                 if (done) {
                     ended = true;

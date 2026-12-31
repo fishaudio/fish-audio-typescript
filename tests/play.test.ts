@@ -285,6 +285,40 @@ describe.skipIf(process.platform === "win32")("play()", () => {
         expect(timers.left()).toEqual([]);
     });
 
+    it("delivers the warning and lets the caller abort while audio is always ready after the player stopped", async () => {
+        vi.stubEnv("FAKE_FFPLAY", "quit 1");
+        const order: string[] = [];
+        let onWarning = () => {};
+        const listener = (warning: Error & { code?: string }) => {
+            if (warning.code !== "FISH_AUDIO_PLAYBACK_FAILED") return;
+            order.push("warning");
+            onWarning();
+        };
+        process.on("warning", listener);
+        try {
+            async function* audio() {
+                yield new Uint8Array(1_000_000); // Refused.
+                for (let piece = 0; piece < 1000; piece++) yield new Uint8Array(10);
+                order.push("end of the audio");
+            }
+            await play(audio()).catch((error: Error) => order.push(error.name));
+            expect(order).toEqual(["warning", "end of the audio", "PlaybackError"]);
+
+            const broken = new Error("aborted");
+            let pieces = 0;
+            const web = new ReadableStream<Uint8Array>({
+                start: (controller) => void (onWarning = () => controller.error(broken)),
+                pull(controller) {
+                    controller.enqueue(new Uint8Array(pieces++ === 0 ? 1_000_000 : 10));
+                    if (pieces === 100_000) controller.close(); // Without an end it would never fail, only hang.
+                },
+            });
+            await expect(play(web)).rejects.toBe(broken);
+        } finally {
+            process.off("warning", listener);
+        }
+    });
+
     it("lets a player that stopped taking audio exit by itself", async () => {
         vi.stubEnv("FAKE_FFPLAY", "leaving");
         spyOnWarnings();
