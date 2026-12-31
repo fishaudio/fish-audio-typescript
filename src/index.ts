@@ -6,6 +6,7 @@ export {
     APIError,
     DuplexError,
     FishAudioConnectionError,
+    FishAudioConnectionError as APIConnectionError,
     FishAudioError,
     FishAudioTimeoutError,
     PlaybackError,
@@ -14,6 +15,7 @@ export {
     TTSStreamError,
     type TTSStreamErrorKind,
 } from "./errors/index.js";
+export { TooManyRequestsError as RateLimitError } from "./api/errors/index.js";
 export type * as agents from "./agents/types.js";
 export type { CreateEphemeralTokenParams, EphemeralToken } from "./auth/Auth.js";
 export type { Page, PagePromise } from "./http/page.js";

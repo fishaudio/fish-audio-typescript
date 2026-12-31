@@ -12,6 +12,18 @@
 
 ## Exported from the package root
 
+class APIConnectionError extends FishAudioError
+  new(message: string, cause?: unknown): FishAudioConnectionError
+  readonly body?: unknown
+  readonly errorCode?: string | undefined
+  readonly errors?: FieldError[] | undefined
+  readonly rawResponse?: RawResponse | undefined
+  readonly reason?: string | undefined
+  readonly requestId?: string | undefined
+  readonly retryAfter?: number | undefined
+  readonly statusCode?: number | undefined
+  readonly traceId?: string | undefined
+
 interface APICreditResponse
   _id: string
   created_at: string
@@ -654,6 +666,18 @@ interface ProsodyControl
   normalize_loudness?: boolean | undefined
   speed?: number | undefined
   volume?: number | undefined
+
+class RateLimitError extends APIError
+  new(body?: unknown, rawResponse?: RawResponse | undefined): TooManyRequestsError
+  readonly body?: unknown
+  readonly errorCode?: string | undefined
+  readonly errors?: FieldError[] | undefined
+  readonly rawResponse?: RawResponse | undefined
+  readonly reason?: string | undefined
+  readonly requestId?: string | undefined
+  readonly retryAfter?: number | undefined
+  readonly statusCode: number
+  readonly traceId?: string | undefined
 
 class RealtimeConnection
   new(): RealtimeConnection
