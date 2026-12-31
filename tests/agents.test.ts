@@ -473,6 +473,26 @@ describe("client.agents.tests.batches.wait", () => {
         await expect(call).rejects.toThrow("aborted");
         expect(fetchMock).toHaveBeenCalledTimes(6);
     });
+
+    it("refuses a timeout of NaN before the first read", async () => {
+        answer(batch(true), batch(true));
+        const error = await settle(client.agents.tests.batches.wait("a", "b", { timeoutInSeconds: Number.NaN })).catch(
+            (e: unknown) => e,
+        );
+        expect(error).toBeInstanceOf(FishAudioError);
+        expect((error as FishAudioError).message).toBe("timeoutInSeconds is NaN, which is not a time limit.");
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("waits without a limit when its timeout is Infinity", async () => {
+        let completed = false;
+        fetchMock.mockImplementation(async () => batch(completed));
+        const call = client.agents.tests.batches.wait("a", "b", { timeoutInSeconds: Number.POSITIVE_INFINITY });
+        await vi.advanceTimersByTimeAsync(3_600_000);
+        expect(fetchMock).toHaveBeenCalledTimes(1201); // at 0 s, then every 3 s for an hour
+        completed = true;
+        expect((await settle(call)).completed).toBe(true);
+    });
 });
 
 describe("client.agents: data retention and web page sources", () => {
