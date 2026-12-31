@@ -5,6 +5,10 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ## [Unreleased]
 
+### Added
+
+- **`RateLimitError` and `APIConnectionError`, the names the Python and Go SDKs use**, are second names for `TooManyRequestsError` (429) and `FishAudioConnectionError`. Each pair is one class, so `instanceof` is true with either name, code that uses the older names keeps working, and `error.name` does not change. The SDK's own request timeout (`timeoutInSeconds`) throws `FishAudioTimeoutError`, which is not an `APIConnectionError`, unlike in the Python and Go SDKs: catch it too. A connect timeout of the runtime, such as Node.js giving up on opening the connection, is an `APIConnectionError`. ([#162](https://github.com/fishaudio/fish-audio-typescript/pull/162))
+
 ### Fixes
 
 - **Realtime text to speech tells an async text source to stop as soon as the stream ends.** After `connection.close()`, an abort, a server error or a lost connection, the SDK kept waiting for the source's next item, took it and dropped it; only then did it call `return()` on the source. It now calls `return()` at once, as realtime speech to text does, so a source that ends its pending read there keeps the item. An async generator, a Node.js `Readable` or a web `ReadableStream` that is waiting for data still stops only when that read settles, and that item is dropped. ([#157](https://github.com/fishaudio/fish-audio-typescript/pull/157))
