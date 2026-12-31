@@ -181,7 +181,7 @@ describe.skipIf(process.platform === "win32")("play()", () => {
         expect(same(error.audio, Buffer.concat([...letters].map((letter) => Buffer.alloc(100_000, letter))))).toBe(true);
         expect(warn).toHaveBeenCalledOnce();
         expect(warn).toHaveBeenCalledWith(
-            "ffplay stopped; still receiving the audio. PlaybackError follows when the audio ends.",
+            "ffplay stopped; still receiving the audio. When it is complete, a PlaybackError carries it, if there is any.",
             { code: "FISH_AUDIO_PLAYBACK_FAILED" },
         );
     });
@@ -239,6 +239,25 @@ describe.skipIf(process.platform === "win32")("play()", () => {
         expect(error.audio.buffer.byteLength).toBe(error.audio.length); // Not a part of a buffer that Node.js shares.
         expect(JSON.stringify(error)).toBe('{"name":"PlaybackError"}');
         expect(warn).not.toHaveBeenCalled();
+    });
+
+    it("keeps what the player got when a web stream reuses its buffer right after it handed it over", async () => {
+        vi.stubEnv("FAKE_FFPLAY", "fail");
+        const buffer = Buffer.from("A");
+        let pulls = 0;
+        const audio = new ReadableStream<Uint8Array>(
+            {
+                pull(controller) {
+                    if (pulls++ === 2) return controller.close();
+                    controller.enqueue(buffer);
+                    process.nextTick(() => buffer.fill("B"));
+                },
+            },
+            { highWaterMark: 0 }, // Pulled only when play() reads.
+        );
+        const error = await failure(audio);
+        expect(played().toString()).toBe("AB");
+        expect(Buffer.from(error.audio).toString()).toBe("AB");
     });
 
     it("names the signal that ended the player", async () => {

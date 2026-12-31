@@ -67,9 +67,10 @@ function startError({ code, message }: NodeJS.ErrnoException): FishAudioError {
 /** Says now that nothing plays: the error follows only when the audio ends. */
 function warnStillReceiving(): void {
     try {
-        process.emitWarning("ffplay stopped; still receiving the audio. PlaybackError follows when the audio ends.", {
-            code: "FISH_AUDIO_PLAYBACK_FAILED",
-        });
+        process.emitWarning(
+            "ffplay stopped; still receiving the audio. When it is complete, a PlaybackError carries it, if there is any.",
+            { code: "FISH_AUDIO_PLAYBACK_FAILED" },
+        );
     } catch {
         // PlaybackError still comes, with the audio.
     }
@@ -151,6 +152,10 @@ export async function play(audio: AsyncIterable<Uint8Array>): Promise<void> {
                     ended = true;
                     return;
                 }
+                // Before anything is awaited: the source may reuse its buffer as soon as it runs again.
+                if (value.length > 0) {
+                    pieces.push(Buffer.from(value));
+                }
                 if (taking) {
                     taking = await new Promise((resolve) => stdin.write(value, (error) => resolve(!error)));
                     if (broken) {
@@ -159,9 +164,6 @@ export async function play(audio: AsyncIterable<Uint8Array>): Promise<void> {
                     if (!taking) {
                         warnStillReceiving();
                     }
-                }
-                if (value.length > 0) {
-                    pieces.push(Buffer.from(value));
                 }
             }
         };
