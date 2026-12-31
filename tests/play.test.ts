@@ -341,17 +341,49 @@ describe.skipIf(process.platform === "win32")("play()", () => {
         expect(runs(helperPid())).toBe(false);
     });
 
-    it.each(["fail", "quit 1"])("resolves without any audio bytes, without a warning, when the player does: %s", async (player) => {
+    it.each(["fail", "quit 1"])("resolves without any audio bytes when the player does: %s", async (player) => {
         vi.stubEnv("FAKE_FFPLAY", player);
         const warn = spyOnWarnings();
         await expect(play(Readable.from([]))).resolves.toBeUndefined();
         async function* empty() {
             yield new Uint8Array(0);
+            await playerStarted();
             if (player !== "fail") await vi.waitFor(() => expect(playerRuns()).toBe(false), 4000);
             yield new Uint8Array(0);
         }
-        await expect(play(empty())).resolves.toBeUndefined();
         expect(warn).not.toHaveBeenCalled();
+        rmSync(pidFile); // That of the first player.
+        await expect(play(empty())).resolves.toBeUndefined();
+        // An empty piece is written like any other, so the player that quit refuses the second one.
+        expect(warn).toHaveBeenCalledTimes(player === "fail" ? 0 : 1);
+    });
+
+    it.each(["", "quit 1"])("lets the caller abort while empty pieces are always ready, with the player: %s", async (player) => {
+        vi.stubEnv("FAKE_FFPLAY", player);
+        const abort = new AbortController();
+        const abortSoon = () => process.nextTick(() => abort.abort());
+        // A player that quits is aborted only once it has stopped.
+        const warn = vi.spyOn(process, "emitWarning").mockImplementation(abortSoon);
+        let pulls = 0;
+        const audio = new ReadableStream<Uint8Array>(
+            {
+                start: (controller) => abort.signal.addEventListener("abort", () => controller.error(abort.signal.reason)),
+                async pull(controller) {
+                    if (pulls++ === 0 && player === "") abortSoon();
+                    if (pulls === 2 && player !== "") {
+                        await playerStarted();
+                        await vi.waitFor(() => expect(playerRuns()).toBe(false), 4000);
+                    }
+                    controller.enqueue(new Uint8Array(0));
+                    if (pulls === 100_000) controller.close(); // Without an end it would never fail, only hang.
+                },
+            },
+            { highWaterMark: 0 }, // Pulled only when play() reads.
+        );
+        const error = await play(audio).catch((reason: unknown) => reason);
+        expect(error).toBe(abort.signal.reason);
+        expect(abort.signal.reason).toMatchObject({ name: "AbortError" });
+        expect(warn).toHaveBeenCalledTimes(player === "" ? 0 : 1);
     });
 
     it.each<[string, string, () => AsyncIterable<Uint8Array>]>([
@@ -467,9 +499,15 @@ describe.skipIf(process.platform === "win32")("play()", () => {
     it.each([
         ["is missing", "ffplay from ffmpeg not found"],
         ["may not be run", "Failed to start ffplay: spawn ffplay EACCES"],
+        ["cannot be started and spawn() itself throws", "Failed to start ffplay: spawn E2BIG"],
     ])("does not touch the audio when ffplay %s", async (name, message) => {
         if (name === "is missing") rmSync(join(dir, "ffplay"));
-        else chmodSync(join(dir, "ffplay"), 0o644);
+        else if (name === "may not be run") chmodSync(join(dir, "ffplay"), 0o644);
+        else {
+            vi.spyOn(process.getBuiltinModule("node:child_process"), "spawn").mockImplementation(() => {
+                throw Object.assign(new Error("spawn E2BIG"), { code: "E2BIG" });
+            });
+        }
         vi.stubEnv("PATH", dir);
         const warn = spyOnWarnings();
         const started = vi.fn();

@@ -52,6 +52,18 @@ function open(audio: AsyncIterable<Uint8Array>): Source {
     };
 }
 
+/** The error for an ffplay that did not start, whether `spawn()` throws or the child reports it. */
+function startError({ code, message }: NodeJS.ErrnoException): FishAudioError {
+    return new FishAudioError({
+        message:
+            code === "ENOENT"
+                ? `ffplay from ffmpeg not found, necessary to play audio.
+            On mac you can install it with 'brew install ffmpeg'.
+            On linux and windows you can install it from https://ffmpeg.org/`
+                : `Failed to start ffplay: ${message}`,
+    });
+}
+
 /** Says now that nothing plays: the error follows only when the audio ends. */
 function warnStillReceiving(): void {
     try {
@@ -95,22 +107,19 @@ export async function play(audio: AsyncIterable<Uint8Array>): Promise<void> {
     }
 
     const { spawn } = await importNodeBuiltin<typeof ChildProcess>("node:child_process");
-    const ffplay = spawn("ffplay", ["-autoexit", "-", "-nodisp"], {
-        stdio: ["pipe", "ignore", "pipe"],
-    });
+    let ffplay: ChildProcess.ChildProcessByStdio<Stream.Writable, null, Stream.Readable>;
+    try {
+        ffplay = spawn("ffplay", ["-autoexit", "-", "-nodisp"], {
+            stdio: ["pipe", "ignore", "pipe"],
+        });
+    } catch (error) {
+        throw startError(error as NodeJS.ErrnoException);
+    }
     const exited = new Promise((resolve) => ffplay.on("exit", resolve));
     /** Follows the exit when stderr is closed too. */
     const closed = new Promise<unknown>((resolve, reject) => {
         ffplay.on("close", resolve);
-        ffplay.on("error", (error: NodeJS.ErrnoException) => {
-            const message =
-                error.code === "ENOENT"
-                    ? `ffplay from ffmpeg not found, necessary to play audio.
-            On mac you can install it with 'brew install ffmpeg'.
-            On linux and windows you can install it from https://ffmpeg.org/`
-                    : `Failed to start ffplay: ${error.message}`;
-            reject(new FishAudioError({ message }));
-        });
+        ffplay.on("error", (error) => reject(startError(error)));
     });
     // The audio is not touched before ffplay runs.
     await Promise.race([new Promise((resolve) => ffplay.once("spawn", resolve)), closed]);
@@ -142,9 +151,6 @@ export async function play(audio: AsyncIterable<Uint8Array>): Promise<void> {
                     ended = true;
                     return;
                 }
-                if (value.length === 0) {
-                    continue;
-                }
                 if (taking) {
                     taking = await new Promise((resolve) => stdin.write(value, (error) => resolve(!error)));
                     if (broken) {
@@ -154,7 +160,9 @@ export async function play(audio: AsyncIterable<Uint8Array>): Promise<void> {
                         warnStillReceiving();
                     }
                 }
-                pieces.push(Buffer.from(value));
+                if (value.length > 0) {
+                    pieces.push(Buffer.from(value));
+                }
             }
         };
 
