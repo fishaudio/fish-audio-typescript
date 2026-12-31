@@ -1,8 +1,12 @@
 import type * as ChildProcess from "node:child_process";
 import type * as Stream from "node:stream";
 import { FishAudioError } from "../errors/FishAudioError.js";
+import { PlaybackError } from "../errors/PlaybackError.js";
 import { importNodeBuiltin } from "../core/node.js";
 import { isNode } from "./utils.js";
+
+/** How long an ffplay that stopped taking audio gets to exit, once the audio has ended, before it is killed. */
+const STOP_GRACE_MS = 1000;
 
 interface Source {
     iterator: AsyncIterator<Uint8Array>;
@@ -48,10 +52,40 @@ function open(audio: AsyncIterable<Uint8Array>): Source {
     };
 }
 
+/** Says now that nothing plays: the error follows only when the audio ends. */
+function warnStillReceiving(): void {
+    try {
+        process.emitWarning("ffplay stopped; still receiving the audio. PlaybackError follows when the audio ends.", {
+            code: "FISH_AUDIO_PLAYBACK_FAILED",
+        });
+    } catch {
+        // PlaybackError still comes, with the audio.
+    }
+}
+
+/** One array with a buffer of its own; `Buffer.concat()` may return a part of a shared one. */
+function join(pieces: Buffer[]): Uint8Array {
+    const audio = new Uint8Array(pieces.reduce((length, piece) => length + piece.length, 0));
+    let offset = 0;
+    for (const piece of pieces) {
+        audio.set(piece, offset);
+        offset += piece.length;
+    }
+    return audio;
+}
+
 /**
  * Plays audio with `ffplay` (from ffmpeg) and resolves when it has played to
- * the end. Rejects with the audio's own error when the audio breaks, and with
- * a `FishAudioError` when `ffplay` is missing, fails, or quits before the end.
+ * the end. Keeps the whole audio in memory until then. Rejects with the
+ * audio's own error when the audio breaks, and with a `FishAudioError` when
+ * `ffplay` is missing or cannot be started; the audio is then not read.
+ *
+ * When `ffplay` fails or stops before the end, the audio is still read to its
+ * end, and then the promise rejects with a `PlaybackError` that has the
+ * complete audio in `audio`. If `ffplay` has stopped when the next audio is
+ * sent to it, a process warning with the code `FISH_AUDIO_PLAYBACK_FAILED`
+ * says so before that. Audio without any bytes resolves, also when `ffplay`
+ * fails.
  */
 export async function play(audio: AsyncIterable<Uint8Array>): Promise<void> {
     if (!isNode()) {
@@ -64,7 +98,9 @@ export async function play(audio: AsyncIterable<Uint8Array>): Promise<void> {
     const ffplay = spawn("ffplay", ["-autoexit", "-", "-nodisp"], {
         stdio: ["pipe", "ignore", "pipe"],
     });
-    const exited = new Promise<number | null>((resolve, reject) => {
+    const exited = new Promise((resolve) => ffplay.on("exit", resolve));
+    /** Follows the exit when stderr is closed too. */
+    const closed = new Promise<unknown>((resolve, reject) => {
         ffplay.on("close", resolve);
         ffplay.on("error", (error: NodeJS.ErrnoException) => {
             const message =
@@ -77,54 +113,78 @@ export async function play(audio: AsyncIterable<Uint8Array>): Promise<void> {
         });
     });
     // The audio is not touched before ffplay runs.
-    await Promise.race([new Promise((resolve) => ffplay.once("spawn", resolve)), exited]);
+    await Promise.race([new Promise((resolve) => ffplay.once("spawn", resolve)), closed]);
 
+    const pieces: Buffer[] = [];
     let source: Source | undefined;
     let ended = false;
+    let broken = false;
     try {
-        const { iterator, closed } = (source = open(audio));
+        const { iterator, closed: sourceClosed } = (source = open(audio));
         const { stdin, stderr } = ffplay;
-        // A failed write means that ffplay stopped reading: how it exits says why.
+        // The write that fails says it too.
         stdin.on("error", () => {});
         const errorChunks: Buffer[] = [];
         stderr.on("data", (data: Buffer) => {
             errorChunks.push(data);
         });
 
+        let taking = true;
         // One piece at a time: the next is read when ffplay has taken the one before, so the audio may reuse its buffer.
-        const send = async (): Promise<void> => {
+        const receive = async (): Promise<void> => {
             for (;;) {
                 const { done, value } = await iterator.next();
                 if (done) {
                     ended = true;
-                    stdin.end();
                     return;
                 }
-                if (!(await new Promise<boolean>((resolve) => stdin.write(value, (error) => resolve(!error))))) {
-                    return;
+                if (value.length === 0) {
+                    continue;
                 }
+                if (taking) {
+                    taking = await new Promise((resolve) => stdin.write(value, (error) => resolve(!error)));
+                    if (broken) {
+                        return;
+                    }
+                    if (!taking) {
+                        warnStillReceiving();
+                    }
+                }
+                pieces.push(Buffer.from(value));
             }
         };
 
         await new Promise<void>((resolve, reject) => {
-            send().catch(reject);
+            receive().then(resolve, reject);
             // An abort stops the sound at once, not when ffplay has taken the piece being written.
-            closed?.catch(reject);
-            exited.then((code) => {
-                // ffplay exits with 0 also for audio it cannot read, so ask whether it took all of it.
-                const cut = !ended || !stdin.writableFinished;
-                if (code === 0 && !cut) {
-                    resolve();
-                    return;
-                }
-                const error = Buffer.concat(errorChunks).toString();
-                reject(
-                    new FishAudioError({
-                        message: `ffplay exited with code ${code}${cut ? " before the end of the audio" : ""}. Stderr: ${error}`,
-                    }),
-                );
-            }, reject);
+            sourceClosed?.catch((error) => {
+                broken = true;
+                reject(error);
+            });
         });
+
+        stdin.end();
+        const timer = taking ? undefined : setTimeout(() => ffplay.kill("SIGKILL"), STOP_GRACE_MS);
+        await exited;
+        clearTimeout(timer);
+
+        // ffplay exits with 0 also for audio it cannot read, so ask whether it took all of it.
+        const cut = !stdin.writableFinished;
+        const { exitCode, signalCode } = ffplay;
+        if (exitCode === 0 && !cut) {
+            await closed;
+            return;
+        }
+        stderr.destroy(); // A process that ffplay started can hold it open.
+        // Without any audio there was nothing to play, whatever ffplay says about it.
+        if (pieces.length > 0) {
+            const how = exitCode === null ? `was ended by ${signalCode}` : `exited with code ${exitCode}`;
+            const lines = Buffer.concat(errorChunks).toString().trim().split(/[\r\n]+/).slice(-2);
+            throw new PlaybackError({
+                message: `ffplay ${how}${cut ? " before the end of the audio" : ""}. The complete audio is in this error's \`audio\`. Stderr: ${lines.map((line) => line.slice(0, 300)).join("\n")}`,
+                audio: join(pieces),
+            });
+        }
     } finally {
         // Not awaited, and its errors are not the audio's: play() has its outcome.
         const release = async (end: (() => unknown) | undefined) => end?.();
@@ -133,6 +193,7 @@ export async function play(audio: AsyncIterable<Uint8Array>): Promise<void> {
         }
         release(() => source?.iterator.return?.()).catch(() => {});
         ffplay.kill("SIGKILL");
-        await exited.catch(() => {});
+        await closed.catch(() => {});
+        ffplay.removeAllListeners();
     }
 }

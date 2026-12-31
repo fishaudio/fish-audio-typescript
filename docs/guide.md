@@ -1142,6 +1142,21 @@ try {
 }
 ```
 
+`play()` throws a `PlaybackError` when `ffplay` fails or stops before the end, with the complete audio in `audio`. It is thrown once the audio has ended; if `ffplay` has stopped when the next audio is sent to it, a process warning with the code `FISH_AUDIO_PLAYBACK_FAILED` says so before that. `play()` keeps the whole audio in memory: with audio that never ends, stop it yourself, for example with an `abortSignal`. Audio without any bytes is not an error, whatever `ffplay` says. When `ffplay` is missing or cannot be started, `play()` throws a plain `FishAudioError` at once and does not read the audio.
+
+```ts
+import { writeFile } from "node:fs/promises";
+import { PlaybackError, play } from "fish-audio";
+
+const audio = await fishAudio.textToSpeech.convert({ text: "Hello" });
+try {
+    await play(audio);
+} catch (err) {
+    if (!(err instanceof PlaybackError)) throw err;
+    await writeFile("hello.mp3", err.audio);
+}
+```
+
 `instanceof` does not hold between the package's CommonJS and ES module builds: an error thrown by one build (for example through a CommonJS dependency) is not an instance of the class imported from the other. `statusCode` is the check that works across that boundary.
 
 A refused realtime speech-to-text connection throws the class the table gives for its status, with `statusCode`, `body` and `rawResponse`, from the loop. The SDK does not retry it. An error status gets its message by the same rule as an HTTP call, read only from a body received whole; `body` holds at most the first 64 KiB. Any other answer, such as a 200 page or a redirect, gives `The realtime connection was refused. HTTP 302: Found`. A compressed refusal body is not decoded, so its message has the status phrase in place of the API's reason. A refused realtime text-to-speech connection gives the same error, as its `ERROR` event. A realtime connection that does not open within 30 s (`timeoutInSeconds`) gives a `RealtimeSTTError` or a `RealtimeTTSError`, not a `FishAudioTimeoutError`. When you contact support, include `traceId` and `errorCode`. Either is `undefined` when the API did not send it. Both come from the response, so only short plain tokens are accepted: anything else counts as not sent. A `RealtimeSTTError` never has `traceId`: read it from `stream.rawResponse` (see [Trace IDs](#trace-ids)).
