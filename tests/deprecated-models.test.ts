@@ -1,8 +1,8 @@
 /// <reference types="node" />
 /**
  * `s1` and `transcribe-1` have been retired. A request that names one emits
- * a Node.js DeprecationWarning, once per process and model, with the Python
- * SDK's wording. The default models are unchanged.
+ * a Node.js DeprecationWarning, once per model in each loaded copy of the
+ * SDK, with the Python SDK's wording. The default models are unchanged.
  */
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";

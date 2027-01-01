@@ -23,8 +23,8 @@ import { TIMESTAMP_PATH, TTSTimestampStream, checkEventStream, type TTSTimestamp
  * - `drama-3`: expressive model directed in plain language.
  * - `s2-pro`: previous generation.
  * - `s1`: retired; requests that specify it may be served and billed as another
- *   model. Use `s3-pro` instead. Sending it emits a Node.js `DeprecationWarning`,
- *   once.
+ *   model. Use `s3-pro` instead. Sending `s1` emits a Node.js
+ *   `DeprecationWarning`, once.
  *
  * Any other string is accepted so newly released models work without an SDK update.
  */
