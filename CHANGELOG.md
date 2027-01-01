@@ -15,8 +15,14 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 - **`agents.tests.batches.wait()` refuses a `timeoutInSeconds` of `NaN`**, such as `Number(process.env.UNSET)`, with a `FishAudioError` before the first read. With `NaN`, the wait had no deadline and read the batch again without a pause until the batch finished. `Infinity` still waits without a limit. ([#160](https://github.com/fishaudio/fish-audio-typescript/pull/160))
 - **`play()` no longer loses the audio when `ffplay` fails.** It rejected with a `FishAudioError` and dropped the audio. It now reads the audio to its end and rejects with the new `PlaybackError`, a `FishAudioError` with the complete audio in `audio`. If `ffplay` has stopped when the next audio is sent to it, a process warning with the code `FISH_AUDIO_PLAYBACK_FAILED` says so before that. Audio without any bytes now resolves, also when `ffplay` fails. ([#161](https://github.com/fishaudio/fish-audio-typescript/pull/161))
 
+### Changed
+
+- **The notices for `s1` and `transcribe-1` say that the models have been retired**, and that requests that specify them may be served and billed as another model. Use `s3-pro` and `transcribe-2-pro`. Both names stay in the types and are still sent as given. The doc comments and the guide say the same.
+- **A transcription sent without a model no longer emits a notice.** It announced the end of `transcribe-1` as the API's default model. The request does not change: it still sends no model and runs on the API's default. Pass `model` to choose it yourself.
+
 ### Upgrade notes
 
+- **The text of the `s1` and `transcribe-1` notices changed.** Code that matches it must use the warning's `code`, `FISH_AUDIO_DEPRECATED_MODEL`, which stays the same.
 - **`play()` rejects only when the audio has ended, not as soon as `ffplay` fails.** Code that catches `FishAudioError` keeps working. Take the audio from `error.audio`, not from the stream you passed in. The message has only the last two lines of what `ffplay` wrote to stderr.
 - **`play()` keeps the whole audio in memory while it plays.** With audio that never ends, stop it yourself, for example with an `abortSignal`.
 
