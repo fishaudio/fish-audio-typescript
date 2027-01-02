@@ -5,6 +5,8 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ## [Unreleased]
 
+## [0.24.0] - 2027-01-02
+
 ### Added
 
 - **`RateLimitError` and `APIConnectionError`, the names the Python and Go SDKs use**, are second names for `TooManyRequestsError` (429) and `FishAudioConnectionError`. Each pair is one class, so `instanceof` is true with either name, code that uses the older names keeps working, and `error.name` does not change. The SDK's own request timeout (`timeoutInSeconds`) throws `FishAudioTimeoutError`, which is not an `APIConnectionError`, unlike in the Python and Go SDKs: catch it too. A connect timeout of the runtime, such as Node.js giving up on opening the connection, is an `APIConnectionError`. ([#162](https://github.com/fishaudio/fish-audio-typescript/pull/162))
@@ -17,14 +19,14 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 
 ### Changed
 
-- **The notices for `s1` and `transcribe-1` say that the models have been retired**, and that requests that specify them may be served and billed as another model. Use `s3-pro` and `transcribe-2-pro`. Both names stay in the types and are still sent as given. The doc comments and the guide say the same.
-- **A transcription sent without a model no longer emits a notice.** It announced the end of `transcribe-1` as the API's default model. The request does not change: it still sends no model and runs on the API's default. Pass `model` to choose it yourself.
+- **The notices for `s1` and `transcribe-1` say that the models have been retired**, and that requests that specify them may be served and billed as another model. Use `s3-pro` and `transcribe-2-pro`. Both names stay in the types and are still sent as given. The doc comments and the guide say the same. ([#163](https://github.com/fishaudio/fish-audio-typescript/pull/163))
+- **A transcription sent without a model no longer emits a notice.** It announced the end of `transcribe-1` as the API's default model. The request does not change: it still sends no model and runs on the API's default. Pass `model` to choose it yourself. ([#163](https://github.com/fishaudio/fish-audio-typescript/pull/163))
 
 ### Upgrade notes
 
-- **The text of the `s1` and `transcribe-1` notices changed.** Code that matches it must use the warning's `code`, `FISH_AUDIO_DEPRECATED_MODEL`, which stays the same.
-- **`play()` rejects only when the audio has ended, not as soon as `ffplay` fails.** Code that catches `FishAudioError` keeps working. Take the audio from `error.audio`, not from the stream you passed in. The message has only the last two lines of what `ffplay` wrote to stderr.
-- **`play()` keeps the whole audio in memory while it plays.** With audio that never ends, stop it yourself, for example with an `abortSignal`.
+- **The text of the `s1` and `transcribe-1` notices changed.** Code that matches it must use the warning's `code`, `FISH_AUDIO_DEPRECATED_MODEL`, which stays the same. ([#163](https://github.com/fishaudio/fish-audio-typescript/pull/163))
+- **`play()` rejects only when the audio has ended, not as soon as `ffplay` fails.** Code that catches `FishAudioError` keeps working. Take the audio from `error.audio`, not from the stream you passed in. The message has only the last two lines of what `ffplay` wrote to stderr. ([#161](https://github.com/fishaudio/fish-audio-typescript/pull/161))
+- **`play()` keeps the whole audio in memory while it plays.** With audio that never ends, stop it yourself, for example with an `abortSignal`. ([#161](https://github.com/fishaudio/fish-audio-typescript/pull/161))
 
 ## [0.23.2] - 2026-12-28
 
@@ -573,6 +575,7 @@ All for `user.get_package()`, `user.get_api_credit()`, `voices.get()` and `voice
 
 - Default TTS model `s2-pro` in the source; the package published to npm sends `s1`.
 
+[0.24.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.23.2...v0.24.0
 [0.23.2]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.23.1...v0.23.2
 [0.23.1]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.23.0...v0.23.1
 [0.23.0]: https://github.com/fishaudio/fish-audio-typescript/compare/v0.22.0...v0.23.0
