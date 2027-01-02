@@ -25,7 +25,7 @@ This project follows [Semantic Versioning](https://semver.org/). Before 1.0, a m
 ### Upgrade notes
 
 - **The text of the `s1` and `transcribe-1` notices changed.** Code that matches it must use the warning's `code`, `FISH_AUDIO_DEPRECATED_MODEL`, which stays the same. ([#163](https://github.com/fishaudio/fish-audio-typescript/pull/163))
-- **`play()` rejects only when the audio has ended, not as soon as `ffplay` fails.** Code that catches `FishAudioError` keeps working. Take the audio from `error.audio`, not from the stream you passed in. The message has only the last two lines of what `ffplay` wrote to stderr. ([#161](https://github.com/fishaudio/fish-audio-typescript/pull/161))
+- **`play()` rejects only when the audio has ended, not as soon as `ffplay` fails.** Code that catches `FishAudioError` keeps working. When the error is a `PlaybackError` (`error instanceof PlaybackError`), take the audio from `error.audio`, not from the stream you passed in. An `ffplay` that is missing or cannot start still rejects at once with a plain `FishAudioError` and leaves your input untouched. The message has only the last two lines of what `ffplay` wrote to stderr. ([#161](https://github.com/fishaudio/fish-audio-typescript/pull/161))
 - **`play()` keeps the whole audio in memory while it plays.** With audio that never ends, stop it yourself, for example with an `abortSignal`. ([#161](https://github.com/fishaudio/fish-audio-typescript/pull/161))
 
 ## [0.23.2] - 2026-12-28
